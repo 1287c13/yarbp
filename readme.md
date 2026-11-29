@@ -694,7 +694,8 @@ python -m http.server 8000 --directory src
 headless Chrome/Edge. Node не нужен.
 
 ```powershell
-python tests/lexer/run_tests.py       # 46 golden-кейсов лексера/парсера
+python tests/lexer/run_tests.py       # 47 golden-кейсов лексера/парсера
+python tests/lint/run_tests.py       # линтер, автоформаттер, CLI и панель редактора
 python tests/features/run_tests.py    # подстановка, код-блоки, новая строка, подсветка, UI-рантайм
 python tests/ui-parity/run_tests.py   # UI-форма буква-в-букву как в notes/design/target.html
 python tests/security/run_tests.py    # регрессии безопасности (экранирование)

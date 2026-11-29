@@ -1,0 +1,162 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>lint</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #fff; color: #111;
+      font: 12px/1.5 Consolas, monospace; }
+    #result { margin: 0; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<pre id="result">running...</pre>
+
+<script type="module">
+  import { lintText, formatDocument, LINT_RULES } from '../../src/js/lint/index.js';
+
+  const resultBox = document.getElementById('result');
+  const params = new URLSearchParams(location.search);
+  const SELF_KNOWN_FLAVORS = ['json', 'xml', 'ast'];
+  const errorText = error => String(error && error.message || error);
+
+  const checks = [];
+  let failed = 0;
+  function check(name, ok, detail = '') {
+    if (!ok) failed += 1;
+    checks.push((ok ? 'ok   ' : 'FAIL ') + name + (ok || !detail ? '' : ' — ' + detail));
+  }
+
+  function encodedPath(path) {
+    return String(path).split('/').map(encodeURIComponent).join('/');
+  }
+
+  async function fetchText(path) {
+    const response = await fetch('/' + encodedPath(path), { cache: 'no-store' });
+    if (!response.ok) throw new Error(response.status + ' ' + response.statusText + ': ' + path);
+    return response.text();
+  }
+
+  function has(report, ruleId) {
+    return report.diagnostics.some(item => item.ruleId === ruleId);
+  }
+
+  async function selfTests() {
+    const valid = lintText([
+      '! as json', ':', '  .a 1', '  ..items', '    : .id 1', '',
+    ].join('\n'), { knownFlavors: SELF_KNOWN_FLAVORS });
+
+    check('валидный документ: нет ошибок', valid.summary.error === 0,
+      JSON.stringify(valid.diagnostics));
+    check('валидный документ: флейвор определён', valid.flavor === 'json', String(valid.flavor));
+
+    const empty = lintText('! as json\n:\n  .b\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('пустое значение: правило expected value', has(empty, 'core/empty-value'),
+      JSON.stringify(empty.diagnostics));
+
+    const broken = lintText('! as json\n.\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('пустой ключ: ошибка с правилом', broken.summary.error > 0 && has(broken, 'core/empty-key'),
+      JSON.stringify(broken.diagnostics));
+
+    const duplicateKey = lintText('! as json\n: .a 1 .a 2\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('повтор ключа найден', has(duplicateKey, 'core/duplicate-key'),
+      JSON.stringify(duplicateKey.diagnostics));
+
+    const duplicateId = lintText('! as json\n..list\n  :item#x .a 1\n  :item#x .b 2\n',
+      { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('повтор #id найден', has(duplicateId, 'core/duplicate-id'),
+      JSON.stringify(duplicateId.diagnostics));
+
+    const unknown = lintText('! как нет\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('неизвестный флейвор — ошибка', unknown.summary.error > 0 && has(unknown, 'core/unknown-flavor'),
+      JSON.stringify(unknown.diagnostics));
+
+    const multiple = lintText('! as json\n! как xml\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('несколько флейворов — предупреждение', has(multiple, 'core/multiple-flavors'),
+      JSON.stringify(multiple.diagnostics));
+
+    const substitution = lintText('! as ast\na .b (( нет ))\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('подстановка без ключа найдена', has(substitution, 'core/substitution-missing'),
+      JSON.stringify(substitution.diagnostics));
+
+    const number = lintText('! as json\n:\n  .a 0x10\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('неоднозначное число найдено', has(number, 'core/number'),
+      JSON.stringify(number.diagnostics));
+
+    const style = lintText('! as json\n:\n  .a 1   ', { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('пробелы в конце и final newline найдены',
+      has(style, 'style/trailing-whitespace') && has(style, 'style/final-newline'),
+      JSON.stringify(style.diagnostics));
+
+    const messy = [
+      '! as json', ':', ' .a 1', ' ..items', '  : .id 1', '',
+    ].join('\n');
+    const formatted = formatDocument(messy);
+    check('форматтер: результат проверен', formatted.verified === true,
+      JSON.stringify(formatted));
+    check('форматтер: отступы выровнены', formatted.text.includes('\n  .a 1\n'),
+      JSON.stringify(formatted.text));
+    check('форматтер: идемпотентен',
+      formatDocument(formatted.text).text === formatted.text);
+
+    const code = [
+      '! as ast', '.a', '  ```js', '\tconst x = 1;   ', '  ```', '',
+    ].join('\n');
+    const codeFormatted = formatDocument(code);
+    check('форматтер: code-блок не изменён',
+      codeFormatted.text.includes('\tconst x = 1;   '), JSON.stringify(codeFormatted.text));
+
+    check('реестр правил: есть ключевые правила',
+      !!LINT_RULES['core/duplicate-key'] && !!LINT_RULES['style/final-newline'] &&
+      !!LINT_RULES['core/unknown-flavor']);
+
+    resultBox.textContent = checks.join('\n') + '\n';
+    document.title = failed ? 'LINT FAIL' : 'LINT PASS';
+  }
+
+  async function dataMode() {
+    const files = (params.get('files') || '').split(',').filter(Boolean);
+    const knownFlavors = (params.get('knownFlavors') || '').split(',').filter(Boolean);
+    const withFormat = params.has('format');
+    const results = [];
+
+    for (const file of files) {
+      const text = await fetchText(file);
+      const report = lintText(text, {
+        knownFlavors: knownFlavors.length ? knownFlavors : null,
+      });
+      let format = null;
+      if (withFormat) {
+        const result = formatDocument(text, { reindent: true, verify: true });
+        const second = formatDocument(result.text, { reindent: true, verify: true });
+        format = {
+          ...result,
+          idempotent: second.text === result.text,
+          report: lintText(result.text, {
+            knownFlavors: knownFlavors.length ? knownFlavors : null,
+          }),
+        };
+      }
+      results.push({ file, report, format });
+    }
+
+    resultBox.textContent = JSON.stringify(results, null, 2);
+    document.title = 'LINT DATA';
+  }
+
+  try {
+    if (params.has('rules')) {
+      resultBox.textContent = JSON.stringify(LINT_RULES, null, 2);
+      document.title = 'LINT RULES';
+    } else if (params.has('files')) {
+      await dataMode();
+    } else {
+      await selfTests();
+    }
+  } catch (error) {
+    resultBox.textContent = 'ERROR: ' + errorText(error);
+    document.title = 'LINT ERROR';
+  }
+</script>
+</body>
+</html>

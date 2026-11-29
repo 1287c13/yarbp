@@ -11,6 +11,14 @@ core/
                        `! отключить идентификаторы` / `! disable ids`
                        (AST до конвертеров)
 
+lint/
+  index.js             lintText / lintParsed: отчёт по документу
+  core.js              правила языка, AST и существующие диагностики
+  style.js             стилевые правила (отступы, пробелы, EOF)
+  formatter.js         безопасное автоформатирование (Shift+Alt+F)
+  meta.js              ID/severity/fixable правил
+  text.js              позиции и защищённые диапазоны code-блоков
+
 utils/
   escape.js            escText / escAttr / escJsonForHtml
   utils.js             общие хелперы: отступы, разбор строк, измерение шрифта
