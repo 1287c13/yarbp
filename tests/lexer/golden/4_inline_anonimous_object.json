@@ -65,8 +65,8 @@
       "type": "KEY(OBJ)",
       "value": "",
       "prefix": ":",
-      "start": 16,
-      "end": 17,
+      "start": 15,
+      "end": 16,
       "error": ""
     },
     {
@@ -144,8 +144,8 @@
             "valueType": "OBJECT",
             "prefix": ":",
             "position": {
-              "start": 16,
-              "end": 17
+              "start": 15,
+              "end": 16
             },
             "children": [
               {
@@ -167,6 +167,6 @@
   },
   "render": {
     "kind": "lexer",
-    "text": "+-----------+----------+--------+-------+-----+-------+\n| type      | value    | prefix | start | end | error |\n+-----------+----------+--------+-------+-----+-------+\n| START     |          |        | 0     | 0   |       |\n| PREFIX    | !        |        | 0     | 1   |       |\n| DIRECTIVE | as lexer | !      | 0     | 10  |       |\n| SCOPE_IN  |          |        | 11    | 11  |       |\n| PREFIX    | ..       |        | 11    | 13  |       |\n| KEY(ARR)  |          | ..     | 11    | 13  |       |\n| SCOPE_IN  |          |        | 15    | 15  |       |\n| PREFIX    | :        |        | 15    | 16  |       |\n| KEY(OBJ)  |          | :      | 16    | 17  |       |\n| PREFIX    | .        |        | 19    | 20  |       |\n| KEY       | a        | .      | 19    | 21  |       |\n| VALUE     |          |        | 21    | 21  |       |\n| SCOPE_OUT |          |        | 21    | 21  |       |\n| SCOPE_OUT |          |        | 21    | 21  |       |\n| END       |          |        | 21    | 21  |       |\n+-----------+----------+--------+-------+-----+-------+\n"
+    "text": "+-----------+----------+--------+-------+-----+-------+\n| type      | value    | prefix | start | end | error |\n+-----------+----------+--------+-------+-----+-------+\n| START     |          |        | 0     | 0   |       |\n| PREFIX    | !        |        | 0     | 1   |       |\n| DIRECTIVE | as lexer | !      | 0     | 10  |       |\n| SCOPE_IN  |          |        | 11    | 11  |       |\n| PREFIX    | ..       |        | 11    | 13  |       |\n| KEY(ARR)  |          | ..     | 11    | 13  |       |\n| SCOPE_IN  |          |        | 15    | 15  |       |\n| PREFIX    | :        |        | 15    | 16  |       |\n| KEY(OBJ)  |          | :      | 15    | 16  |       |\n| PREFIX    | .        |        | 19    | 20  |       |\n| KEY       | a        | .      | 19    | 21  |       |\n| VALUE     |          |        | 21    | 21  |       |\n| SCOPE_OUT |          |        | 21    | 21  |       |\n| SCOPE_OUT |          |        | 21    | 21  |       |\n| END       |          |        | 21    | 21  |       |\n+-----------+----------+--------+-------+-----+-------+\n"
   }
 }

@@ -1,0 +1,254 @@
+{
+  "file": "47_empty_containers_in_array.txt",
+  "flavor": "json",
+  "tokenizeError": null,
+  "tokens": [
+    {
+      "type": "START",
+      "value": "",
+      "start": 0,
+      "end": 0,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": "!",
+      "start": 0,
+      "end": 1,
+      "error": ""
+    },
+    {
+      "type": "DIRECTIVE",
+      "value": "as json",
+      "prefix": "!",
+      "start": 0,
+      "end": 9,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 10,
+      "end": 10,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": "..",
+      "start": 10,
+      "end": 12,
+      "error": ""
+    },
+    {
+      "type": "KEY(ARR)",
+      "value": "",
+      "prefix": "..",
+      "start": 10,
+      "end": 12,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 14,
+      "end": 14,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": "..",
+      "start": 14,
+      "end": 16,
+      "error": ""
+    },
+    {
+      "type": "KEY(ARR)",
+      "value": "",
+      "prefix": "..",
+      "start": 14,
+      "end": 16,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 18,
+      "end": 18,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 18,
+      "end": 18,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": "..",
+      "start": 18,
+      "end": 20,
+      "error": ""
+    },
+    {
+      "type": "KEY(ARR)",
+      "value": "",
+      "prefix": "..",
+      "start": 18,
+      "end": 20,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 22,
+      "end": 22,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 22,
+      "end": 22,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": ":",
+      "start": 22,
+      "end": 23,
+      "error": ""
+    },
+    {
+      "type": "KEY(OBJ)",
+      "value": "",
+      "prefix": ":",
+      "start": 22,
+      "end": 23,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 25,
+      "end": 25,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 25,
+      "end": 25,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": "..",
+      "start": 25,
+      "end": 27,
+      "error": ""
+    },
+    {
+      "type": "KEY(ARR)",
+      "value": "",
+      "prefix": "..",
+      "start": 25,
+      "end": 27,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 27,
+      "end": 27,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 27,
+      "end": 27,
+      "error": ""
+    },
+    {
+      "type": "END",
+      "value": "",
+      "start": 27,
+      "end": 27,
+      "error": ""
+    }
+  ],
+  "astError": null,
+  "ast": {
+    "nodeType": "ROOT",
+    "directives": [
+      {
+        "nodeType": "DIRECTIVE",
+        "value": "as json",
+        "prefix": "!",
+        "position": {
+          "start": 0,
+          "end": 9
+        }
+      }
+    ],
+    "children": [
+      {
+        "nodeType": "MEANING",
+        "key": "",
+        "valueType": "ARRAY",
+        "prefix": "..",
+        "position": {
+          "start": 10,
+          "end": 12
+        },
+        "children": [
+          {
+            "nodeType": "MEANING",
+            "key": "",
+            "valueType": "ARRAY",
+            "prefix": "..",
+            "position": {
+              "start": 14,
+              "end": 16
+            }
+          },
+          {
+            "nodeType": "MEANING",
+            "key": "",
+            "valueType": "ARRAY",
+            "prefix": "..",
+            "position": {
+              "start": 18,
+              "end": 20
+            }
+          },
+          {
+            "nodeType": "MEANING",
+            "key": "",
+            "valueType": "OBJECT",
+            "prefix": ":",
+            "position": {
+              "start": 22,
+              "end": 23
+            }
+          },
+          {
+            "nodeType": "MEANING",
+            "key": "",
+            "valueType": "ARRAY",
+            "prefix": "..",
+            "position": {
+              "start": 25,
+              "end": 27
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "render": {
+    "kind": "json",
+    "text": "[\n  [],\n  [],\n  {},\n  []\n]"
+  }
+}

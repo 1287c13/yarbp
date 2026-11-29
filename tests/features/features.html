@@ -494,6 +494,27 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     JSON.stringify(codeUnclosed.tokens.filter(token => token.error)));
 
   /* ------------------------------------------------------------------ */
+  /* 3b. Пустые контейнеры `..` и `:` внутри массива                     */
+  /* ------------------------------------------------------------------ */
+  const EMPTY_CONTAINERS = join(
+    '! as json',
+    '..',
+    ' ..',
+    ' ..',
+    ' :',
+    ' ..'
+  );
+  const emptyContainers = build(EMPTY_CONTAINERS);
+  const emptyContainersJson = new YarbpJSONConverter(emptyContainers.ast).convert();
+
+  check('пустые контейнеры: JSON эквивалентен [[],[],{},[]]',
+    JSON.stringify(emptyContainersJson) === JSON.stringify([[], [], {}, []]),
+    JSON.stringify(emptyContainersJson));
+  check('пустые контейнеры: лексер не оставил неразобранных токенов',
+    emptyContainers.tokens.every(token => token.type !== TokenTypes.UNPARSED),
+    JSON.stringify(emptyContainers.tokens.filter(token => token.type === TokenTypes.UNPARSED)));
+
+  /* ------------------------------------------------------------------ */
   /* 4. Конвертеры не падают на фрагменте кода                           */
   /* ------------------------------------------------------------------ */
   const codeJson = new YarbpJSONConverter(codeCase.ast).convert();

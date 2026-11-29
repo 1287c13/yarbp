@@ -463,11 +463,17 @@ export class YarbpLexer {
 
     this.previousState = this.state;
 
-    if (this.currentToken === ':' && char === '\n' && this.onlyAllowedTokens)
-      return YarbpLexer.states.OBJECT_ENDED;
+    // Пустой контейнер без имени: `:` / `..` стоят на строке одни.
+    // Проверяем состояние, а не onlyAllowedTokens: после первого значения он
+    // уже false, и `..` уходил в IDENTIFIER_ENCOUNTERED, а handleArrayEnded
+    // получал токен с переводом строки и выдавал UNPARSED «invalid char».
+    if (this.state === YarbpLexer.states.IN_PREFIX && char === '\n') {
+      if (this.currentToken === ':')
+        return YarbpLexer.states.OBJECT_ENDED;
 
-    if (this.currentToken === '..' && char === '\n' && this.onlyAllowedTokens)
-      return YarbpLexer.states.ARRAY_ENDED;
+      if (this.currentToken === '..')
+        return YarbpLexer.states.ARRAY_ENDED;
+    }
 
     // Значение примитива на следующей строке: ключ уже добавлен, ждём значение.
     if (this.state === YarbpLexer.states.WAITING_FOR_NEXT_LINE_VALUE)
