@@ -137,6 +137,17 @@
     xml.includes('<order') && xml.includes('12345') && xml.includes('Jack'),
     xml.slice(0, 160));
 
+  const XML_ANON_DOC = [
+    '! as xml',
+    'order',
+    '  :',
+    '    child value'
+  ].join('\n');
+  const anonXml = new YarbpXMLConverter(buildAST(XML_ANON_DOC).ast).convert();
+  check('xml: анонимный контейнер не добавляет лишний уровень отступа',
+    anonXml === '<order>\n  <child></child>\n</order>',
+    JSON.stringify(anonXml));
+
   const xmlParsed = xml ? parseXml(xml) : { error: 'нет результата' };
   check('xml: разбирается XML-парсером без ошибки',
     !xmlParsed.error,

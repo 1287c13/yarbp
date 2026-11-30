@@ -60,7 +60,7 @@ classes/
 
 modules/
   FileManager.js         файлы, примеры, localStorage, импорт/экспорт
-  CommentToggler.js      Ctrl+/ — комментирование строк
+  CommentToggler.js      Ctrl+/ — комментарии, маркеры по левому отступу
   LineMover.js           Ctrl+Shift+↑/↓ — перенос строки или блока строк
 ```
 

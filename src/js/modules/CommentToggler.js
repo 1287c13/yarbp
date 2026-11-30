@@ -53,6 +53,11 @@ function getAffectedRange(lines, start, end) {
 }
 
 // Массовое комментирование/раскомментирование строк маркером "--/".
+//
+// При добавлении маркеры выравниваются по самому левому отступу среди
+// непустых строк выделения: `--/` ставится на эту колонку, а разница
+// исходных отступов остаётся после маркера. Блок выглядит цельным, а
+// повторное снятие возвращает строки к их исходным отступам.
 export function toggleLineComments(textarea, prefix = COMMENT_PREFIX) {
   if (!textarea) return false;
 
@@ -81,24 +86,37 @@ export function toggleLineComments(textarea, prefix = COMMENT_PREFIX) {
   if (!targets.length) return false;
 
   const removeMode = targets.every(item => item.commented);
+  const minIndent = removeMode
+    ? null
+    : Math.min(...targets.map(item => item.indent));
   const changes = new Map();
 
   for (const item of targets) {
-    if (removeMode) {
-      let removeLength = prefix.length;
-      if (item.content[removeLength] === ' ') removeLength++;
+    const lineText = lines[item.index].text;
+    const separator = item.commented && item.content[prefix.length] === ' ' ? 1 : 0;
+    const oldBodyStart = item.indent +
+      (item.commented ? prefix.length + separator : 0);
+    const body = lineText.slice(oldBodyStart);
 
+    if (removeMode) {
+      const newText = ' '.repeat(item.indent) + body;
       changes.set(item.index, {
-        mode: 'remove',
-        indent: item.indent,
-        removeLength,
-        delta: -removeLength
+        oldAnchor: item.indent,
+        oldBodyStart,
+        newBodyStart: item.indent,
+        newText,
+        delta: newText.length - lineText.length
       });
-    } else if (!item.commented) {
+    } else {
+      const relativeIndent = item.indent - minIndent;
+      const newText = ' '.repeat(minIndent) + prefix + ' ' +
+        ' '.repeat(relativeIndent) + body;
       changes.set(item.index, {
-        mode: 'add',
-        indent: item.indent,
-        delta: prefix.length
+        oldAnchor: minIndent,
+        oldBodyStart,
+        newBodyStart: item.indent + prefix.length + 1,
+        newText,
+        delta: newText.length - lineText.length
       });
     }
   }
@@ -117,18 +135,18 @@ export function toggleLineComments(textarea, prefix = COMMENT_PREFIX) {
   }
 
   for (let i = 0; i < blockLines.length; i++) {
-    const lineIndex = first + i;
-    const change = changes.get(lineIndex);
-    if (!change) continue;
-
-    const indent = change.indent;
-    blockLines[i] = change.mode === 'add'
-      ? blockLines[i].slice(0, indent) + prefix + blockLines[i].slice(indent)
-      : blockLines[i].slice(0, indent) + blockLines[i].slice(indent + change.removeLength);
+    const change = changes.get(first + i);
+    if (change) blockLines[i] = change.newText;
   }
 
   const newBlock = blockLines.join('\n');
   if (newBlock === value.slice(blockStart, blockEnd)) return false;
+
+  const mapColumn = (change, column) => {
+    if (!change || column < change.oldAnchor) return column;
+    if (column < change.oldBodyStart) return change.newBodyStart;
+    return change.newBodyStart + (column - change.oldBodyStart);
+  };
 
   const mapOffset = (offset) => {
     const lineIndex = findLineIndex(lines, offset);
@@ -139,17 +157,8 @@ export function toggleLineComments(textarea, prefix = COMMENT_PREFIX) {
     const line = lines[lineIndex];
     const change = changes.get(lineIndex);
     const column = offset - line.start;
-    let newColumn = column;
-
-    if (change?.mode === 'add') {
-      newColumn = column >= change.indent ? column + prefix.length : column;
-    } else if (change?.mode === 'remove') {
-      if (column > change.indent) {
-        newColumn = Math.max(change.indent, column - change.removeLength);
-      }
-    }
-
-    return line.start + cumulativeBefore.get(lineIndex) + newColumn;
+    return line.start + cumulativeBefore.get(lineIndex) +
+      mapColumn(change, column);
   };
 
   const newStart = mapOffset(selectionStart);
