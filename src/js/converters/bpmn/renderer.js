@@ -5,6 +5,8 @@ import { Ticker } from '../../utils/Ticker.js';
 
 // Пауза автообновления схемы.
 const BPMN_RENDER_DELAY_MS = 2000;
+// Высота верхней полосы с кнопками: текст панели начинается ниже неё.
+const BPMN_TOOLBAR_OFFSET = '44px';
 
 const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
   'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
@@ -106,6 +108,18 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     const host = this.buttonHost();
     if (!host) return;
 
+    // Тулбар абсолютный, поэтому резервируем под него отдельную полосу:
+    // текст начинается ниже кнопок и не уезжает под них при прокрутке.
+    host.classList.add('bpmn-host');
+    if (this.renderTextarea) {
+      this.renderTextarea.style.top = BPMN_TOOLBAR_OFFSET;
+      this.renderTextarea.style.height = `calc(100% - ${BPMN_TOOLBAR_OFFSET})`;
+    }
+    if (this.renderHighlightDiv) {
+      this.renderHighlightDiv.style.top = BPMN_TOOLBAR_OFFSET;
+      this.renderHighlightDiv.style.height = `calc(100% - ${BPMN_TOOLBAR_OFFSET})`;
+    }
+
     if (!this.actions || !this.actions.isConnected) {
       const actions = document.createElement('div');
       actions.className = 'bpmn-actions';
@@ -175,8 +189,18 @@ export class BPMNRenderer extends YarbpBasicRenderer {
 
     const host = this.buttonHost();
     if (host) {
+      host.classList.remove('bpmn-host');
       host.querySelectorAll('.bpmn-actions, .bpmn-download-btn, .bpmn-refresh-btn, .bpmn-status')
         .forEach(element => element.remove());
+    }
+
+    if (this.renderTextarea) {
+      this.renderTextarea.style.top = '';
+      this.renderTextarea.style.height = '';
+    }
+    if (this.renderHighlightDiv) {
+      this.renderHighlightDiv.style.top = '';
+      this.renderHighlightDiv.style.height = '';
     }
 
     this.downloadButton = null;

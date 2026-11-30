@@ -137,6 +137,12 @@
     xml.includes('<order') && xml.includes('12345') && xml.includes('Jack'),
     xml.slice(0, 160));
 
+  const xmlHighlightProbe = document.createElement('div');
+  xmlHighlightProbe.innerHTML = new XMLHighlighter('<a></a>').highlight();
+  check('xml: подсветка сохраняет закрывающий тег без дублей',
+    xmlHighlightProbe.textContent === '<a></a>',
+    JSON.stringify(xmlHighlightProbe.textContent));
+
   const XML_ANON_DOC = [
     '! as xml',
     'order',
@@ -343,6 +349,21 @@
   check('BPMN: кнопки «обновить» и «скачать» на месте',
     !!refreshBtn && !!downloadBtn &&
     refreshBtn.getAttribute('aria-label') === 'Обновить схему BPMN');
+  check('BPMN: тулбар не накладывается на текст панели',
+    renderHost.classList.contains('bpmn-host') &&
+    renderTextarea.style.top === '44px' &&
+    renderHighlight.style.top === '44px' &&
+    renderTextarea.style.height.includes('calc(100% - 44px)') &&
+    renderHighlight.style.height.includes('calc(100% - 44px)'),
+    renderTextarea.style.top + ' / ' + renderTextarea.style.height);
+  const bpmnClosing = renderHighlight.textContent;
+  const bpmnClosingTags = bpmnClosing.match(/<\/bpmn:[^>]+>/g) || [];
+  check('BPMN: закрывающие теги отрисованы одним слэшем',
+    bpmnClosingTags.length > 0 &&
+    bpmnClosing.includes('</bpmn:definitions>') &&
+    !bpmnClosing.includes('<//') &&
+    bpmnClosingTags.every(tag => !tag.includes('\\')),
+    JSON.stringify(bpmnClosingTags.slice(0, 3)));
   check('BPMN: кнопки не дублируются при повторной отрисовке',
     (bpmnRenderer.renderNow(), renderPane.querySelectorAll('.bpmn-refresh-btn').length === 1 &&
       renderPane.querySelectorAll('.bpmn-download-btn').length === 1));
@@ -385,6 +406,11 @@
   check('BPMN: destroy убирает кнопки',
     renderPane.querySelectorAll('.bpmn-refresh-btn, .bpmn-download-btn, .bpmn-actions')
       .length === 0);
+  check('BPMN: destroy снимает резерв под тулбар',
+    !renderHost.classList.contains('bpmn-host') &&
+    !renderTextarea.style.top && !renderTextarea.style.height &&
+    !renderHighlight.style.top && !renderHighlight.style.height,
+    renderTextarea.style.top + ' / ' + renderTextarea.style.height);
 
   renderPane.remove();
 
