@@ -105,6 +105,21 @@
       has(style, 'style/trailing-whitespace') && has(style, 'style/final-newline'),
       JSON.stringify(style.diagnostics));
 
+    const whitespaceOnly = lintText('! as json\n:\n  .a 1\n   \n',
+      { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('строка только из пробелов найдена',
+      has(whitespaceOnly, 'style/whitespace-only-line'),
+      JSON.stringify(whitespaceOnly.diagnostics));
+    check('строка только из пробелов — fixable',
+      whitespaceOnly.diagnostics.some(item =>
+        item.ruleId === 'style/whitespace-only-line' && !!item.fix),
+      JSON.stringify(whitespaceOnly.diagnostics));
+
+    const whitespaceFormatted = formatDocument('! as json\n:\n  .a 1\n   \n');
+    check('форматтер очищает строку только из пробелов',
+      whitespaceFormatted.text === '! as json\n:\n  .a 1\n\n',
+      JSON.stringify(whitespaceFormatted.text));
+
     const messy = [
       '! as json', ':', ' .a 1', ' ..items', '  : .id 1', '',
     ].join('\n');
@@ -125,7 +140,7 @@
 
     check('реестр правил: есть ключевые правила',
       !!LINT_RULES['core/duplicate-key'] && !!LINT_RULES['style/final-newline'] &&
-      !!LINT_RULES['core/unknown-flavor']);
+      !!LINT_RULES['style/whitespace-only-line'] && !!LINT_RULES['core/unknown-flavor']);
 
     resultBox.textContent = checks.join('\n') + '\n';
     document.title = failed ? 'LINT FAIL' : 'LINT PASS';

@@ -36,7 +36,18 @@ export function collectStyleDiagnostics(options) {
     const protectedLine = lineIsProtected(line, ranges);
     if (protectedLine) continue;
 
-    if (raw.trim() === '') continue;
+    if (raw.trim() === '') {
+      if (raw.length > 0 && isRuleEnabled('style/whitespace-only-line', config)) {
+        add('style/whitespace-only-line',
+          'Строка состоит только из пробельных символов',
+          line.start, raw.length,
+          {
+            title: 'Удалить пробелы в пустой строке',
+            edits: [{ start: line.start, end: line.end, text: '' }],
+          });
+      }
+      continue;
+    }
 
     if (isRuleEnabled('style/trailing-whitespace', config)) {
       const match = /[ \t]+$/.exec(raw);

@@ -182,6 +182,7 @@ text
 | ID | По умолчанию | Что чинит |
 | --- | --- | --- |
 | `style/trailing-whitespace` | warning | пробелы в конце строки — **fixable** |
+| `style/whitespace-only-line` | warning | строка только из пробельных символов — **fixable** |
 | `style/final-newline` | warning | нет перевода строки в конце — **fixable** |
 | `style/tab-indent` | warning | таб в отступе (не в значении) — **fixable** |
 | `style/line-length` | off | длинная строка (настраиваемый лимит) |
@@ -311,8 +312,8 @@ yarbp lint <файлы/glob> [--json] [--fix] [--fix-dry-run]
 
 ### 7.4. Автофиксы
 
-- Только `style/trailing-whitespace`, `style/final-newline`,
-  `style/tab-indent`.
+- Только `style/trailing-whitespace`, `style/whitespace-only-line`,
+  `style/final-newline`, `style/tab-indent`.
 - Модель: `fix.edits = [{start, end, text}]`; применяются с конца, чтобы
   не сдвигать offsets; результат идемпотентен.
 - `--fix` не трогает семантику: не удаляет дубли ключей, не меняет числа,

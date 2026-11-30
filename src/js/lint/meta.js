@@ -32,6 +32,9 @@ export const LINT_RULES = Object.freeze({
   'style/trailing-whitespace': {
     severity: 'warning', fixable: true, title: 'Пробелы в конце строки',
   },
+  'style/whitespace-only-line': {
+    severity: 'warning', fixable: true, title: 'Строка только из пробелов',
+  },
   'style/final-newline': { severity: 'warning', fixable: true, title: 'Нет перевода строки в конце' },
   'style/tab-indent': { severity: 'warning', fixable: true, title: 'Таб в отступе' },
   'style/line-length': {
