@@ -59,8 +59,19 @@
       JSON.stringify(broken.diagnostics));
 
     const duplicateKey = lintText('! as json\n: .a 1 .a 2\n', { knownFlavors: SELF_KNOWN_FLAVORS });
-    check('повтор ключа найден', has(duplicateKey, 'core/duplicate-key'),
+    check('повтор ключа найден для JSON', has(duplicateKey, 'core/duplicate-key'),
       JSON.stringify(duplicateKey.diagnostics));
+
+    const duplicateKeyXml = lintText('! as xml\n: .a 1 .a 2\n',
+      { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('в XML повтор ключа — норма', !has(duplicateKeyXml, 'core/duplicate-key'),
+      JSON.stringify(duplicateKeyXml.diagnostics));
+
+    const duplicateKeyNoFlavor = lintText(': .a 1 .a 2\n',
+      { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('без JSON-флейвора повтор ключа не проверяется',
+      !has(duplicateKeyNoFlavor, 'core/duplicate-key'),
+      JSON.stringify(duplicateKeyNoFlavor.diagnostics));
 
     const duplicateId = lintText('! as json\n..list\n  :item#x .a 1\n  :item#x .b 2\n',
       { knownFlavors: SELF_KNOWN_FLAVORS });
@@ -74,6 +85,12 @@
     const multiple = lintText('! as json\n! как xml\n', { knownFlavors: SELF_KNOWN_FLAVORS });
     check('несколько флейворов — предупреждение', has(multiple, 'core/multiple-flavors'),
       JSON.stringify(multiple.diagnostics));
+
+    const dynamicFlavor = lintText('! как мой-конвертер\n', {
+      knownFlavors: name => name === 'мойконвертер',
+    });
+    check('динамическая известность флейвора', !has(dynamicFlavor, 'core/unknown-flavor'),
+      JSON.stringify(dynamicFlavor.diagnostics));
 
     const substitution = lintText('! as ast\na .b (( нет ))\n', { knownFlavors: SELF_KNOWN_FLAVORS });
     check('подстановка без ключа найдена', has(substitution, 'core/substitution-missing'),

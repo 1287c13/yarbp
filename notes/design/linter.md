@@ -63,8 +63,11 @@
 - `src/js/lint/*` зависит только от `core/*` (лексер/парсер) и собственных
   правил;
 - `core/unknown-flavor` включается, только если хост передал
-  `knownFlavors`; в редакторе это делает registry, в CLI — флаг
-  `--known-flavors`. Без списка правило молчит;
+  `knownFlavors` — массив имён **или предикат** `name => boolean`. В редакторе
+  это `findConverter` из registry (проверка в момент линта), в CLI — флаг
+  `--known-flavors`. Без списка/предиката правило молчит;
+- новый конвертер, добавленный в `CONVERTER_DEFINITIONS`, автоматически
+  становится известным линтеру: отдельного списка флейворов в линтере нет;
 - flavor-паки (`ui/*`, `tsd/*`, `bpmn/*`) — **опциональные** модули,
   подключаемые хостом; в текущем MVP их нет.
 
@@ -163,7 +166,7 @@ text
 | `core/multiple-flavors` | warning | несколько `! как`; работает первая | токены |
 | `core/directive-scope` | warning | `! разбор-сахара`/`! импорт`/`! отключить идентификаторы` не на нулевом отступе | `isRootDirective` |
 | `core/duplicate-id` | warning | два узла с одинаковым `#id` — ссылки неоднозначны | AST |
-| `core/duplicate-key` | warning | одинаковые ключи в одном объекте — конвертер потеряет один | AST |
+| `core/duplicate-key` | warning | одинаковые ключи в одном объекте — **только для JSON-флейвора** (`json`/`джейсон`): JSON потеряет один; в AST/XML дубли — норма | AST |
 | `core/macro-recursion` | error | рекурсивный/взаимно-рекурсивный макрос (после C-1) | parser |
 | `core/macro-missing-arg` | warning | в макросе нет аргумента | parser |
 | `core/substitution-missing` | warning | нет ключа для `(( имя ))` | parser |
@@ -178,7 +181,6 @@ text
 
 | ID | По умолчанию | Что чинит |
 | --- | --- | --- |
-| `style/indent` | warning | отступ не кратен 2 (или настроенной ширине) |
 | `style/trailing-whitespace` | warning | пробелы в конце строки — **fixable** |
 | `style/final-newline` | warning | нет перевода строки в конце — **fixable** |
 | `style/tab-indent` | warning | таб в отступе (не в значении) — **fixable** |
@@ -186,6 +188,11 @@ text
 | `style/spaces` | off | несколько пробелов между ключом и значением (может быть выравниванием) |
 | `style/quotes` | off | предпочтение кавычек/бэрвордов |
 | `style/blank-lines` | off | больше N пустых строк подряд |
+
+Ширина отступа **не проверяется**: язык не требует кратности двум,
+отступ задаёт только вложенность. `style/indent` удалён. Автоформаттер может
+канонизировать отступ по своему `indentWidth` (по умолчанию 2) — это стиль
+инструмента, а не требование языка.
 
 Важно: `style/tab-indent` не трогает табы **внутри значений** — это данные
 (C-4). Автофикс меняет только ведущие пробелы строки.
@@ -305,7 +312,7 @@ yarbp lint <файлы/glob> [--json] [--fix] [--fix-dry-run]
 ### 7.4. Автофиксы
 
 - Только `style/trailing-whitespace`, `style/final-newline`,
-  `style/tab-indent`, `style/indent` (если правило включено).
+  `style/tab-indent`.
 - Модель: `fix.edits = [{start, end, text}]`; применяются с конца, чтобы
   не сдвигать offsets; результат идемпотентен.
 - `--fix` не трогает семантику: не удаляет дубли ключей, не меняет числа,
@@ -409,6 +416,9 @@ yarbp lint <файлы/glob> [--json] [--fix] [--fix-dry-run]
 
 - `src/js/lint/` — ядро: `lintText` / `lintParsed`, правила `core/*` и
   `style/*`, нормализация lexer/parser-диагностик, стабильные ID.
+- `core/unknown-flavor` host-driven: редактор передаёт предикат `findConverter`
+  (динамически), CLI — `--known-flavors`; отдельного списка флейворов в
+  линтере нет. `CONVERTER_DEFINITIONS` — единственный манифест конвертеров.
 - `src/js/lint/formatter.js` — безопасное автоформатирование: trailing
   whitespace, финальный newline, табы в отступе, выравнивание по scope-
   токенам; code-блоки и многострочные значения не трогаются; проверка

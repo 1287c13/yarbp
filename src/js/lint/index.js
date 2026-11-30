@@ -86,10 +86,11 @@ export function lintParsed(options = {}) {
   } = options;
 
   const starts = buildLineStarts(text);
+  const flavor = detectFlavor(tokens);
   const raw = [
     ...collectCoreDiagnostics({
       text, tokens, ast, lexerDiagnostics, parserDiagnostics,
-      knownFlavors, extraDiagnostics, config, hasBom,
+      knownFlavors, flavor, extraDiagnostics, config, hasBom,
     }),
     ...collectStyleDiagnostics({ text, tokens, config }),
   ];
@@ -131,7 +132,7 @@ export function lintParsed(options = {}) {
 
   return {
     version: 1,
-    flavor: detectFlavor(tokens),
+    flavor,
     diagnostics,
     summary,
   };

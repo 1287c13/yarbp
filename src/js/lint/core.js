@@ -4,6 +4,10 @@ import { intersectsRange, protectedRanges } from './text.js';
 const FLAVOR_RE = /^\s*(?:as|как)(?=[\s\-_]|$)\s*(.+)$/i;
 const LANGUAGE_DIRECTIVE_RE = /^\s*(?:разбор-сахара|импорт|отключить[\s-]+идентификаторы|disable[\s-]+ids)(?=\s|$)/i;
 
+// Дубли ключей — проблема только там, где объект становится JSON-объектом.
+// В AST и XML повторяющиеся имена — норма (несколько одноимённых элементов).
+const DUPLICATE_KEY_FLAVORS = new Set(['json', 'джейсон']);
+
 const LEXER_RULE_BY_MESSAGE = {
   'expected value': 'core/empty-value',
   'unterminated quoted value': 'core/unterminated-quote',
@@ -56,6 +60,7 @@ export function collectCoreDiagnostics(options) {
     lexerDiagnostics = [],
     parserDiagnostics = [],
     knownFlavors = null,
+    flavor = null,
     extraDiagnostics = [],
     config = {},
     hasBom = false,
@@ -110,7 +115,14 @@ export function collectCoreDiagnostics(options) {
     });
   }
 
-  const known = knownFlavors ? new Set([...knownFlavors].map(normalizeFlavorName)) : null;
+  const isKnownFlavor = typeof knownFlavors === 'function'
+    ? name => Boolean(knownFlavors(name))
+    : (knownFlavors
+      ? (() => {
+        const known = new Set([...knownFlavors].map(normalizeFlavorName));
+        return name => known.has(name);
+      })()
+      : null);
   const flavorDirectives = [];
 
   for (const token of tokens) {
@@ -141,7 +153,7 @@ export function collectCoreDiagnostics(options) {
       { source: 'rule' });
   }
 
-  if (known && flavorDirectives.length && !known.has(flavorDirectives[0].name)) {
+  if (isKnownFlavor && flavorDirectives.length && !isKnownFlavor(flavorDirectives[0].name)) {
     const first = flavorDirectives[0].token;
     add('core/unknown-flavor',
       'Неизвестный флейвор «' + flavorDirectives[0].name + '»: проверьте имя после ! как/as',
@@ -165,13 +177,14 @@ export function collectCoreDiagnostics(options) {
 
     walkAst(ast, (node) => {
       if (node.valueType !== 'OBJECT' || !Array.isArray(node.children)) return;
+      if (!DUPLICATE_KEY_FLAVORS.has(normalizeFlavorName(flavor))) return;
       const keys = new Map();
       for (const child of node.children) {
         if (!child || child.nodeType !== 'MEANING' || !child.key) continue;
         const start = child.position && child.position.start || 0;
         if (keys.has(child.key)) {
           add('core/duplicate-key',
-            'Ключ «' + child.key + '» повторяется в одном объекте — конвертер оставит последнее значение',
+            'Ключ «' + child.key + '» повторяется в одном объекте — JSON-конвертер оставит последнее значение',
             start, 0, { source: 'rule' });
         } else {
           keys.set(child.key, start);

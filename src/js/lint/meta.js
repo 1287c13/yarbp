@@ -13,7 +13,7 @@ export const LINT_RULES = Object.freeze({
   'core/multiple-flavors': { severity: 'warning', fixable: false, title: 'Несколько директив флейвора' },
   'core/directive-scope': { severity: 'warning', fixable: false, title: 'Языковая директива не в корне' },
   'core/duplicate-id': { severity: 'warning', fixable: false, title: 'Повторяющийся #id' },
-  'core/duplicate-key': { severity: 'warning', fixable: false, title: 'Повторяющийся ключ' },
+  'core/duplicate-key': { severity: 'warning', fixable: false, title: 'Повторяющийся ключ (JSON)' },
   'core/macro-recursion': { severity: 'error', fixable: false, title: 'Рекурсивный макрос' },
   'core/macro-missing-arg': { severity: 'warning', fixable: false, title: 'Нет аргумента макроса' },
   'core/substitution-missing': { severity: 'warning', fixable: false, title: 'Нет ключа для подстановки' },
@@ -29,7 +29,6 @@ export const LINT_RULES = Object.freeze({
   },
   'core/bom': { severity: 'info', fixable: true, title: 'BOM в начале файла' },
 
-  'style/indent': { severity: 'warning', fixable: false, title: 'Отступ не кратен ширине' },
   'style/trailing-whitespace': {
     severity: 'warning', fixable: true, title: 'Пробелы в конце строки',
   },

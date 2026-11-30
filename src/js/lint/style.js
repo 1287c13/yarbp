@@ -66,15 +66,6 @@ export function collectStyleDiagnostics(options) {
       }
     }
 
-    if (isRuleEnabled('style/indent', config)) {
-      const match = /^ +/.exec(raw);
-      if (match && match[0].length % indentWidth !== 0) {
-        add('style/indent',
-          'Отступ не кратен ' + indentWidth + ' пробелам',
-          line.start, match[0].length);
-      }
-    }
-
     if (isRuleEnabled('style/line-length', config) && raw.length > lineLength) {
       add('style/line-length',
         'Строка длиннее ' + lineLength + ' символов',

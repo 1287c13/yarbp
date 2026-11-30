@@ -1,4 +1,4 @@
-import { YarbpFlavor, prefetchFlavors, CONVERTER_DEFINITIONS } from './converters/registry.js';
+import { YarbpFlavor, prefetchFlavors, findConverter } from './converters/registry.js';
 import { YarbpLexer, TokenTypes } from './core/YarbpLexer.js';
 import { YarbpParser } from './core/YarbpParser.js';
 import { lintParsed, formatDocument } from './lint/index.js';
@@ -48,7 +48,7 @@ const editorLint = document.getElementById('editor-lint');
 const themeBtn = document.querySelector('.theme-btn');
 const layoutSwitch = document.getElementById('layout-switch');
 
-const KNOWN_FLAVORS = CONVERTER_DEFINITIONS.flatMap(converter => converter.names);
+const isKnownFlavor = name => Boolean(findConverter(name));
 const EDITOR_LINT_CONFIG = Object.freeze({
   // В редакторе не шумим отсутствием финального перевода строки: контент
   // примеров и localStorage исторически хранится без него.
@@ -530,7 +530,7 @@ function scheduleLint(code, ast, parserError) {
       lexerDiagnostics: YarbpAppGlobals.lexer.diagnostics,
       parserDiagnostics: YarbpAppGlobals.parser.lastDiagnostics || [],
       parserError,
-      knownFlavors: KNOWN_FLAVORS,
+      knownFlavors: isKnownFlavor,
       config: EDITOR_LINT_CONFIG,
     });
     renderLintReport(report);
