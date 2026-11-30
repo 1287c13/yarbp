@@ -722,6 +722,32 @@
     (importedForm.children || []).some(child => child.key === 'подписки'),
     importedForm ? JSON.stringify(importedForm.origin) : 'нет формы');
 
+  /* D-22: полный сброс не должен воскрешать данные через pagehide. */
+  const RESET_KEY = 'yarbp_files_test_reset';
+  const resetManager = new FileManager(RESET_KEY);
+  resetManager.uiContainer = document.createElement('div');
+  resetManager.editor = document.createElement('textarea');
+  resetManager.data = {
+    version: 1,
+    activeFileId: 'reset-user',
+    files: [{
+      id: 'reset-user', name: 'Reset', content: 'старое',
+      isBuiltin: false, lastModified: 1
+    }]
+  };
+  resetManager._setupAutoSave();
+  resetManager.editor.value = 'данные перед сбросом';
+  window.dispatchEvent(new Event('pagehide'));
+  const resetBefore = readStored(RESET_KEY) || '';
+  const resetCleared = resetManager.resetAllData();
+  window.dispatchEvent(new Event('pagehide'));
+
+  check('FileManager: resetAllData очищает хранилище',
+    resetBefore.length > 0 && resetCleared && readStored(RESET_KEY) === null,
+    'before=' + resetBefore.slice(0, 40) + ', after=' + String(readStored(RESET_KEY)));
+  check('FileManager: после resetAllData автосейв не возвращает данные',
+    resetManager._saveData() === false && readStored(RESET_KEY) === null);
+
   /* ------------------------------------------------------------------ */
   ['yarbp_files_test_a', 'yarbp_files_test_b', 'yarbp_files_test_c',
    'yarbp_files_test_d', 'yarbp_files_test_e', 'yarbp_files_test_f',

@@ -25,6 +25,7 @@ export class FileManager {
     this.uiContainer = null;
     this.autoSaveTimer = null;
     this.autoSaveInterval = 5000; // 5 секунд
+    this.suppressSave = false;
     this._boundSyncFromUrl = null;
     this.revision = 0;
   }
@@ -614,6 +615,7 @@ Order
   }
 
   _saveData() {
+    if (this.suppressSave) return false;
     this.revision += 1;
     const userFiles = this.data.files.filter(f => !f.isBuiltin);
     const isActiveUserFile = userFiles.some(f => f.id === this.data.activeFileId);
@@ -701,6 +703,7 @@ Order
 
   // Сохранить текущий файл.
   _saveCurrentContent() {
+    if (this.suppressSave) return;
     const activeFile = this.data.files.find(f => f.id === this.data.activeFileId);
     if (!activeFile || !this.editor) return;
 
@@ -1007,11 +1010,22 @@ Order
 
     resetBtn?.addEventListener('click', () => {
       if (confirm('Сбросить все данные? Это удалит все ваши файлы и настройки, страница перезагрузится.')) {
-        clearStored();
+        this.resetAllData();
         location.reload();
       }
     });
 
+  }
+
+  // Полный сброс: очищаем хранилище и запрещаем flush при pagehide/reload
+  // снова записать текущие данные.
+  resetAllData() {
+    this.suppressSave = true;
+    if (this.autoSaveTimer) {
+      clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = null;
+    }
+    return clearStored();
   }
 
   _promptRename(fileId) {
