@@ -268,7 +268,7 @@ def main(argv):
         PROJECT_NAME + '/tests/lint/editor.html',
         'EDITOR LINT PASS',
         'EDITOR LINT FAIL',
-        '4. редактор: панель проблем и Shift+Alt+F',
+        '4. редактор: панель проблем, кнопка «Формат» и Shift+Alt+F',
         port_start=9043,
         prefix='yarbp-lint-editor',
     )

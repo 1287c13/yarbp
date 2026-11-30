@@ -105,6 +105,20 @@
     check('редактор: Shift+Alt+F форматирует документ', !!formatted,
       JSON.stringify(editor.value));
 
+    type('! as json\n :\n   .a 1   ');
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const formatButton = doc.getElementById('format-btn');
+    check('редактор: кнопка «Формат» есть в верхней панели',
+      !!formatButton && formatButton.getAttribute('aria-label') === 'Форматировать документ',
+      formatButton ? formatButton.outerHTML.slice(0, 120) : 'нет кнопки');
+    if (formatButton) {
+      formatButton.click();
+      const buttonFormatted = await waitFor(
+        () => editor.value === '! as json\n:\n  .a 1\n', 3000);
+      check('редактор: кнопка «Формат» форматирует документ', !!buttonFormatted,
+        JSON.stringify(editor.value));
+    }
+
     frame.remove();
     resultBox.textContent = checks.join('\n') + '\n';
     document.title = failed ? 'EDITOR LINT FAIL' : 'EDITOR LINT PASS';

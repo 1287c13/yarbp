@@ -224,6 +224,29 @@ body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 .layout-switch-btn:focus-visible { color: var(--layout-active); }
 .layout-switch-btn:focus-visible { outline: 1px solid var(--layout-active); outline-offset: -2px; }
 .layout-switch-btn[aria-pressed="true"] { background: transparent; color: var(--layout-active); }
+/* Кнопка форматтера: тот же размер и стиль, что у верхних контролов. */
+.format-btn {
+  height: 32px;
+  padding: 0 10px;
+  background: #ffffff;
+  border: 1px solid #d5d9e0;
+  border-radius: 4px;
+  color: #1f2328;
+  cursor: pointer;
+  font: 400 12px/1 'JetBrains Mono', monospace;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.format-btn:hover,
+.format-btn:focus-visible { color: #007acc; border-color: #007acc; }
+.format-btn:focus-visible { outline: 1px solid #007acc; outline-offset: 1px; }
+body.dark .format-btn {
+  background: #2d2d2d;
+  border-color: #4a4d55;
+  color: #e0e0e0;
+}
+body.dark .format-btn:hover,
+body.dark .format-btn:focus-visible { color: #7cc4ff; border-color: #7cc4ff; }
 body.dark { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
 body.dark .layout-switch {
   --layout-border: #4a4d55;

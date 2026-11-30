@@ -841,6 +841,13 @@ if (textarea) {
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
+  const formatButton = document.getElementById('format-btn');
+  if (formatButton) {
+    formatButton.addEventListener('click', () => {
+      formatCurrentDocument();
+    });
+  }
+
   textarea.addEventListener('keydown', (e) => {
     // Запрет после Tab одноразовый и живёт до следующей клавиши: любая другая клавиша — это уже осознанный ввод, и…
     if (e.key !== 'Tab') skipSuggestionsOnce = false;
