@@ -284,6 +284,14 @@
     flavorName('assert json') === undefined);
   check('флейвор: директива без имени не распознаётся',
     flavorName('as') === undefined);
+  check('флейвор: UI — ровно «как форма» / «as ui»',
+    new YarbpFlavor('как форма').flavorData?.id === 'ui' &&
+    new YarbpFlavor('as ui').flavorData?.id === 'ui');
+  for (const directive of ['как юай', 'as form', 'как тсд', 'как сканер',
+    'as swagger', 'as protobuf']) {
+    check('флейвор: устаревший синоним «' + directive + '» не работает',
+      !new YarbpFlavor(directive).flavorData);
+  }
 
   /* ------------------------------------------------------------------ */
   /* 8. Рендерер BPMN: тикер вместо рендера на каждый ввод + кнопки      */
