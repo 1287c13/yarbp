@@ -89,6 +89,14 @@
       firstItem.textContent.includes('core/empty-key'),
       firstItem ? firstItem.textContent : 'нет item');
 
+    const lintHeader = panel.querySelector('.editor-lint-header');
+    doc.body.classList.add('dark');
+    const darkHeaderColor = lintHeader ? win.getComputedStyle(lintHeader).color : '';
+    check('редактор: заголовок проблем в тёмной теме приглушён',
+      darkHeaderColor === 'rgb(139, 147, 167)',
+      darkHeaderColor || 'нет заголовка');
+    doc.body.classList.remove('dark');
+
     if (firstItem) {
       firstItem.click();
       check('редактор: клик по проблеме ставит каретку',
