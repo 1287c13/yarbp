@@ -1176,73 +1176,138 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     check('редактор: выделение не сбито',
       editor.selectionStart === editor.selectionEnd);
 
-    /* Цветовая схема: кнопка-свотч в панели над кодом и попап выбора. */
+    /* Цвета токенов: кнопка-свотч в панели над кодом и попап с карточками. */
     const schemeButton = doc.getElementById('scheme-btn');
     const schemePopup = doc.getElementById('scheme-popup');
     const codeToolbar = doc.getElementById('code-toolbar');
-    check('схема: кнопка выбора — в панели над кодом',
+    check('цвета: кнопка — в панели над кодом',
       !!schemeButton && !!schemePopup && !!codeToolbar &&
         codeToolbar.contains(schemeButton) && schemePopup.hidden === true,
       schemeButton ? schemeButton.outerHTML.slice(0, 140) : 'нет кнопки');
 
-    check('схема: в попапе фон, акцент и палитра кода',
-      !!schemePopup && schemePopup.querySelectorAll('.scheme-group').length === 3 &&
-        schemePopup.querySelectorAll('[data-accent]').length === 4 &&
-        schemePopup.querySelectorAll('[data-palette]').length === 3,
+    check('цвета: в попапе карточки языков, без готовых тем и переключателя фона',
+      !!schemePopup && schemePopup.querySelectorAll('.scheme-card').length === 3 &&
+        !!schemePopup.querySelector('[data-card="markup"]') &&
+        !!schemePopup.querySelector('[data-card="bsl"]') &&
+        !!schemePopup.querySelector('[data-card="code"]') &&
+        schemePopup.querySelectorAll('.scheme-color-input').length === 13 &&
+        !schemePopup.querySelector('[data-theme], [data-accent], [data-palette]'),
       schemePopup ? schemePopup.textContent.slice(0, 160) : 'нет попапа');
 
     if (schemeButton && schemePopup) {
-      const accentBlue = schemePopup.querySelector('[data-accent="blue"]');
-      const paletteOneC = schemePopup.querySelector('[data-palette="oneC"]');
-      const darkOption = schemePopup.querySelector('[data-theme="dark"]');
-      const lightOption = schemePopup.querySelector('[data-theme="light"]');
+      // Блок проверяет обе половины палитры, поэтому начинается со светлой темы.
+      if (doc.body.classList.contains('dark')) {
+        doc.querySelector('.theme-btn').click();
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+      // Прошлый прогон мог оставить правки цвета: начинаем с умолчаний.
+      if (view.localStorage.getItem('colorTokens') !== null) {
+        schemeButton.click();
+        schemePopup.querySelector('.scheme-reset').click();
+        schemeButton.click();
+        await new Promise(resolve => setTimeout(resolve, 60));
+      }
 
       schemeButton.click();
       await new Promise(resolve => setTimeout(resolve, 60));
-      check('схема: кнопка открывает попап',
+      check('цвета: кнопка открывает попап',
         schemePopup.hidden === false && schemeButton.getAttribute('aria-expanded') === 'true');
 
-      accentBlue.click();
-      await new Promise(resolve => setTimeout(resolve, 60));
-      const rootStyle = view.getComputedStyle(doc.documentElement);
-      check('схема: акцент применился к переменным',
-        rootStyle.getPropertyValue('--s-accent-light').trim() === '#0b6bcb' &&
-          rootStyle.getPropertyValue('--s-tok-ref-light').trim() === '#0b6bcb' &&
-          doc.documentElement.dataset.colorAccent === 'blue',
-        rootStyle.getPropertyValue('--s-accent-light'));
-      check('схема: выбор акцента сохраняется',
-        view.localStorage.getItem('colorSchemeAccent') === 'blue',
-        String(view.localStorage.getItem('colorSchemeAccent')));
+      // Попап шире панели кода, а панель обрезает наезжающие элементы, поэтому
+      // попап `fixed` и раскладывается от кнопки: он обязан целиком влезть в
+      // окно, иначе нижние карточки не достать.
+      const popupRect = schemePopup.getBoundingClientRect();
+      const schemeButtonRect = schemeButton.getBoundingClientRect();
+      check('цвета: попап под кнопкой и целиком в окне',
+        popupRect.width > 0 && popupRect.height > 0 &&
+          popupRect.top >= schemeButtonRect.bottom &&
+          popupRect.left >= 0 &&
+          popupRect.right <= view.innerWidth &&
+          popupRect.bottom <= view.innerHeight,
+        [popupRect.left, popupRect.top, popupRect.right, popupRect.bottom,
+          view.innerWidth, view.innerHeight].map(Math.round).join(','));
 
-      paletteOneC.click();
+      const bslKw = schemePopup.querySelector('[data-card="bsl"] .scheme-color-input[data-role="bsl-kw"]');
+      const markupRef = schemePopup.querySelector('[data-role="tok-ref"]');
+      const resetButton = schemePopup.querySelector('.scheme-reset');
+      const themeChip = schemePopup.querySelector('.scheme-theme');
+
+      check('цвета: строки показывают действующие цвета текущей темы',
+        !!markupRef && markupRef.value === '#e8590c' && !!themeChip &&
+          themeChip.textContent === 'светлая тема',
+        (markupRef ? markupRef.value : '—') + ' / ' + (themeChip ? themeChip.textContent : '—'));
+      check('цвета: сброс недоступен, пока правок нет',
+        !!resetButton && resetButton.disabled === true);
+
+      const setColor = (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new view.Event('input', { bubbles: true }));
+        input.dispatchEvent(new view.Event('change', { bubbles: true }));
+      };
+
+      setColor(bslKw, '#123456');
       await new Promise(resolve => setTimeout(resolve, 60));
-      check('схема: палитра 1С переопределяет цвета кода',
+      check('цвета: правка применяется к переменным текущей темы',
         view.getComputedStyle(doc.documentElement)
-          .getPropertyValue('--s-bsl-kw-light').trim() === '#ff0000' &&
-          doc.documentElement.dataset.colorPalette === 'oneC',
+          .getPropertyValue('--s-bsl-kw-light').trim() === '#123456' &&
+          doc.documentElement.dataset.colorTokens === 'custom',
         view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-light'));
+      check('цвета: правка сохраняется в память',
+        /"bsl-kw":"#123456"/.test(String(view.localStorage.getItem('colorTokens'))),
+        String(view.localStorage.getItem('colorTokens')));
+      check('цвета: после правки сброс доступен',
+        resetButton.disabled === false);
 
-      darkOption.click();
+      // Тема переключается своей кнопкой в верхней панели, попап только следует
+      // за ней: второй половины палитры он не касается.
+      doc.querySelector('.theme-btn').click();
       await new Promise(resolve => setTimeout(resolve, 80));
-      check('схема: фон переключается темой, а не своей копией состояния',
-        doc.body.classList.contains('dark') &&
-          view.localStorage.getItem('theme') === 'dark',
-        String(view.localStorage.getItem('theme')));
-
-      lightOption.click();
-      await new Promise(resolve => setTimeout(resolve, 60));
       schemeButton.click();
       await new Promise(resolve => setTimeout(resolve, 60));
-      check('схема: попап закрывается повторным нажатием',
+      check('цвета: попап подписывает тему, а не переключает её',
+        doc.body.classList.contains('dark') &&
+          themeChip.textContent === 'тёмная тема' &&
+          schemePopup.hidden === false,
+        themeChip.textContent + '/' + schemePopup.hidden);
+      check('цвета: светлая правка не протекла в тёмную тему',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#ff6b6b',
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-dark'));
+
+      setColor(bslKw, '#654321');
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: правка тёмной темы — в свою половину палитры',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#654321' &&
+          view.getComputedStyle(doc.documentElement)
+            .getPropertyValue('--s-bsl-kw-light').trim() === '#123456',
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-dark'));
+
+      resetButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: сброс возвращает умолчания темы',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#ff6b6b' &&
+          view.getComputedStyle(doc.documentElement)
+            .getPropertyValue('--s-bsl-kw-light').trim() === '#ff0000' &&
+          doc.documentElement.dataset.colorTokens === 'default',
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-light'));
+      check('цвета: сброс чистит память',
+        view.localStorage.getItem('colorTokens') === null && resetButton.disabled === true,
+        String(view.localStorage.getItem('colorTokens')));
+
+      // Вернуть светлую тему: следующие проверки смотрят на цвета умолчаний.
+      // Клик по кнопке темы закрывает попап как клик вне него, поэтому ниже он
+      // открывается и закрывается заново.
+      doc.querySelector('.theme-btn').click();
+      await new Promise(resolve => setTimeout(resolve, 80));
+      schemeButton.click();
+      await new Promise(resolve => setTimeout(resolve, 40));
+      schemeButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: попап закрывается повторным нажатием',
         schemePopup.hidden === true && !doc.body.classList.contains('dark'),
         schemePopup.hidden + '/' + doc.body.classList.contains('dark'));
-
-      // Вернуть умолчания: следующие проверки смотрят на цвета подсветки.
-      schemeButton.click();
-      schemePopup.querySelector('[data-accent="orange"]').click();
-      schemePopup.querySelector('[data-palette="idle"]').click();
-      schemeButton.click();
-      await new Promise(resolve => setTimeout(resolve, 60));
     }
     check('редактор: текст слоя подсветки совпадает с редактором',
       !!layer && layer.textContent === appCode,

@@ -1,10 +1,10 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 /* Палитра подсветки. По умолчанию — схема «IDLE Classic» с оранжевым акцентом
-   (Python IDLE): акцент красит ссылки, `#id` и фокус. Значения лежат парами
-   `--s-<роль>-light` / `--s-<роль>-dark`, потому что переключатель темы живёт
-   отдельно от выбора схемы: `ColorScheme.js` переопределяет пары на :root, а
-   роли ниже сами выбирают половину по `body.dark`. Без JS всё уже работает —
-   модуль меняет только выбранное пользователем. */
+   (Python IDLE): акцент красит фокус, `--tok-ref` — ссылки и `#id`. Значения
+   лежат парами `--s-<роль>-light` / `--s-<роль>-dark`, потому что переключатель
+   темы живёт отдельно от правки цветов: `ColorScheme.js` подменяет пары на
+   :root для текущей темы, а роли ниже сами выбирают половину по `body.dark`.
+   Без JS всё уже работает — модуль меняет только то, что выбрал пользователь. */
 :root {
   --s-accent-light: #e8590c;          --s-accent-dark: #ffb066;
   --s-tok-key-light: #335272;         --s-tok-key-dark: #cbd7da;
@@ -318,14 +318,11 @@ body.dark .theme-btn { border-color: #4a4d55; }
 #code-toolbar { justify-content: flex-end; }
 /* Вертикальная раскладка (и портретное окно в режиме «авто»): панель кода идёт
    во всю ширину окна, её правый край — это край окна, занятый глобальными
-   переключателями. Там кнопки встают слева — как в панели результата, — а попап
-   схемы растёт вправо, чтобы не уехать за окно. */
+   переключателями. Там кнопки встают слева — как в панели результата. */
 @media (orientation: portrait) {
   #work-area[data-layout="auto"] #code-toolbar { justify-content: flex-start; }
-  #work-area[data-layout="auto"] #code-toolbar .scheme-popup { left: 0; right: auto; }
 }
 #work-area[data-layout="vertical"] #code-toolbar { justify-content: flex-start; }
-#work-area[data-layout="vertical"] #code-toolbar .scheme-popup { left: 0; right: auto; }
 /* Пустая полоса места не занимает: флейвор без выгрузки не оставляет планку. */
 .pane-toolbar:empty { display: none; }
 body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
@@ -354,7 +351,8 @@ body.dark .pane-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0
 body.dark .pane-btn:hover,
 body.dark .pane-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
 body.dark .pane-btn.is-stale { color: #ff8a80; border-color: rgba(255, 138, 128, 0.5); }
-/* Кнопка выбора цветовой схемы: свотч акцента в панели рядом с «Формат». */
+/* Кнопка цветов токенов: свотч показывает цвет ключа текущей темы, поэтому
+   правка видна сразу, не открывая попап. */
 .scheme { position: relative; display: flex; }
 .scheme-btn { width: 26px; height: 26px; padding: 0; cursor: pointer;
   background: #ffffff; border: 1px solid #d5d9e0; border-radius: 4px;
@@ -365,32 +363,59 @@ body.dark .pane-btn.is-stale { color: #ff8a80; border-color: rgba(255, 138, 128,
 .scheme-swatch { width: 14px; height: 14px; border-radius: 50%;
   background: var(--scheme-swatch, var(--accent)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
 body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
-/* Попап висит под кнопкой: панель над кодом — единственное место, где он не
-   перекрывает текст документа. Кнопка стоит у правого края полосы, поэтому
-   попап растёт влево, а не за окно. */
-.scheme-popup { position: absolute; top: calc(100% + 6px); right: 0; left: auto; z-index: 1000;
-  width: 268px; padding: 10px; display: flex; flex-direction: column; gap: 10px;
+/* Попап шире узкой панели кода, а `#code-pane` обрезает наезжающие элементы
+   (`overflow: hidden`) — поэтому он `fixed` и раскладывается от кнопки скриптом
+   (ColorScheme.js): растёт влево от правого края кнопки, но не выходит за окно. */
+.scheme-popup { position: fixed; z-index: 1000; width: min(300px, calc(100vw - 16px));
+  max-height: calc(100vh - 120px); overflow-y: auto; padding: 10px;
+  display: flex; flex-direction: column; gap: 8px;
   background: #ffffff; border: 1px solid #d5d9e0; border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   font: 11px/1.4 'JetBrains Mono', monospace; color: #1f2328; }
 .scheme-popup[hidden] { display: none; }
-.scheme-group-title { color: #6b7280; text-transform: uppercase; letter-spacing: 0.06em;
-  margin-bottom: 4px; font-size: 10px; }
-.scheme-row { display: flex; flex-wrap: wrap; gap: 4px; }
-.scheme-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  padding: 5px 8px; cursor: pointer; text-align: left; font: inherit;
-  background: #f7f8fa; border: 1px solid #d5d9e0; border-radius: 4px; color: #1f2328; }
-.scheme-option:hover { border-color: var(--accent); }
-.scheme-option[aria-pressed="true"] { border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent); }
-.scheme-row .scheme-option { flex: 1 1 auto; flex-direction: row; align-items: center; }
-.scheme-option-swatch { width: 10px; height: 10px; border-radius: 50%; margin-right: 6px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2); }
-.scheme-option-hint { color: #6b7280; font-size: 10px; }
+.scheme-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scheme-title { font-size: 11px; font-weight: 600; }
+/* Тема — не переключатель, а подпись: день и ночь живут в верхней панели,
+   попап говорит лишь то, какую половину палитры он сейчас правит. */
+.scheme-theme { padding: 1px 7px; border-radius: 999px; background: #eef0f4;
+  color: #4b5563; font-size: 10px; letter-spacing: 0.02em; white-space: nowrap; }
+.scheme-card { padding: 6px 8px 8px; background: #f7f8fa;
+  border: 1px solid #e2e5ea; border-radius: 5px; }
+.scheme-card-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 5px; }
+.scheme-card-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: #4b5563; }
+.scheme-card-hint { font-size: 10px; color: #9aa2b1; }
+/* Два столбца: у «Разметки» семь ролей, в один столбец попап не влезал в окно. */
+.scheme-card-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; }
+.scheme-color { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
+.scheme-color-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #4b5563; }
+/* Свотч-инпут: нативный `input[type=color]` — выбор цвета без своей палитры
+   и без внешних библиотек. Своя рамка нужна, потому что вид контрола в
+   браузерах разный, а панель узкая. */
+.scheme-color-input { -webkit-appearance: none; appearance: none; flex: 0 0 auto;
+  width: 22px; height: 16px; padding: 0; background: none; cursor: pointer;
+  border: 1px solid #d5d9e0; border-radius: 3px; }
+.scheme-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.scheme-color-input::-webkit-color-swatch { border: none; border-radius: 2px; }
+.scheme-color-input::-moz-color-swatch { border: none; border-radius: 2px; }
+/* Своё значение видно по плотной подписи: строка отличается от умолчания. */
+.scheme-color.is-custom .scheme-color-label { color: #1f2328; font-weight: 600; }
+.scheme-foot { display: flex; justify-content: flex-end; }
+.scheme-reset { height: 22px; padding: 0 10px; cursor: pointer; font: inherit;
+  background: #ffffff; border: 1px solid #d5d9e0; border-radius: 4px; color: #1f2328; }
+.scheme-reset:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.scheme-reset:disabled { color: #9aa2b1; border-color: #e2e5ea; cursor: default; }
 body.dark .scheme-popup { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
-body.dark .scheme-group-title, body.dark .scheme-option-hint { color: #8b93a7; }
-body.dark .scheme-option { background: #333; border-color: #4a4d55; color: #e0e0e0; }
+body.dark .scheme-theme { background: #3a3d44; color: #c3c8d2; }
+body.dark .scheme-card { background: #333; border-color: #4a4d55; }
+body.dark .scheme-card-title { color: #c3c8d2; }
+body.dark .scheme-card-hint { color: #8b93a7; }
+body.dark .scheme-color-label { color: #c3c8d2; }
+body.dark .scheme-color-input { border-color: #5a5f6a; }
+body.dark .scheme-color.is-custom .scheme-color-label { color: #f0f2f5; }
+body.dark .scheme-reset { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
+body.dark .scheme-reset:disabled { color: #6b7280; border-color: #3a3d44; }
 body.dark { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
 body.dark .layout-switch {
   --layout-border: #4a4d55;

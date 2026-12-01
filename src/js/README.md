@@ -60,6 +60,7 @@ classes/
 
 modules/
   FileManager.js         файлы, примеры, localStorage, импорт/экспорт
+  ColorScheme.js         цвета токенов: карточки языков, правка текущей темы
   CommentToggler.js      Ctrl+/ — комментарии, маркеры по левому отступу
   LineMover.js           Ctrl+Shift+↑/↓ — перенос строки или блока строк
 ```

@@ -61,8 +61,8 @@ const layoutSwitch = document.getElementById('layout-switch');
 
 const isKnownFlavor = name => Boolean(findConverter(name));
 
-// Выбранная схема встаёт до первого кадра подсветки: значения по умолчанию в
-// editor.css — уже «IDLE Classic», модуль меняет только выбор пользователя.
+// Сохранённые цвета токенов встают до первого кадра подсветки: умолчания уже
+// записаны в editor.css, модуль накладывает только выбор пользователя.
 applyColorScheme();
 const EDITOR_LINT_CONFIG = Object.freeze({
   // В редакторе не шумим отсутствием финального перевода строки: контент
@@ -716,8 +716,8 @@ if (sidebar && app && resizer) {
 
 /* region color theme */
 
-// Кнопка схемы в панели над кодом; объявлена до setTheme, потому что смена
-// темы обновляет и её свотч.
+// Кнопка цветов токенов в панели над кодом; объявлена до setTheme, потому что
+// смена темы обновляет и её свотч.
 let colorSchemeUi = null;
 
 function setTheme(dark) {
@@ -742,10 +742,10 @@ if (readStored('theme') === 'dark') {
   document.getElementById('day-icon').src = 'static/day-white.svg';
 }
 
-// Выбор акцента и палитры кода — в той же панели, что и «Формат». Тема
-// остаётся за верхней кнопкой день/ночь, попап только дёргает её переключатель.
+// Цвета токенов — в той же панели, что и «Формат»: попап с карточками языков
+// правит палитру текущей темы. Сама тема остаётся за верхней кнопкой день/ночь:
+// попап только читает её через `isDark`, своей копии состояния у него нет.
 colorSchemeUi = mountColorScheme(document.getElementById('code-toolbar'), {
-  setTheme,
   isDark: () => document.body.classList.contains('dark'),
 });
 

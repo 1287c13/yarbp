@@ -1,133 +1,164 @@
-// Цветовая схема редактора: акцент интерфейса и палитра кода.
+// Цвета токенов кода: карточки языков, правка текущей темы.
 //
-// Значения живут в CSS-переменных `--s-<имя>-light` / `--s-<имя>-dark` на
-// `:root`: тема (`body.dark`) сама выбирает нужную половину, поэтому одна схема
-// работает и в светлой, и в тёмной теме. Значения по умолчанию записаны в
-// `editor.css` — без JS редактор уже выглядит как «IDLE Classic», а модуль
-// только переопределяет то, что выбрал пользователь.
+// Кнопка-свотч в панели над кодом открывает попап с карточками «Разметка»,
+// «1С» и «Код» (js/sql/json). В карточке — роли («Ключ», «Свойство», …) со
+// свотчем: выбранный цвет применяется сразу и ложится в `localStorage`,
+// кнопка «Сбросить» возвращает значения из `editor.css`.
 //
-// Палитра описывает только роли (ключ, свойство, тип, ссылка, флейвор, код 1С и
-// JS), а не конкретные селекторы: подсветка ставит классы, CSS — цвета.
+// Настраивается та тема, которая включена сейчас. Переключатель дня и ночи
+// живёт в верхней панели (`app.js`, класс `body.dark`), и своей копии состояния
+// у попапа нет: он только подписывает, какую половину палитры правит.
+//
+// Значения по умолчанию записаны в `editor.css` парами
+// `--s-<роль>-light` / `--s-<роль>-dark` на `:root`: роль (`--tok-key` и т.п.)
+// сама выбирает половину по `body.dark`. Модуль переопределяет только то, что
+// выбрал пользователь, поэтому без JS редактор уже выглядит как задумано.
 
-import { readStored, writeStored } from '../utils/storage.js';
+import { readStored, removeStored, writeStored } from '../utils/storage.js';
 
-const STORAGE_ACCENT = 'colorSchemeAccent';
-const STORAGE_PALETTE = 'colorSchemePalette';
+const STORAGE = 'colorTokens';
+// Прежняя схема (акцент интерфейса и готовые палитры) больше не читается —
+// её ключи снимаются при первой же раскладке палитры.
+const LEGACY_KEYS = ['colorSchemeAccent', 'colorSchemePalette'];
 
-// Всё, чем управляет схема. Не заданное схемой снимается — берётся из CSS.
-const MANAGED = [
-  'accent', 'tok-key', 'tok-prop', 'tok-val', 'tok-type', 'tok-ref',
-  'tok-flavor-fg', 'tok-flavor-bg',
-  'bsl-kw', 'bsl-id', 'bsl-com', 'bsl-pre',
-  'js-kw', 'js-str',
-];
+// Карточки повторяют то, как подсветка делит текст: разметка ЯРБП, фрагменты
+// ```` ```bsl ```` и всё остальное (классы `code-*` у js/sql/json/generic).
+export const TOKEN_CARDS = Object.freeze([
+  {
+    id: 'markup',
+    label: 'Разметка',
+    hint: 'ЯРБП',
+    roles: [
+      { id: 'tok-key', label: 'Ключ и объект' },
+      { id: 'tok-prop', label: 'Свойство' },
+      { id: 'tok-val', label: 'Значение' },
+      { id: 'tok-type', label: 'Тип' },
+      { id: 'tok-ref', label: 'Ссылка и #id' },
+      { id: 'tok-flavor-fg', label: 'Флейвор' },
+      { id: 'tok-flavor-bg', label: 'Фон флейвора' },
+    ],
+  },
+  {
+    id: 'bsl',
+    label: '1С',
+    hint: 'bsl',
+    roles: [
+      { id: 'bsl-kw', label: 'Ключевые слова' },
+      { id: 'bsl-id', label: 'Идентификаторы' },
+      { id: 'bsl-com', label: 'Комментарии' },
+      { id: 'bsl-pre', label: 'Препроцессор' },
+    ],
+  },
+  {
+    id: 'code',
+    label: 'Код',
+    hint: 'js · sql · json',
+    roles: [
+      { id: 'js-kw', label: 'Ключевые слова' },
+      { id: 'js-str', label: 'Строки' },
+    ],
+  },
+]);
 
-export const ACCENTS = [
-  {
-    id: 'orange', label: 'Оранжевый', hint: 'Акцент Python IDLE Classic',
-    light: '#e8590c', dark: '#ffb066',
-  },
-  {
-    id: 'blue', label: 'Синий', hint: 'Спокойный инженерный акцент',
-    light: '#0b6bcb', dark: '#7cc4ff',
-  },
-  {
-    id: 'green', label: 'Зелёный', hint: 'Как цвет флейвора в подсветке',
-    light: '#1e7d3c', dark: '#7fd6a0',
-  },
-  {
-    id: 'berry', label: 'Ягодный', hint: 'Заметный акцент для тёмной темы',
-    light: '#a3195b', dark: '#ff8fb3',
-  },
-];
+export const TOKEN_ROLES = Object.freeze(TOKEN_CARDS.flatMap(card => card.roles.map(role => role.id)));
 
-export const PALETTES = [
-  {
-    id: 'idle', label: 'IDLE Classic',
-    hint: 'Синие ключи, оранжевые ссылки, зелёный флейвор',
-    vars: {},
-  },
-  {
-    id: 'oneC', label: 'Классика 1С',
-    hint: 'Ключи красные, идентификаторы синие, комментарии зелёные',
-    vars: {
-      'tok-key': { light: '#003a7d', dark: '#a8c7fa' },
-      'tok-prop': { light: '#0000ff', dark: '#7fb3ff' },
-      'tok-val': { light: '#003a7d', dark: '#a8c7fa' },
-      'tok-type': { light: '#9a1098', dark: '#d0a6f0' },
-      'tok-flavor-fg': { light: '#0b5c33', dark: '#57d38c' },
-      'bsl-kw': { light: '#ff0000', dark: '#ff6b6b' },
-      'bsl-id': { light: '#0000ff', dark: '#7fb3ff' },
-      'bsl-com': { light: '#008000', dark: '#5fbf5f' },
-      'bsl-pre': { light: '#963200', dark: '#d19a66' },
-      'js-kw': { light: '#0000ff', dark: '#7fb3ff' },
-      'js-str': { light: '#a31515', dark: '#ce9178' },
-    },
-  },
-  {
-    id: 'contrast', label: 'Контраст',
-    hint: 'Плотный текст и яркие типы — для проектора и слабого зрения',
-    vars: {
-      'tok-key': { light: '#101418', dark: '#ffffff' },
-      'tok-prop': { light: '#0a2fbf', dark: '#9ecbff' },
-      'tok-val': { light: '#101418', dark: '#f1f3f5' },
-      'tok-type': { light: '#7a12c8', dark: '#e0aaff' },
-      'bsl-kw': { light: '#c40000', dark: '#ff8787' },
-      'bsl-id': { light: '#0a2fbf', dark: '#9ecbff' },
-      'bsl-com': { light: '#0a6b0a', dark: '#7ee787' },
-      'bsl-pre': { light: '#8a2d00', dark: '#ffab70' },
-      'js-kw': { light: '#c40000', dark: '#ff8787' },
-      'js-str': { light: '#8a1c00', dark: '#ffab70' },
-    },
-  },
-];
+const HEX = /^#[0-9a-f]{6}$/;
+const THEMES = ['light', 'dark'];
 
-export function currentColorScheme() {
-  const accent = ACCENTS.find(item => item.id === readStored(STORAGE_ACCENT)) || ACCENTS[0];
-  const palette = PALETTES.find(item => item.id === readStored(STORAGE_PALETTE)) || PALETTES[0];
-  return { accent, palette };
+function themeHalf(dark) {
+  return dark ? 'dark' : 'light';
 }
 
-/**
- * Разложить схему в CSS-переменные. Акцент красит и интерфейс (`--accent`), и
- * ссылки/`#id` (`--tok-ref`): в разметке это одна и та же роль — «то, на что
- * ссылаются».
- */
-export function applyColorScheme(scheme = currentColorScheme(),
-  root = document.documentElement) {
-  for (const name of MANAGED) {
-    root.style.removeProperty('--s-' + name + '-light');
-    root.style.removeProperty('--s-' + name + '-dark');
+/** Оставить только известные роли и корректные `#rrggbb`. */
+function sanitize(raw) {
+  const colors = { light: {}, dark: {} };
+  if (!raw || typeof raw !== 'object') return colors;
+
+  for (const half of THEMES) {
+    const source = raw[half];
+    if (!source || typeof source !== 'object') continue;
+    for (const role of TOKEN_ROLES) {
+      const value = String(source[role] ?? '').trim().toLowerCase();
+      if (HEX.test(value)) colors[half][role] = value;
+    }
   }
 
-  const set = (name, light, dark) => {
-    if (light) root.style.setProperty('--s-' + name + '-light', light);
-    if (dark) root.style.setProperty('--s-' + name + '-dark', dark);
-  };
-
-  set('accent', scheme.accent.light, scheme.accent.dark);
-  set('tok-ref', scheme.accent.light, scheme.accent.dark);
-
-  const vars = scheme.palette.vars || {};
-  for (const name of Object.keys(vars)) set(name, vars[name].light, vars[name].dark);
-
-  root.dataset.colorAccent = scheme.accent.id;
-  root.dataset.colorPalette = scheme.palette.id;
-  return scheme;
+  return colors;
 }
 
-/** Применить и запомнить выбор. */
-export function selectColorScheme({ accent = null, palette = null } = {}) {
-  const current = currentColorScheme();
-  const next = {
-    accent: ACCENTS.find(item => item.id === accent) || current.accent,
-    palette: PALETTES.find(item => item.id === palette) || current.palette,
-  };
+/** Сохранённые цвета: `{ light: { роль: '#rrggbb' }, dark: { … } }`. */
+export function readTokenColors() {
+  try {
+    return sanitize(JSON.parse(readStored(STORAGE, '{}')));
+  } catch (error) {
+    return sanitize(null);
+  }
+}
 
-  writeStored(STORAGE_ACCENT, next.accent.id);
-  writeStored(STORAGE_PALETTE, next.palette.id);
-  applyColorScheme(next);
-  return next;
+function writeTokenColors(colors) {
+  const stored = sanitize(colors);
+  const count = Object.keys(stored.light).length + Object.keys(stored.dark).length;
+  // Пустой набор — это и есть «умолчания»: ключ не держим, чтобы сброс
+  // возвращал редактор ровно в состояние без сохранённой схемы.
+  if (count === 0) removeStored(STORAGE);
+  else writeStored(STORAGE, JSON.stringify(stored));
+  return stored;
+}
+
+/** Есть ли хоть одно переопределение (обе темы). */
+export function hasTokenColors() {
+  const colors = readTokenColors();
+  return Object.keys(colors.light).length + Object.keys(colors.dark).length > 0;
+}
+
+let legacyCleaned = false;
+
+/**
+ * Разложить сохранённые цвета в переменные `:root`. Незаданные роли снимаются —
+ * берётся значение из `editor.css`, поэтому сброс не требует своей копии
+ * умолчаний.
+ */
+export function applyColorScheme(root = document.documentElement) {
+  if (!legacyCleaned) {
+    legacyCleaned = true;
+    for (const key of LEGACY_KEYS) removeStored(key);
+  }
+
+  const colors = readTokenColors();
+
+  for (const role of TOKEN_ROLES) {
+    for (const half of THEMES) {
+      const name = '--s-' + role + '-' + half;
+      const value = colors[half][role];
+      if (value) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
+    }
+  }
+
+  root.dataset.colorTokens = hasTokenColors() ? 'custom' : 'default';
+  return colors;
+}
+
+/** Применить и запомнить один цвет. Пустое значение снимает переопределение. */
+export function setTokenColor(role, value, { dark = false, root = document.documentElement } = {}) {
+  if (!TOKEN_ROLES.includes(role)) return null;
+
+  const colors = readTokenColors();
+  const half = themeHalf(dark);
+  const hex = String(value ?? '').trim().toLowerCase();
+
+  if (HEX.test(hex)) colors[half][role] = hex;
+  else delete colors[half][role];
+
+  writeTokenColors(colors);
+  applyColorScheme(root);
+  return colors[half][role] || null;
+}
+
+/** Сброс: снять переопределения обеих тем. */
+export function resetTokenColors({ root = document.documentElement } = {}) {
+  removeStored(STORAGE);
+  return applyColorScheme(root);
 }
 
 function element(tag, className, text) {
@@ -138,19 +169,20 @@ function element(tag, className, text) {
 }
 
 /**
- * Кнопка-свотч в панели над кодом и попап выбора: фон, акцент, палитра кода.
- * `setTheme(boolean)` приходит из `app.js`: тема живёт там (класс `body.dark`,
- * иконки дня/ночи и своё сохранение), схема только дёргает переключатель.
+ * Кнопка-свотч в панели над кодом и попап с карточками языков.
+ * `isDark()` приходит из `app.js`: тема живёт там (класс `body.dark`, иконки
+ * дня/ночи и своё сохранение), попап только читает её, чтобы править нужную
+ * половину палитры.
  */
-export function mountColorScheme(container, { setTheme, isDark } = {}) {
+export function mountColorScheme(container, { isDark } = {}) {
   if (!container) return null;
 
   const root = element('div', 'scheme');
   const button = element('button', 'scheme-btn');
   button.type = 'button';
   button.id = 'scheme-btn';
-  button.title = 'Цветовая схема';
-  button.setAttribute('aria-label', 'Цветовая схема');
+  button.title = 'Цвета токенов';
+  button.setAttribute('aria-label', 'Цвета токенов');
   button.setAttribute('aria-haspopup', 'dialog');
   button.setAttribute('aria-expanded', 'false');
   button.appendChild(element('span', 'scheme-swatch'));
@@ -158,68 +190,82 @@ export function mountColorScheme(container, { setTheme, isDark } = {}) {
   const popup = element('div', 'scheme-popup');
   popup.id = 'scheme-popup';
   popup.setAttribute('role', 'dialog');
-  popup.setAttribute('aria-label', 'Цветовая схема');
+  popup.setAttribute('aria-label', 'Цвета токенов');
   popup.hidden = true;
+
+  const head = element('div', 'scheme-head');
+  head.appendChild(element('span', 'scheme-title', 'Цвета токенов'));
+  // Тема — не переключатель: день и ночь живут в верхней панели, здесь только
+  // подпись, какую половину палитры правит попап.
+  const themeChip = element('span', 'scheme-theme');
+  head.appendChild(themeChip);
+  popup.appendChild(head);
 
   root.append(button, popup);
   container.appendChild(root);
 
-  const groups = {};
-  const option = (group, attributes, text, hint) => {
-    const node = element('button', 'scheme-option');
-    node.type = 'button';
-    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-    if (text) node.appendChild(element('span', 'scheme-option-text', text));
-    if (hint) node.appendChild(element('span', 'scheme-option-hint', hint));
-    groups[group].appendChild(node);
-    return node;
+  const inputs = new Map();
+
+  for (const card of TOKEN_CARDS) {
+    const section = element('section', 'scheme-card');
+    section.dataset.card = card.id;
+
+    const cardHead = element('div', 'scheme-card-head');
+    cardHead.appendChild(element('span', 'scheme-card-title', card.label));
+    if (card.hint) cardHead.appendChild(element('span', 'scheme-card-hint', card.hint));
+    section.appendChild(cardHead);
+
+    const rows = element('div', 'scheme-card-rows');
+    for (const role of card.roles) {
+      const row = element('label', 'scheme-color');
+      const input = document.createElement('input');
+      input.type = 'color';
+      input.className = 'scheme-color-input';
+      input.dataset.role = role.id;
+      input.setAttribute('aria-label', card.label + ': ' + role.label);
+      row.append(input, element('span', 'scheme-color-label', role.label));
+      rows.appendChild(row);
+      inputs.set(role.id, input);
+    }
+
+    section.appendChild(rows);
+    popup.appendChild(section);
+  }
+
+  const foot = element('div', 'scheme-foot');
+  const resetButton = element('button', 'scheme-reset', 'Сбросить');
+  resetButton.type = 'button';
+  resetButton.title = 'Вернуть цвета из темы редактора (обе темы)';
+  foot.appendChild(resetButton);
+  popup.appendChild(foot);
+
+  const darkNow = () => (typeof isDark === 'function' ? isDark() : false);
+
+  // Действующий цвет роли: переопределение пользователя или умолчание из CSS.
+  const effective = (role, dark) => {
+    const value = getComputedStyle(document.documentElement)
+      .getPropertyValue('--s-' + role + '-' + themeHalf(dark)).trim().toLowerCase();
+    return HEX.test(value) ? value : '#000000';
   };
-
-  const group = (title) => {
-    const node = element('div', 'scheme-group');
-    node.appendChild(element('div', 'scheme-group-title', title));
-    const row = element('div', 'scheme-row');
-    node.appendChild(row);
-    popup.appendChild(node);
-    return row;
-  };
-
-  groups.theme = group('Фон');
-  groups.accent = group('Акцент');
-  groups.palette = group('Цвета кода');
-
-  const themeButtons = [
-    option('theme', { 'data-theme': 'light' }, 'Светлый'),
-    option('theme', { 'data-theme': 'dark' }, 'Тёмный'),
-  ];
-
-  const accentButtons = ACCENTS.map(accent => {
-    const node = option('accent', { 'data-accent': accent.id, title: accent.hint },
-      accent.label, accent.hint);
-    const swatch = element('span', 'scheme-option-swatch');
-    swatch.style.background = accent.light;
-    node.insertBefore(swatch, node.firstChild);
-    return node;
-  });
-
-  const paletteButtons = PALETTES.map(palette =>
-    option('palette', { 'data-palette': palette.id, title: palette.hint },
-      palette.label, palette.hint));
 
   const refresh = () => {
-    const scheme = currentColorScheme();
-    const dark = typeof isDark === 'function' ? isDark() : false;
+    const dark = darkNow();
+    const half = themeHalf(dark);
+    const colors = readTokenColors();
 
-    button.style.setProperty('--scheme-swatch', dark ? scheme.accent.dark : scheme.accent.light);
-    for (const node of themeButtons) {
-      node.setAttribute('aria-pressed', String(node.dataset.theme === (dark ? 'dark' : 'light')));
+    themeChip.textContent = dark ? 'тёмная тема' : 'светлая тема';
+    themeChip.title = 'Правки применяются к текущей теме';
+    button.style.setProperty('--scheme-swatch', effective('tok-key', dark));
+
+    for (const [role, input] of inputs) {
+      const value = effective(role, dark);
+      input.value = value;
+      input.title = role in colors[half] ? value + ' — своё значение' : value;
+      const row = input.closest('.scheme-color');
+      if (row) row.classList.toggle('is-custom', role in colors[half]);
     }
-    for (const node of accentButtons) {
-      node.setAttribute('aria-pressed', String(node.dataset.accent === scheme.accent.id));
-    }
-    for (const node of paletteButtons) {
-      node.setAttribute('aria-pressed', String(node.dataset.palette === scheme.palette.id));
-    }
+
+    resetButton.disabled = !hasTokenColors();
   };
 
   const close = () => {
@@ -227,10 +273,33 @@ export function mountColorScheme(container, { setTheme, isDark } = {}) {
     button.setAttribute('aria-expanded', 'false');
   };
 
+  /**
+   * Поставить попап под кнопкой. `fixed` — потому что панель кода обрезает
+   * наезжающие элементы, а попап шире узкой панели. От правого края кнопки он
+   * растёт влево (как рос бы `right: 0`), но в окно обязан влезть.
+   */
+  const place = () => {
+    const rect = button.getBoundingClientRect();
+    const gap = 6;
+    const margin = 8;
+    const width = popup.offsetWidth;
+
+    const top = Math.round(rect.bottom + gap);
+    const left = Math.round(Math.max(margin,
+      Math.min(rect.right - width, window.innerWidth - width - margin)));
+
+    popup.style.top = top + 'px';
+    popup.style.left = left + 'px';
+    // Высота ограничена не только окном, но и местом под кнопкой: иначе попап
+    // уходил бы под нижний край и прокручивался бы целиком.
+    popup.style.maxHeight = Math.max(160, window.innerHeight - top - margin) + 'px';
+  };
+
   const open = () => {
     refresh();
     popup.hidden = false;
     button.setAttribute('aria-expanded', 'true');
+    place();
   };
 
   button.addEventListener('click', () => {
@@ -238,17 +307,25 @@ export function mountColorScheme(container, { setTheme, isDark } = {}) {
     else close();
   });
 
-  popup.addEventListener('click', (event) => {
-    const target = event.target.closest('.scheme-option');
-    if (!target) return;
+  // Живая правка: пока пользователь ведёт ползунок в системном выборе цвета,
+  // переменная меняется сразу, а в память цвет пишется по `change` — иначе
+  // перетаскивание сделало бы сотни записей в localStorage.
+  popup.addEventListener('input', (event) => {
+    const input = event.target.closest('.scheme-color-input');
+    if (!input) return;
+    document.documentElement.style.setProperty(
+      '--s-' + input.dataset.role + '-' + themeHalf(darkNow()), input.value);
+  });
 
-    if (target.dataset.theme && typeof setTheme === 'function') {
-      setTheme(target.dataset.theme === 'dark');
-    } else if (target.dataset.accent) {
-      selectColorScheme({ accent: target.dataset.accent });
-    } else if (target.dataset.palette) {
-      selectColorScheme({ palette: target.dataset.palette });
-    }
+  popup.addEventListener('change', (event) => {
+    const input = event.target.closest('.scheme-color-input');
+    if (!input) return;
+    setTokenColor(input.dataset.role, input.value, { dark: darkNow() });
+    refresh();
+  });
+
+  resetButton.addEventListener('click', () => {
+    resetTokenColors();
     refresh();
   });
 
@@ -265,6 +342,12 @@ export function mountColorScheme(container, { setTheme, isDark } = {}) {
     close();
   });
 
+  // Раскладка привязана к кнопке: при изменении окна или панели попап
+  // пересчитывается, а не остаётся висеть над старым местом.
+  window.addEventListener('resize', () => {
+    if (!popup.hidden) place();
+  });
+
   refresh();
-  return { button, popup, refresh, open, close };
+  return { button, popup, refresh, place, open, close };
 }
