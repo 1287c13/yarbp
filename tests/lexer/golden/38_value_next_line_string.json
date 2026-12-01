@@ -79,12 +79,16 @@
           "end": 39
         },
         "valueType": "STRING",
-        "value": "Многострочный\nТекст"
+        "value": "Многострочный\nТекст",
+        "keyPosition": {
+          "start": 9,
+          "end": 15
+        }
       }
     ]
   },
   "render": {
     "kind": "ast",
-    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"текст\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 16,\n        \"end\": 39\n      },\n      \"valueType\": \"STRING\",\n      \"value\": \"Многострочный\\nТекст\"\n    }\n  ]\n}"
+    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"текст\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 16,\n        \"end\": 39\n      },\n      \"valueType\": \"STRING\",\n      \"value\": \"Многострочный\\nТекст\",\n      \"keyPosition\": {\n        \"start\": 9,\n        \"end\": 15\n      }\n    }\n  ]\n}"
   }
 }

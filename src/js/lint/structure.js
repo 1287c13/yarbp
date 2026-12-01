@@ -28,6 +28,16 @@ function lastLineOf(node, starts, fallback) {
   return last;
 }
 
+// Смещение ключа: строку заголовка задаёт он, а не значение. У фрагмента кода
+// и у значения со следующей строки `position` указывает на значение (п. 4.6),
+// поэтому там ключ лежит в `keyPosition`.
+function headerStartOf(node) {
+  const key = node && node.keyPosition ? node.keyPosition.start : null;
+  if (Number.isFinite(key)) return key;
+  const start = node && node.position ? node.position.start : null;
+  return Number.isFinite(start) ? start : null;
+}
+
 // Сколько пустых строк прямо над строкой. Внутри строкового значения пустой
 // строки быть не может, поэтому отдельная защита диапазонов не нужна.
 function blankLinesBefore(index, starts, text) {
@@ -47,6 +57,11 @@ function blankLinesBefore(index, starts, text) {
  * записанные в строке заголовка (`api = Заказы .версия 1.0.0`), своей глубины
  * строке не задают: строку определяет первый узел на ней.
  *
+ * Строку узла задаёт строка его ключа: у фрагмента кода и у значения со
+ * следующей строки `position` указывает на значение, поэтому заголовок берётся
+ * из `keyPosition` (см. `headerStartOf`). Иначе пустая строка встала бы перед
+ * значением — то есть внутрь code-блока.
+ *
  * `objects` — те же узлы в порядке документа: `line`, `depth`, `key` (ключ без
  * `#id`/`:вид` — он же «тип объекта» для правила о пустых строках),
  * `multiline`, `blankBefore`.
@@ -61,7 +76,7 @@ export function collectStructure(ast, text) {
 
   const walk = (node, depth) => {
     for (const child of node.children || []) {
-      const start = child && child.position ? child.position.start : null;
+      const start = headerStartOf(child);
       if (!Number.isFinite(start)) continue;
       const line = lineIndexAt(starts, start);
 

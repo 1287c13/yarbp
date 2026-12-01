@@ -78,6 +78,10 @@
           "start": 20,
           "end": 46
         },
+        "keyPosition": {
+          "start": 9,
+          "end": 15
+        },
         "valueType": "CODE",
         "value": "просто текст\n<b>не тег</b>",
         "language": null
@@ -86,6 +90,6 @@
   },
   "render": {
     "kind": "ast",
-    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"текст\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 20,\n        \"end\": 46\n      },\n      \"valueType\": \"CODE\",\n      \"value\": \"просто текст\\n<b>не тег</b>\",\n      \"language\": null\n    }\n  ]\n}"
+    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"текст\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 20,\n        \"end\": 46\n      },\n      \"keyPosition\": {\n        \"start\": 9,\n        \"end\": 15\n      },\n      \"valueType\": \"CODE\",\n      \"value\": \"просто текст\\n<b>не тег</b>\",\n      \"language\": null\n    }\n  ]\n}"
   }
 }

@@ -145,7 +145,11 @@
           "end": 18
         },
         "valueType": "NUMBER",
-        "value": 42
+        "value": 42,
+        "keyPosition": {
+          "start": 9,
+          "end": 15
+        }
       },
       {
         "nodeType": "MEANING",
@@ -156,7 +160,11 @@
           "end": 29
         },
         "valueType": "BOOL",
-        "value": true
+        "value": true,
+        "keyPosition": {
+          "start": 19,
+          "end": 26
+        }
       },
       {
         "nodeType": "MEANING",
@@ -167,7 +175,11 @@
           "end": 41
         },
         "valueType": "NULL",
-        "value": null
+        "value": null,
+        "keyPosition": {
+          "start": 30,
+          "end": 36
+        }
       },
       {
         "nodeType": "MEANING",
@@ -178,12 +190,16 @@
           "end": 56
         },
         "valueType": "STRING",
-        "value": "один"
+        "value": "один",
+        "keyPosition": {
+          "start": 42,
+          "end": 49
+        }
       }
     ]
   },
   "render": {
     "kind": "ast",
-    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"число\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 16,\n        \"end\": 18\n      },\n      \"valueType\": \"NUMBER\",\n      \"value\": 42\n    },\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"булево\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 27,\n        \"end\": 29\n      },\n      \"valueType\": \"BOOL\",\n      \"value\": true\n    },\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"ничто\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 37,\n        \"end\": 41\n      },\n      \"valueType\": \"NULL\",\n      \"value\": null\n    },\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"строка\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 50,\n        \"end\": 56\n      },\n      \"valueType\": \"STRING\",\n      \"value\": \"один\"\n    }\n  ]\n}"
+    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"число\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 16,\n        \"end\": 18\n      },\n      \"valueType\": \"NUMBER\",\n      \"value\": 42,\n      \"keyPosition\": {\n        \"start\": 9,\n        \"end\": 15\n      }\n    },\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"булево\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 27,\n        \"end\": 29\n      },\n      \"valueType\": \"BOOL\",\n      \"value\": true,\n      \"keyPosition\": {\n        \"start\": 19,\n        \"end\": 26\n      }\n    },\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"ничто\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 37,\n        \"end\": 41\n      },\n      \"valueType\": \"NULL\",\n      \"value\": null,\n      \"keyPosition\": {\n        \"start\": 30,\n        \"end\": 36\n      }\n    },\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"строка\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 50,\n        \"end\": 56\n      },\n      \"valueType\": \"STRING\",\n      \"value\": \"один\",\n      \"keyPosition\": {\n        \"start\": 42,\n        \"end\": 49\n      }\n    }\n  ]\n}"
   }
 }

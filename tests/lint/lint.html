@@ -190,6 +190,38 @@
       gapFormatted.verified === true &&
         formatDocument(gapFormatted.text).text === gapFormatted.text);
 
+    /* --- Фрагмент кода: заголовок объекта — строка ключа ----------------- */
+    // `position` узла с код-блоком указывает на значение (п. 4.6), поэтому
+    // строку заголовка даёт `keyPosition`. Иначе `.обработчик-…` не считался
+    // бы объектом второго уровня, а пустая строка вставлялась бы перед кодом —
+    // то есть внутрь блока, между fence и телом.
+    // Имена с префиксом `codeBlock`: в этой функции уже заняты `codeFormatted`
+    // и `code` из проверок code-блоков выше — повторное объявление срывает
+    // разбор всего скрипта, и страница молча остаётся на «running...».
+    const codeBlockSample = [
+      '! as ast', 'форма#подбор', '  таблица#t:характеристики',
+      '    :', '      .имя Товар', '  .обработчик-кэш',
+      '    ```bsl', '    // code', '    ```', '',
+    ].join('\n');
+    const codeBlockGap = lintText(codeBlockSample, { knownFlavors: SELF_KNOWN_FLAVORS })
+      .diagnostics.filter(item => item.ruleId === 'style/object-gap');
+    check('фрагмент кода: пустая строка ждёт заголовок, а не код',
+      codeBlockGap.length === 1 && codeBlockGap[0].line === 6,
+      JSON.stringify(codeBlockGap));
+
+    const codeBlockFormatted = formatDocument(codeBlockSample);
+    check('форматтер: пустая строка перед .обработчик, код не тронут',
+      codeBlockFormatted.text === [
+        '! as ast', 'форма#подбор', '  таблица#t:характеристики',
+        '    :', '      .имя Товар', '', '  .обработчик-кэш',
+        '    ```bsl', '    // code', '    ```', '',
+      ].join('\n'),
+      JSON.stringify(codeBlockFormatted.text));
+    check('форматтер: код-блок — идемпотентно и с той же AST',
+      codeBlockFormatted.verified === true &&
+        formatDocument(codeBlockFormatted.text).text === codeBlockFormatted.text,
+      JSON.stringify(codeBlockFormatted));
+
     /* --- Отступы: ширина — авторский выбор ---------------------------- */
     // `а` / ` а .б в` — валидная разметка: кратность отступа языком не задана,
     // поэтому по умолчанию предупреждения о ширине нет.

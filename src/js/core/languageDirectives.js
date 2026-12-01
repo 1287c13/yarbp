@@ -1,8 +1,9 @@
 // Языковые директивы ЯРБП, которые меняют AST до конвертеров.
 
 const MEANING = 'MEANING';
+const OBJECT = 'OBJECT';
 
-const SUGAR_RE = /^\s*разбор-сахара\s*\(\s*([^\s()]+)\s*\)\s*([\s\S]*)$/iu;
+const SUGAR_RE = /^\s*разбор-сахара\s*\(\s*([^\s()]*)\s*\)\s*([\s\S]*)$/iu;
 const SUGAR_GLOBAL_RE = /^\s*разбор-сахара(?=\s|$)\s*([\s\S]+)$/iu;
 const IDS_OFF_RE = /^\s*(?:отключить[\s-]+идентификаторы|disable[\s-]+ids)\s*$/iu;
 const NAME_RE = /^[\p{L}\p{N}_-]+$/u;
@@ -67,20 +68,77 @@ function parseSugarNames(rest) {
   return { names, separator };
 }
 
-// `разбор-сахара(<тег>) имя-1 / имя-2` → {tag, names, separator}.
+// `разбор-сахара(<тег>) имя-1 / имя-2` → {tag, names, separator};
+// `разбор-сахара(в.о) имя / имя` → {path, names, separator}.
 export function parseSugarDirective(value) {
   const text = String(value ?? '');
   const specific = text.match(SUGAR_RE);
   if (specific) {
-    const tag = specific[1].trim();
-    const names = tag ? parseSugarNames(specific[2]) : null;
-    return names ? { tag, ...names } : null;
+    const scope = specific[1].trim();
+    const names = parseSugarNames(specific[2]);
+    if (!names) return null;
+    // Точка в скобках (как и пустые скобки) — путь узла от объекта верхнего
+    // уровня: `()` — сам объект, `в.` — анонимный узел внутри `в`, `в.о` —
+    // ключ `о` в `в`. Слово без точки остаётся тегом ключа: старые директивы
+    // (`(поле)`) должны продолжать работать без правок.
+    return !scope || scope.includes('.')
+      ? { tag: null, path: scope, ...names }
+      : { tag: scope, path: null, ...names };
   }
 
   const global = text.match(SUGAR_GLOBAL_RE);
   if (!global) return null;
   const names = parseSugarNames(global[1]);
-  return names ? { tag: null, ...names } : null;
+  return names ? { tag: null, path: null, ...names } : null;
+}
+
+// Путь правила → дерево сегментов. Дерево, а не строки: на каждый узел AST
+// приходится один `Map.get` по ключу, без склейки и сравнения строк, поэтому
+// правила по путям не добавляют работы на больших документах.
+function createPathNode() {
+  return { children: new Map(), spec: null };
+}
+
+function pathTreeFor(root, path) {
+  let node = root;
+  for (const segment of String(path).split('.')) {
+    let next = node.children.get(segment);
+    if (!next) {
+      next = createPathNode();
+      node.children.set(segment, next);
+    }
+    node = next;
+  }
+  return node;
+}
+
+function pathTreeSpec(root, path) {
+  let node = root;
+  for (const segment of String(path).split('.')) {
+    node = node.children.get(segment);
+    if (!node) return null;
+  }
+  return node.spec;
+}
+
+function pathTreeChild(node, key) {
+  if (!node) return null;
+  return node.children.get(String(key ?? '')) || null;
+}
+
+// Подпись области правила для диагностики: «для тега «поле»», «для корня
+// документа», «для всех ключей».
+function sugarScope(spec) {
+  if (spec.path !== null) return spec.path ? 'пути «' + spec.path + '»' : 'корня документа';
+  if (spec.tag !== null) return 'тега «' + spec.tag + '»';
+  return 'всех ключей';
+}
+
+// Подпись узла в диагностике: у правила по пути — сам путь, иначе ключ
+// (у анонимного узла ключа нет).
+function sugarNodeLabel(node, spec) {
+  if (spec.path !== null && spec.path !== '') return spec.path;
+  return node.key || ':';
 }
 
 // Делит значение сахара по объявленному разделителю.
@@ -136,83 +194,125 @@ export function applySugarTyping(ast, options = {}) {
     return ast;
   }
 
-  const specs = new Map();
+  const tags = new Map();
+  const paths = createPathNode();
+  let hasPaths = false;
+  let fallback = null;
+
   for (const directive of collectDirectives(tokens, sourceText)) {
     if (!directive.atRoot) continue;
     const spec = parseSugarDirective(directive.value);
     if (!spec) continue;
-    if (specs.has(spec.tag)) {
-      const scope = spec.tag === null ? 'все теги' : 'тег «' + spec.tag + '»';
+
+    const previous = spec.path !== null
+      ? pathTreeSpec(paths, spec.path)
+      : (spec.tag !== null ? tags.get(spec.tag) || null : fallback);
+
+    if (previous) {
       diagnostics.push({
-        message: 'директива «разбор-сахара» для ' + scope +
+        message: 'директива «разбор-сахара» для ' + sugarScope(spec) +
           ' объявлена повторно — используется последняя',
         start: directive.start,
       });
     }
-    specs.set(spec.tag, spec);
+
+    if (spec.path !== null) {
+      pathTreeFor(paths, spec.path).spec = spec;
+      hasPaths = true;
+    } else if (spec.tag !== null) {
+      tags.set(spec.tag, spec);
+    } else {
+      fallback = spec;
+    }
   }
 
-  if (!specs.size) return ast;
+  if (!tags.size && !fallback && !hasPaths) return ast;
 
   const synthetic = new WeakSet();
-  const visit = (node) => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
-    }
 
-    // Синтетические свойства этого прохода не разворачиваем повторно: иначе глобальное правило применяется к самому себе…
-    if (synthetic.has(node)) return;
-
-    const sugarValue = node.valueType !== 'CODE' &&
-      typeof node.value === 'string' &&
-      (node.prefix !== '.' || node.value.startsWith('='));
-
-    if (node.nodeType === MEANING && sugarValue) {
-      const spec = specs.get(baseKey(node.key)) || specs.get(null);
-      if (spec) {
-        const clean = node.value.replace(/^=\s*/, '');
-        const parts = splitSugarValue(clean, spec.separator);
-        const position = node.position || {};
-
-        if (parts.length > spec.names.length &&
-            parts.slice(spec.names.length).some(part => part.trim() !== '')) {
-          diagnostics.push({
-            message: 'сахар «' + node.key + '»: сегментов больше, чем имён в ' +
-              '«разбор-сахара» — лишние проигнорированы',
-            start: position.start ?? 0,
-          });
-        }
-
-        if (!Array.isArray(node.children)) node.children = [];
-        const count = Math.min(parts.length, spec.names.length);
-        for (let index = 0; index < count; index++) {
-          const part = parts[index].trim();
-          if (!part) continue;
-          const key = spec.names[index];
-          if (hasDirectChild(node, key)) {
-            diagnostics.push({
-              message: 'сахар «' + node.key + '»: свойство «' + key +
-                '» уже задано явно — явное значение важнее',
-              start: position.start ?? 0,
-            });
-            continue;
-          }
-          const property = makeProperty(part, key, position, resolveType, resolveValue);
-          synthetic.add(property);
-          node.children.push(property);
-        }
-
-        delete node.value;
-      }
-    }
-
-    if (Array.isArray(node.children)) node.children.forEach(visit);
+  // Правило узла: путь точнее тега, тег точнее правила по умолчанию.
+  const matchSpec = (node, pathTree) => {
+    const byPath = pathTree && pathTree.spec;
+    if (byPath) return byPath;
+    return tags.get(baseKey(node.key)) || fallback;
   };
 
-  visit(ast);
+  const applySpec = (node, spec) => {
+    const clean = node.value.replace(/^=\s*/, '');
+    const parts = splitSugarValue(clean, spec.separator);
+    const position = node.position || {};
+    const label = sugarNodeLabel(node, spec);
+
+    if (parts.length > spec.names.length &&
+        parts.slice(spec.names.length).some(part => part.trim() !== '')) {
+      diagnostics.push({
+        message: 'сахар «' + label + '»: сегментов больше, чем имён в ' +
+          '«разбор-сахара» — лишние проигнорированы',
+        start: position.start ?? 0,
+      });
+    }
+
+    if (!Array.isArray(node.children)) node.children = [];
+    const count = Math.min(parts.length, spec.names.length);
+    for (let index = 0; index < count; index++) {
+      const part = parts[index].trim();
+      if (!part) continue;
+      const key = spec.names[index];
+      if (hasDirectChild(node, key)) {
+        diagnostics.push({
+          message: 'сахар «' + label + '»: свойство «' + key +
+            '» уже задано явно — явное значение важнее',
+          start: position.start ?? 0,
+        });
+        continue;
+      }
+      const property = makeProperty(part, key, position, resolveType, resolveValue);
+      synthetic.add(property);
+      node.children.push(property);
+    }
+
+    delete node.value;
+    // Значение примитива было строкой (`о = a , b`): после разворота у узла
+    // есть только дети, и конвертеры должны видеть объект, а не строку.
+    node.valueType = OBJECT;
+  };
+
+  // `pathTree` — ветка объявленных путей для этого узла (или null, если по
+  // этому пути правил нет). Пути считаются от узла верхнего уровня документа,
+  // поэтому у каждого такого узла своя ветка.
+  const visit = (node, pathTree) => {
+    if (!node || typeof node !== 'object' || synthetic.has(node)) return;
+
+    if (node.nodeType === MEANING && isSugarNode(node)) {
+      const spec = matchSpec(node, pathTree);
+      if (spec) applySpec(node, spec);
+    }
+
+    const children = node.children;
+    if (!Array.isArray(children)) return;
+
+    for (const child of children) {
+      if (!child || typeof child !== 'object') continue;
+      visit(child, pathTreeChild(pathTree, child.key));
+    }
+  };
+
+  const rootPath = hasPaths ? paths : null;
+  const topNodes = Array.isArray(ast.children) ? ast.children : [ast];
+  for (const node of topNodes) {
+    if (!node || typeof node !== 'object') continue;
+    visit(node, pathTreeChild(rootPath, node.key));
+  }
+
   return ast;
+}
+
+// Сахар — значение строкой, а не фрагмент кода и не свойство с точкой
+// (кроме `=`, который и означает сокращённую запись).
+function isSugarNode(node) {
+  return node.valueType !== 'CODE' &&
+    typeof node.value === 'string' &&
+    (node.prefix !== '.' || node.value.startsWith('='));
 }
 
 const IMPORT_RE = /^\s*импорт\s+(\S+)\s+из\s+(?:"([^"]+)"|(\S+))\s*$/iu;
@@ -338,6 +438,11 @@ export function applyImports(ast, options = {}) {
       position: clone.position ? { ...clone.position } : null,
     };
     clone.position = { start: directive.start, end: directive.end };
+    // Ключ импортированного объекта живёт в другом файле: в этом тексте
+    // строка заголовка — строка самой директивы импорта.
+    if (clone.keyPosition) {
+      clone.keyPosition = { start: directive.start, end: directive.end };
+    }
 
     const index = children.findIndex(child =>
       child && child.position && child.position.start > directive.start);

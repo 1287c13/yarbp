@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>flexforms legacy</title>
+<style>
+  html,body{margin:0;padding:0;background:#111;color:#ddd;font:13px/1.4 monospace}
+  #result{padding:8px;white-space:pre-wrap}
+  /* Форма живёт в iframe на настоящем host.html: только там работает движок
+     формы (runtime.js подключается страницей, а не тестом). */
+  .frame{position:fixed;left:-10000px;top:0;width:360px;height:640px;border:0}
+</style>
+</head>
+<body>
+<pre id="result">pending</pre>
+
+<script type="module">
+/* Тест совместимости разметки формы-ТСД со СТАРЫМ синтаксисом, когда имя и
+   «ид» узла жили в значении через ` / `: `операция = Подобрать товар / a1`,
+   `поле:штрихкод = Штрихкод / a1_f1`. Файлы, сохранённые до переноса «ид» в
+   ключ (`поле#a1_f1`) и до сахара `! разбор-сахара`, обязаны открываться как
+   раньше. Заодно проверяется, что движок не падает на поле, которого нет в
+   схеме, и что снимок localStorage чужой формы не подставляется в поля.
+
+   Регрессия, которую ловит тест (реальный отчёт): «форма рендера ТСД
+   открывается с незаполненным полем операции, штрихкод заполняется значением
+   000-000-000-000, в консоли на потере фокуса —
+   TypeError: Cannot read properties of null (reading 'тип')».
+   Причина: у узлов не было ни `ид`, ни `имя`, поля получали позиционный id
+   `fld-N` (счётчик начинался с нуля на КАЖДОМ экране), снимок восстанавливал
+   значение в первое совпадение id в документе, а getParamsForElement для
+   такого поля возвращал null. */
+import { buildFormPage } from '../../src/js/converters/flexforms/page.js';
+import { YarbpLexer } from '../../src/js/core/YarbpLexer.js';
+import { YarbpParser } from '../../src/js/core/YarbpParser.js';
+import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
+import { FileManager } from '../../src/js/modules/FileManager.js';
+
+const HOST = new URL('../../src/preview/host.html', import.meta.url).href;
+const PERSIST_KEY = 'tsd-form-state';
+const EXAMPLE_ID = 'builtin-9';
+
+const report = [];
+const expect = (name, ok, detail) => {
+  report.push((ok ? 'OK   ' : 'FAIL ') + name + (ok || !detail ? '' : ' :: ' + detail));
+};
+const finish = () => {
+  const failed = report.filter(line => line.indexOf('FAIL') === 0);
+  document.getElementById('result').textContent = report.join('\n');
+  document.title = failed.length ? 'LEGACY FAIL' : 'LEGACY PASS';
+};
+
+/* Разметка → IR: те же шаги, что делает предпросмотр редактора. */
+function irFrom(text) {
+  const lexer = new YarbpLexer();
+  lexer.setInitialState(text);
+  lexer.tokenize();
+  return new YarbpFlexFormsConverter(new YarbpParser(lexer).getAST()).convert();
+}
+
+/* Монтирует страницу формы в iframe и возвращает её документ и окно. */
+async function mount(ir, snapshot) {
+  if (snapshot) localStorage.setItem(PERSIST_KEY, JSON.stringify(snapshot));
+  else localStorage.removeItem(PERSIST_KEY);
+
+  const frame = document.createElement('iframe');
+  frame.className = 'frame';
+  document.body.appendChild(frame);
+
+  const errors = [];
+  const html = buildFormPage(ir, { preview: true });
+
+  const ready = new Promise((resolve) => {
+    const onMessage = (event) => {
+      if (event.data && event.data.type === 'yarbp-preview-ready') {
+        window.removeEventListener('message', onMessage);
+        frame.contentWindow.addEventListener('error', e => errors.push(String(e.message)));
+        frame.contentWindow.onerror = message => { errors.push(String(message)); };
+        frame.contentWindow.postMessage({ type: 'yarbp-preview', html }, window.location.origin);
+        resolve();
+      }
+    };
+    window.addEventListener('message', onMessage);
+  });
+  frame.src = HOST + '?v=' + Math.random();
+  await ready;
+
+  let doc = null;
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    try { doc = frame.contentDocument; } catch (e) { doc = null; }
+    const track = doc && doc.getElementById('track');
+    if (track && track.children.length) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  return {
+    doc: doc,
+    win: doc ? doc.defaultView : null,
+    frame: frame,
+    errors: errors,
+    track: doc ? doc.getElementById('track') : null,
+    select: doc ? doc.getElementById('action-input') : null,
+    toast: doc ? doc.getElementById('toast') : null,
+    close() { frame.remove(); },
+  };
+}
+
+/* Поля экрана в порядке разметки: id, значение, подпись из span.lbl. */
+function fieldsOf(screen) {
+  return Array.from(screen.querySelectorAll('input, select')).map(el => {
+    const field = el.closest('.field');
+    const label = field ? field.querySelector('.lbl') : null;
+    return {
+      id: el.id,
+      tag: el.tagName,
+      value: el.value,
+      label: label ? label.textContent : '',
+    };
+  });
+}
+
+/* Разметка в СТАРОМ синтаксисе: имя и «ид» — в значении через ` / `. */
+const LEGACY = [
+  '! как форма-тсд',
+  'форма',
+  '  .заголовокФормы Отправка данных в 1С',
+  '  операция = Подобрать товар / a1 .приемник a2_t1',
+  '    группа',
+  '      поле:штрихкод = Штрихкод / a1_f1',
+  '        .хук /link',
+  '        ..приемник a1_f2 a1_f3 a1_f4',
+  '      поле:надпись = Товар / a1_f2',
+  '      поле:надпись = Характеристика / a1_f3',
+  '      поле:число = Кол‑во / a1_f4',
+  '  операция = Отправить результат / a2',
+  '    группа',
+  '      поле:выбор = Магазин / a2_f1',
+  '        .тип Справочник.Магазины',
+  '        ..опции',
+  '          : .значение 000-000-000-000 .имя Магазин 1',
+  '          : .значение 000-000-000-001 .имя Магазин 2',
+].join('\n');
+
+/* Разметка без «ид» в принципе: у полей остаются только позиционные id. */
+const NO_ID = [
+  '! как форма-тсд',
+  'форма',
+  '  операция = Первый экран',
+  '    группа',
+  '      поле:штрихкод = Штрихкод',
+  '        .хук /link',
+  '  операция = Второй экран',
+  '    группа',
+  '      поле:надпись = Товар',
+].join('\n');
+
+/* Значение с косой чертой, но без пары «имя / ид»: делиться не должно. */
+const SLASH_TEXT = [
+  '! как форма-тсд',
+  'форма',
+  '  операция#a1 = Подобрать товар',
+  '    группа',
+  '      поле:надпись = Доставка / Самовывоз',
+].join('\n');
+
+/* Подпись формы — та же, что пишет снимок (runtime: formIdentity). */
+function identity(ir) {
+  const type = Array.isArray(ir['типКлиента']) ? ir['типКлиента'][0] : ir['типКлиента'];
+  return String(ir['заголовокФормы'] || '') + '|' + String(type || '');
+}
+
+function operationsOf(ir) {
+  return (ir.children || []).filter(node => node.type === 'операция');
+}
+
+function fieldsIn(ir) {
+  const found = [];
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (node.type === 'поле') found.push(node);
+    if (Array.isArray(node.children)) node.children.forEach(walk);
+  };
+  walk(ir.children);
+  return found;
+}
+
+async function run() {
+  /* 1. IR: старый синтаксис снова даёт имя и «ид». */
+  const legacyIr = irFrom(LEGACY);
+  const ops = operationsOf(legacyIr);
+  const fields = fieldsIn(legacyIr);
+  expect('старый синтаксис: операции получили «ид» (a1, a2)',
+    ops.map(op => op['ид']).join(',') === 'a1,a2',
+    JSON.stringify(ops.map(op => [op['ид'], op['имя']])));
+  expect('старый синтаксис: операции получили «имя» из значения',
+    ops.map(op => op['имя']).join(',') === 'Подобрать товар,Отправить результат',
+    JSON.stringify(ops.map(op => op['имя'])));
+  expect('старый синтаксис: поля получили «ид» (a1_f1 … a2_f1)',
+    fields.map(node => node['ид']).join(',') === 'a1_f1,a1_f2,a1_f3,a1_f4,a2_f1',
+    JSON.stringify(fields.map(node => node['ид'])));
+  expect('старый синтаксис: поля получили «имя» из значения',
+    fields.map(node => node['имя']).join(',') === 'Штрихкод,Товар,Характеристика,Кол‑во,Магазин',
+    JSON.stringify(fields.map(node => node['имя'])));
+
+  /* 2. Значение с косой чертой без пары «имя / ид» не делится. */
+  const slashIr = irFrom(SLASH_TEXT);
+  const slashField = fieldsIn(slashIr)[0] || {};
+  expect('текст «Доставка / Самовывоз» не разрезан на имя и ид',
+    slashField['ид'] === undefined && slashField['имя'] === 'Доставка / Самовывоз',
+    JSON.stringify([slashField['ид'], slashField['имя']]));
+
+  /* 3. Старая форма рисуется как раньше: подписи операций, id полей, подписи. */
+  const page = await mount(legacyIr, null);
+  const options = page.select
+    ? Array.from(page.select.options).map(option => [option.value, option.textContent])
+    : [];
+  expect('старая форма: подписи операций в списке не пустые',
+    options.length === 2 && options[0][1] === 'Подобрать товар' &&
+    options[1][1] === 'Отправить результат',
+    JSON.stringify(options));
+
+  const firstScreen = page.track ? page.track.children[0] : null;
+  const firstFields = firstScreen ? fieldsOf(firstScreen) : [];
+  expect('старая форма: поле штрихкода имеет id a1_f1',
+    firstFields.length === 4 && firstFields[0].id === 'a1_f1',
+    JSON.stringify(firstFields.map(item => item.id)));
+  expect('старая форма: подписи полей без «undefined»',
+    firstFields.map(item => item.label).join('|') === 'Штрихкод:|Товар:|Характеристика:|Кол‑во:',
+    JSON.stringify(firstFields.map(item => item.label)));
+  expect('старая форма: штрихкод пуст (значение из снимка не подставлено)',
+    firstFields.length > 0 && firstFields[0].value === '',
+    firstFields.length ? JSON.stringify(firstFields[0].value) : 'нет полей');
+
+  /* 4. Движок находит поле в схеме и не падает на уходе фокуса. */
+  const barcode = page.doc ? page.doc.getElementById('a1_f1') : null;
+  const found = barcode && page.win ? page.win.getParamsForElement(page.win.readParams(), barcode) : null;
+  expect('старая форма: getParamsForElement находит поле (не null)', !!found,
+    String(found));
+  let changeError = '';
+  if (barcode && page.win) {
+    try { await page.win.handleOnchange(barcode); }
+    catch (e) { changeError = String(e && e.message || e); }
+  }
+  expect('старая форма: handleOnchange не бросает исключение', !changeError, changeError);
+  expect('старая форма: страница без JS-ошибок', page.errors.length === 0,
+    page.errors.join('; '));
+  page.close();
+
+  /* 5. Поле без «ид»: движок не падает, а говорит, что поля нет в схеме. */
+  const noIdPage = await mount(irFrom(NO_ID), null);
+  const noIdFields = noIdPage.track ? fieldsOf(noIdPage.track.children[0]) : [];
+  const noIdInput = noIdPage.doc ? noIdPage.doc.querySelector('#track input') : null;
+  let noIdError = '';
+  if (noIdInput && noIdPage.win) {
+    try { await noIdPage.win.handleOnchange(noIdInput); }
+    catch (e) { noIdError = String(e && e.message || e); }
+  }
+  expect('поле без «ид»: handleOnchange не бросает исключение', !noIdError, noIdError);
+  expect('поле без «ид»: пользователю сказано, что поля нет в схеме',
+    !!noIdPage.toast && /не найдено в схеме формы/.test(noIdPage.toast.textContent),
+    noIdPage.toast ? noIdPage.toast.textContent : 'нет #toast');
+
+  const requestFields = noIdPage.win
+    ? noIdPage.win.getFieldsForRequest({ 'тип': 'Штрихкод' })
+    : null;
+  expect('сканер без «..приемник»: getFieldsForRequest отдаёт пустой список',
+    Array.isArray(requestFields) && requestFields.length === 0,
+    JSON.stringify(requestFields));
+
+  /* 6. Позиционные id не повторяются: иначе снимок подставляет значение чужому полю. */
+  const allIds = noIdPage.doc
+    ? Array.from(noIdPage.doc.querySelectorAll('input, select')).map(el => el.id).filter(Boolean)
+    : [];
+  expect('позиционные id полей уникальны в документе',
+    allIds.length > 1 && new Set(allIds).size === allIds.length,
+    JSON.stringify(allIds) + ' / полей первого экрана: ' + noIdFields.length);
+  noIdPage.close();
+
+  /* 7. Снимок ЧУЖОЙ формы не применяется. */
+  const example = new FileManager().data.files.find(file => file.id === EXAMPLE_ID);
+  const exampleIr = irFrom(example.content);
+  const foreign = await mount(exampleIr, {
+    form: 'Совсем другая форма|Справочник.Что-то',
+    fields: { 'a1_f1': '000-000-000-000', 'a2_f1': '000-000-000-001' },
+    uids: { 'a1_f1': '000-000-000-000' },
+    index: 0,
+  });
+  const foreignBarcode = foreign.doc ? foreign.doc.getElementById('a1_f1') : null;
+  expect('снимок другой формы не заполняет штрихкод',
+    !!foreignBarcode && foreignBarcode.value === '',
+    foreignBarcode ? JSON.stringify(foreignBarcode.value) : 'нет поля a1_f1');
+  foreign.close();
+
+  /* 8. Снимок той же формы, но с чужими id: применяются только известные. */
+  const partial = await mount(exampleIr, {
+    form: identity(exampleIr),
+    fields: { 'fld-0': '000-000-000-000', 'a1_f1': '4600000000001' },
+    uids: {},
+    index: 0,
+  });
+  const partialBarcode = partial.doc ? partial.doc.getElementById('a1_f1') : null;
+  const leaked = partial.doc
+    ? Array.from(partial.doc.querySelectorAll('input')).filter(el => el.value === '000-000-000-000')
+    : [];
+  expect('снимок своей формы применяется к известному «ид»',
+    !!partialBarcode && partialBarcode.value === '4600000000001',
+    partialBarcode ? JSON.stringify(partialBarcode.value) : 'нет поля a1_f1');
+  expect('снимок с чужим id (fld-0) не подставляется в поля',
+    leaked.length === 0,
+    JSON.stringify(leaked.map(el => el.id)));
+  partial.close();
+
+  /* 9. Пример «Форма ТСД»: позиционных id нет вообще. */
+  const cleanPage = await mount(exampleIr, null);
+  const cleanIds = cleanPage.doc
+    ? Array.from(cleanPage.doc.querySelectorAll('input, select')).map(el => el.id).filter(Boolean)
+    : [];
+  expect('пример «Форма ТСД»: у полей настоящие «ид», а не fld-N',
+    cleanIds.length > 0 && cleanIds.every(id => id.indexOf('fld-') !== 0),
+    JSON.stringify(cleanIds));
+  expect('пример «Форма ТСД»: страница без JS-ошибок', cleanPage.errors.length === 0,
+    cleanPage.errors.join('; '));
+  cleanPage.close();
+
+  localStorage.removeItem(PERSIST_KEY);
+}
+
+try {
+  await run();
+} catch (error) {
+  expect('тест дошёл до конца', false, String(error && error.stack || error));
+}
+
+finish();
+</script>
+</body>
+</html>
+
+

@@ -78,6 +78,10 @@
           "start": 20,
           "end": 32
         },
+        "keyPosition": {
+          "start": 9,
+          "end": 13
+        },
         "valueType": "CODE",
         "value": "const x = 1;",
         "language": "js"
@@ -86,6 +90,6 @@
   },
   "render": {
     "kind": "ast",
-    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"код\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 20,\n        \"end\": 32\n      },\n      \"valueType\": \"CODE\",\n      \"value\": \"const x = 1;\",\n      \"language\": \"js\"\n    }\n  ]\n}"
+    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"код\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 20,\n        \"end\": 32\n      },\n      \"keyPosition\": {\n        \"start\": 9,\n        \"end\": 13\n      },\n      \"valueType\": \"CODE\",\n      \"value\": \"const x = 1;\",\n      \"language\": \"js\"\n    }\n  ]\n}"
   }
 }

@@ -648,12 +648,13 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     '#КонецОбласти'
   ]);
 
-  check('подсветка BSL: традиционная схема 1С — все роли',
+  check('подсветка BSL: цвета разметки, синие идентификаторы и серые знаки',
     !!bslRichBody &&
     !!bslRichBody.querySelector('.code-bsl-kw') &&
     !!bslRichBody.querySelector('.code-bsl-id') &&
     !!bslRichBody.querySelector('.code-bsl-str') &&
     !!bslRichBody.querySelector('.code-bsl-num') &&
+    !!bslRichBody.querySelector('.code-bsl-punct') &&
     !!bslRichBody.querySelector('.code-bsl-com') &&
     !!bslRichBody.querySelector('.code-bsl-pre') &&
     !!bslRichBody.querySelector('.code-bsl-oper'),
@@ -664,13 +665,15 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     // Роли 1С берут цвета из переменных палитры: значение по умолчанию живёт в
     // `--s-bsl-*-light`, а правило класса ссылается на `var(--bsl-*)`.
     const expectedRoles = [
-      ['code-bsl-kw', '--bsl-kw', '--s-bsl-kw-light', '#ff0000'],
-      ['code-bsl-oper', '--bsl-kw', '--s-bsl-kw-light', '#ff0000'],
+      ['code-bsl-kw', '--bsl-kw', '--s-bsl-kw-light', '#335272'],
+      ['code-bsl-oper', '--bsl-kw', '--s-bsl-kw-light', '#335272'],
       ['code-bsl-id', '--bsl-id', '--s-bsl-id-light', '#0000ff'],
-      ['code-bsl-str', null, null, '#000000'],
-      ['code-bsl-num', null, null, '#000000'],
-      ['code-bsl-com', '--bsl-com', '--s-bsl-com-light', '#008000'],
-      ['code-bsl-pre', '--bsl-pre', '--s-bsl-pre-light', '#963200'],
+      ['code-bsl-str', '--bsl-str', '--s-bsl-str-light', '#335272'],
+      ['code-bsl-num', '--bsl-num', '--s-bsl-num-light', '#335272'],
+      ['code-bsl-com', '--bsl-com', '--s-bsl-com-light', '#806a40'],
+      ['code-bsl-pre', '--bsl-pre', '--s-bsl-pre-light', '#808080'],
+      ['code-bsl-punct', '--bsl-punct', '--s-bsl-punct-light', '#9aa0a6'],
+      ['code-punct', '--js-punct', '--s-js-punct-light', '#9aa0a6'],
     ];
     const missing = expectedRoles.filter(([cls, variable, definition, color]) => {
       const rule = new RegExp('\\.' + cls + '\\s*\\{[^}]*color:\\s*' +
@@ -679,10 +682,75 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       if (!definition) return false;
       return !new RegExp(definition + ':\\s*' + color, 'i').test(cssText);
     });
-    check('подсветка BSL: цвета традиционной схемы 1С — из палитры',
+    check('подсветка BSL: цвета схемы 1С и знаков — из палитры',
       missing.length === 0,
       missing.map(([cls, variable, definition, color]) =>
         cls + '=' + (variable || color) + (definition ? '+' + definition : '')).join(', '));
+    // Константы 1С — тоже роль палитры: чёрными они были всегда, в том числе на
+    // тёмной теме, где их просто не было видно. Тёмная половина — светлая.
+    check('подсветка BSL: строки и числа — роль палитры в обеих темах',
+      /--s-bsl-str-dark:\s*#c3cdd0/i.test(cssText) &&
+      /--s-bsl-num-dark:\s*#c3cdd0/i.test(cssText) &&
+      !/body\.dark \.ide-code-body \.code-bsl-(str|num)\s*\{/i.test(cssText),
+      'константы 1С не переведены на переменные палитры');
+    // Комментарий ЯРБП — единственный токен с подложкой: в палитре две роли, и
+    // тёмная половина выбирается переменной, а не отдельным правилом.
+    check('подсветка: комментарий ЯРБП — текст и подложка из палитры',
+      /\.comments\s*\{[^}]*color:\s*var\(--tok-com\)[^}]*background-color:\s*var\(--tok-com-bg\)/i.test(cssText) &&
+      /--s-tok-com-light:\s*#806a40/i.test(cssText) &&
+      /--s-tok-com-bg-light:\s*#fff8dd/i.test(cssText) &&
+      /--s-tok-com-dark:\s*#f5e0bb/i.test(cssText) &&
+      !/body\.dark \.comments\s*\{/i.test(cssText),
+      'комментарий ЯРБП не стал ролью палитры');
+    // Фон редактора — роль палитры: полотно подсветки и панель кода берут его
+    // из `--editor-bg`, поэтому правка цвета фона видна сразу.
+    check('подсветка: фон редактора — роль палитры',
+      /\.highlight-layer\s*\{[^}]*background:\s*var\(--editor-bg\)/i.test(cssText) &&
+      /#code-pane\s*\{[^}]*background:\s*var\(--editor-bg\)/i.test(cssText) &&
+      /--s-bg-light:\s*#ffffff/i.test(cssText) &&
+      /--s-bg-dark:\s*#2d2d2d/i.test(cssText) &&
+      !/body\.dark #code-pane\s*\{[^}]*background/i.test(cssText),
+      'фон редактора не переведён на переменную палитры');
+    // Интерполируемый код (js/sql/json) по умолчанию красится как разметка:
+    // ключевые слова — цвет ключа, строки и числа — цвет значения, комментарии —
+    // цвет комментария. Иначе вставка другого языка выглядела чужеродной.
+    const codeDefaults = [
+      ['--s-js-kw', '--s-tok-key'],
+      ['--s-js-str', '--s-tok-val'],
+      ['--s-js-num', '--s-tok-val'],
+      ['--s-js-com', '--s-tok-com'],
+    ];
+    const colorOf = (name, half) => {
+      const match = cssText.match(new RegExp(name + '-' + half + ':\\s*(#[0-9a-f]{6})', 'i'));
+      return match ? match[1].toLowerCase() : null;
+    };
+    const foreign = codeDefaults.filter(([code, markup]) => ['light', 'dark'].some(half =>
+      !colorOf(code, half) || colorOf(code, half) !== colorOf(markup, half)));
+    check('подсветка: у интерполируемого кода умолчания — цвета разметки',
+      foreign.length === 0,
+      foreign.map(([code, markup]) => code + ' → ' + markup).join(', '));
+
+    // Схема 1С по умолчанию повторяет разметку: ключевые слова — ключ, строки и
+    // числа — значение, комментарии — комментарий; своё у неё только синие
+    // идентификаторы (тот же синий, что у свойства разметки) и серые знаки.
+    const bslDefaults = [
+      ['--s-bsl-kw', '--s-tok-key'],
+      ['--s-bsl-id', '--s-tok-prop'],
+      ['--s-bsl-str', '--s-tok-val'],
+      ['--s-bsl-num', '--s-tok-val'],
+      ['--s-bsl-com', '--s-tok-com'],
+    ];
+    const foreignBsl = bslDefaults.filter(([bsl, markup]) => ['light', 'dark'].some(half =>
+      !colorOf(bsl, half) || colorOf(bsl, half) !== colorOf(markup, half)));
+    check('подсветка BSL: умолчания схемы 1С — цвета разметки',
+      foreignBsl.length === 0,
+      foreignBsl.map(([bsl, markup]) => bsl + ' → ' + markup).join(', '));
+    // Ни одного чистого чёрного в схеме 1С: на тёмной теме он не читается.
+    const bslBlack = ['kw', 'id', 'str', 'num', 'com', 'pre', 'punct'].filter(role =>
+      colorOf('--s-bsl-' + role, 'light') === '#000000' ||
+      colorOf('--s-bsl-' + role, 'dark') === '#000000');
+    check('подсветка BSL: чёрного в схеме 1С не осталось',
+      bslBlack.length === 0, bslBlack.join(', '));
   } catch (error) {
     check('подсветка BSL: CSS-цвета традиционной схемы 1С', false, String(error));
   }
@@ -706,6 +774,11 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     !!jsBody && jsBody.querySelectorAll('.code-kw').length >= 2 &&
     !!jsBody.querySelector('.code-num') && !!jsBody.querySelector('.code-com'),
     jsBody ? jsBody.innerHTML.slice(0, 120) : 'нет body');
+  check('подсветка JS: скобки и «;» — отдельный класс, а не цвет текста',
+    !!jsBody && jsBody.querySelectorAll('.code-punct').length >= 3 &&
+    Array.from(jsBody.querySelectorAll('.code-punct'))
+      .some(node => node.textContent === ';'),
+    jsBody ? jsBody.innerHTML.slice(0, 160) : 'нет body');
 
   const sqlBody = highlightedBody('sql', ["SELECT * FROM t -- hi", "WHERE id = 'x'"]);
   check('подсветка SQL: ключевые слова, строка, комментарий',
@@ -880,8 +953,8 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     const cssText = await (await fetch('../../src/css/editor.css')).text();
     check('ссылки: цвет ссылок и #id — из переменной акцента',
       /\.ide-code-ref,\s*\.ide-code-ref-source,\s*\.ide-code-macro,\s*\.ide-code-id\s*\{[^}]*color:\s*var\(--tok-ref\)/i.test(cssText) &&
-      /--s-tok-ref-light:\s*#e8590c/i.test(cssText) &&
-      /--s-tok-ref-dark:\s*#ffb066/i.test(cssText),
+      /--s-tok-ref-light:\s*#d14200/i.test(cssText) &&
+      /--s-tok-ref-dark:\s*#ff8a5c/i.test(cssText),
       'нет цвета ссылок через --tok-ref в editor.css');
     check('ссылки: коричневого #98542b в схеме больше нет',
       !cssText.toLowerCase().includes('#98542b'), 'в editor.css остался #98542b');
@@ -960,11 +1033,28 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       ast: suggestionsParsed.ast,
       cursorOffset: directiveToken.end,
       text: suggestionsCode,
-      flavor: null
+      flavor: null,
+      // Меню раскрывает только явный вызов (`Alt`/`Ctrl+Space`): без него
+      // провайдер отдаёт чип «▼ Alt» вместо списка.
+      force: true
     });
     check('подсказки: вне CODE_BLOCK меню работает',
       !!outsideResult && outsideResult.suggestions.length > 0,
       outsideResult ? String(outsideResult.suggestions.length) : 'null');
+
+    const collapsedOutside = suggestionProvider.update({
+      tokens: suggestionsParsed.tokens,
+      ast: suggestionsParsed.ast,
+      cursorOffset: directiveToken.end,
+      text: suggestionsCode,
+      flavor: null
+    });
+    check('подсказки: без Alt вне CODE_BLOCK — чип «▼ Alt», а не список',
+      !!collapsedOutside && collapsedOutside.mode === 'hint' &&
+      collapsedOutside.suggestions.length === 0 &&
+      collapsedOutside.hint.includes('Alt'),
+      collapsedOutside ? JSON.stringify(collapsedOutside).slice(0, 120) : 'null');
+
   }
 
   const unclosedToken = codeUnclosed.tokens.find(token =>
@@ -1030,6 +1120,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     cursorOffset: 6, // сразу после `! как `
     text: noDictDoc.code,
     flavor: noDictFlavor,
+    force: true, // меню раскрывается явным вызовом, здесь проверяем сам список
   });
   check('подсказки без словаря: внутри директивы — список директив',
     !!insideDirective && insideDirective.mode === 'list' &&
@@ -1037,6 +1128,21 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     insideDirective
       ? JSON.stringify(insideDirective.suggestions.map(item => item.label))
       : 'null');
+
+  const insideDirectiveCollapsed = noDictProvider.update({
+    tokens: noDictDoc.tokens,
+    ast: noDictDoc.ast,
+    cursorOffset: 6,
+    text: noDictDoc.code,
+    flavor: noDictFlavor,
+  });
+  check('подсказки без словаря: без Alt внутри директивы — чип «▼ Alt»',
+    !!insideDirectiveCollapsed && insideDirectiveCollapsed.mode === 'hint' &&
+    insideDirectiveCollapsed.suggestions.length === 0,
+    insideDirectiveCollapsed
+      ? JSON.stringify(insideDirectiveCollapsed).slice(0, 120)
+      : 'null');
+
 
   const outsideDirective = noDictProvider.update({
     tokens: noDictDoc.tokens,
@@ -1057,6 +1163,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     cursorOffset: contextDoc.code.length,
     text: contextDoc.code,
     flavor: new YarbpFlavor('как бпмн'),
+    force: true,
   });
   check('подсказки со словарём: контекст работает вне директив',
     !!contextResult && contextResult.mode === 'list' &&
@@ -1064,6 +1171,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     contextResult
       ? JSON.stringify(contextResult.suggestions.map(item => item.label))
       : 'null');
+
 
   /* ------------------------------------------------------------------ */
   /* 6. Редактор: курсор и выделение не сбиваются отложенным проходом    */
@@ -1185,12 +1293,13 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         codeToolbar.contains(schemeButton) && schemePopup.hidden === true,
       schemeButton ? schemeButton.outerHTML.slice(0, 140) : 'нет кнопки');
 
-    check('цвета: в попапе карточки языков, без готовых тем и переключателя фона',
-      !!schemePopup && schemePopup.querySelectorAll('.scheme-card').length === 3 &&
+    check('цвета: в попапе карточки фона и языков, без готовых тем и переключателя фона',
+      !!schemePopup && schemePopup.querySelectorAll('.scheme-card').length === 4 &&
+        !!schemePopup.querySelector('[data-card="editor"]') &&
         !!schemePopup.querySelector('[data-card="markup"]') &&
         !!schemePopup.querySelector('[data-card="bsl"]') &&
         !!schemePopup.querySelector('[data-card="code"]') &&
-        schemePopup.querySelectorAll('.scheme-color-input').length === 13 &&
+        schemePopup.querySelectorAll('.scheme-color-input').length === 22 &&
         !schemePopup.querySelector('[data-theme], [data-accent], [data-palette]'),
       schemePopup ? schemePopup.textContent.slice(0, 160) : 'нет попапа');
 
@@ -1233,7 +1342,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       const themeChip = schemePopup.querySelector('.scheme-theme');
 
       check('цвета: строки показывают действующие цвета текущей темы',
-        !!markupRef && markupRef.value === '#e8590c' && !!themeChip &&
+        !!markupRef && markupRef.value === '#d14200' && !!themeChip &&
           themeChip.textContent === 'светлая тема',
         (markupRef ? markupRef.value : '—') + ' / ' + (themeChip ? themeChip.textContent : '—'));
       check('цвета: сброс недоступен, пока правок нет',
@@ -1271,7 +1380,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         themeChip.textContent + '/' + schemePopup.hidden);
       check('цвета: светлая правка не протекла в тёмную тему',
         view.getComputedStyle(doc.documentElement)
-          .getPropertyValue('--s-bsl-kw-dark').trim() === '#ff6b6b',
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#cbd7da',
         view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-dark'));
 
       setColor(bslKw, '#654321');
@@ -1287,9 +1396,9 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       await new Promise(resolve => setTimeout(resolve, 60));
       check('цвета: сброс возвращает умолчания темы',
         view.getComputedStyle(doc.documentElement)
-          .getPropertyValue('--s-bsl-kw-dark').trim() === '#ff6b6b' &&
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#cbd7da' &&
           view.getComputedStyle(doc.documentElement)
-            .getPropertyValue('--s-bsl-kw-light').trim() === '#ff0000' &&
+            .getPropertyValue('--s-bsl-kw-light').trim() === '#335272' &&
           doc.documentElement.dataset.colorTokens === 'default',
         view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-light'));
       check('цвета: сброс чистит память',
@@ -1319,9 +1428,27 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     editor.setSelectionRange(directiveEnd, directiveEnd);
     editor.dispatchEvent(new view.Event('input', { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 400));
-    check('редактор: вне блока подсказки открываются',
+    check('редактор: вне блока popup подсказок виден',
       !!popup && popup.hidden === false,
       popup ? String(popup.hidden) : 'нет popup');
+
+    // Меню свёрнуто: видно только чип «▼ Alt», список раскрывает явный вызов.
+    check('редактор: до Alt показан свёрнутый чип, а не список',
+      !!popup && popup.classList.contains('hint-mode') &&
+      popup.querySelector('.suggestion-hint').hidden === false &&
+      popup.querySelector('.suggestion-list').hidden === true,
+      popup ? popup.className : 'нет popup');
+
+    editor.dispatchEvent(new view.KeyboardEvent('keydown', {
+      key: 'Alt', bubbles: true, cancelable: true
+    }));
+    await new Promise(resolve => setTimeout(resolve, 400));
+    check('редактор: Alt раскрывает список подсказок',
+      !!popup && popup.hidden === false &&
+      !popup.classList.contains('hint-mode') &&
+      popup.querySelectorAll('.suggestion-list li').length > 0,
+      popup ? popup.className + ', li=' +
+        popup.querySelectorAll('.suggestion-list li').length : 'нет popup');
 
     const insideBlock = appCode.indexOf('Процедура') + 3;
     editor.setSelectionRange(insideBlock, insideBlock);
@@ -1426,6 +1553,78 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       editor.selectionStart === editor.value.length &&
       editor.selectionEnd === editor.value.length,
       JSON.stringify(editor.value));
+
+    /* Enter: новая строка продолжает отступ строки, из которой её вынесли. */
+    const pressEnter = async (options = {}) => {
+      const event = new view.KeyboardEvent('keydown', {
+        key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, ...options
+      });
+      editor.dispatchEvent(event);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      return event;
+    };
+
+    editor.value = join('процесс = П', '  событие = Старт');
+    editor.focus();
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    editor.dispatchEvent(new view.Event('input', { bubbles: true }));
+
+    const enterAtEnd = await pressEnter();
+    check('Enter: новая строка продолжает отступ строки',
+      editor.value === join('процесс = П', '  событие = Старт', '  '),
+      JSON.stringify(editor.value));
+    check('Enter: каретка встаёт на отступ новой строки',
+      editor.selectionStart === editor.value.length &&
+      editor.selectionEnd === editor.selectionStart,
+      editor.selectionStart + ':' + editor.selectionEnd + ' из ' + editor.value.length);
+    check('Enter: нативный перевод строки отменён', enterAtEnd.defaultPrevented);
+
+    editor.value = '  ключ = значение';
+    editor.setSelectionRange(9, 9);
+    await pressEnter();
+    check('Enter: остаток строки уезжает на новую с тем же отступом',
+      editor.value === '  ключ = \n  значение' && editor.selectionStart === 12,
+      JSON.stringify(editor.value) + ' @ ' + editor.selectionStart);
+
+    await new Promise(resolve => setTimeout(resolve, 400));
+    check('Enter: подсветка идёт за текстом',
+      layer.textContent === editor.value,
+      layer.textContent.length + '/' + editor.value.length);
+
+    editor.value = 'абв';
+    editor.setSelectionRange(1, 1);
+    await pressEnter();
+    check('Enter: строка без отступа даёт обычный перевод строки',
+      editor.value === 'а\nбв' && editor.selectionStart === 2,
+      JSON.stringify(editor.value) + ' @ ' + editor.selectionStart);
+
+    editor.value = '    текст';
+    editor.setSelectionRange(2, 2);
+    await pressEnter();
+    check('Enter: каретка внутри отступа не удваивает отступ',
+      editor.value === '  \n    текст' && editor.selectionStart === 7,
+      JSON.stringify(editor.value) + ' @ ' + editor.selectionStart);
+
+    editor.value = '  а = 1\n  б = 2';
+    editor.setSelectionRange(2, 7);
+    await pressEnter();
+    check('Enter: выделение заменяется строкой с отступом',
+      editor.value === '  \n  \n  б = 2' && editor.selectionStart === 5,
+      JSON.stringify(editor.value) + ' @ ' + editor.selectionStart);
+
+    editor.value = '  текст';
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    const shiftEnter = await pressEnter({ shiftKey: true });
+    check('Enter: Shift+Enter оставлен браузеру',
+      shiftEnter.defaultPrevented === false && editor.value === '  текст',
+      String(shiftEnter.defaultPrevented) + '/' + JSON.stringify(editor.value));
+
+    editor.value = '  текст';
+    editor.setSelectionRange(3, 3);
+    const ctrlEnter = await pressEnter({ ctrlKey: true });
+    check('Enter: Ctrl+Enter оставлен браузеру',
+      ctrlEnter.defaultPrevented === false && editor.value === '  текст',
+      String(ctrlEnter.defaultPrevented) + '/' + JSON.stringify(editor.value));
 
     editor.value = join(
       '! как бпмн',
@@ -2420,6 +2619,78 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     child(inheritedOption, 'ид')?.value === 'Y',
     JSON.stringify({ поле: plain(overriddenField), опция: plain(inheritedOption) }));
 
+  /* Правило по пути адресует один узел, а не все ключи с таким именем:
+     `()` — сам объект верхнего уровня, `в.` — анонимный узел внутри `в`,
+     `в.о` — ключ `о` внутри `в`. Путь с точкой (и пустые скобки) — это путь,
+     слово без точки остаётся тегом. */
+  const pathRoot = build(join(
+    '! as ast',
+    '! разбор-сахара() лэйбл / значение',
+    ': = Имя / 7'
+  ));
+  const pathRootNode = children(pathRoot.ast)
+    .find(item => item.valueType === valueTypes.OBJECT && !item.key);
+  check('L-2: путь «()» разворачивает анонимный объект верхнего уровня',
+    child(pathRootNode, 'лэйбл')?.value === 'Имя' &&
+    child(pathRootNode, 'значение')?.value === 7 &&
+    pathRootNode.value === undefined,
+    pathRootNode ? JSON.stringify(plain(pathRootNode)) : 'нет узла');
+
+  const pathAnon = build(join(
+    '! as ast',
+    '! разбор-сахара(в.) один / два',
+    '..в',
+    '  : = A / B'
+  ));
+  const pathAnonArray = child(pathAnon.ast, 'в');
+  const pathAnonItem = children(pathAnonArray)[0];
+  check('L-2: путь «в.» разворачивает анонимный узел внутри «в»',
+    child(pathAnonItem, 'один')?.value === 'A' &&
+    child(pathAnonItem, 'два')?.value === 'B',
+    JSON.stringify(plain(pathAnonArray)));
+
+  const pathNested = build(join(
+    '! as ast',
+    '! разбор-сахара(в.о) один / два',
+    'в',
+    '  о = A / B',
+    '  с = C / D'
+  ));
+  const pathNestedNode = child(child(pathNested.ast, 'в'), 'о');
+  const pathNestedSibling = child(child(pathNested.ast, 'в'), 'с');
+  check('L-2: путь «в.о» разворачивает только свой узел',
+    child(pathNestedNode, 'один')?.value === 'A' &&
+    child(pathNestedNode, 'два')?.value === 'B' &&
+    pathNestedSibling?.value !== undefined && !child(pathNestedSibling, 'один'),
+    JSON.stringify({ о: plain(pathNestedNode), с: plain(pathNestedSibling) }));
+
+  const pathDuplicate = build(join(
+    '! as ast',
+    '! разбор-сахара(в.о) один',
+    '! разбор-сахара(в.о) один / два',
+    'в',
+    '  о = 1 / 2'
+  ));
+  const pathDuplicateNode = child(child(pathDuplicate.ast, 'в'), 'о');
+  check('L-2: дубль правила по пути — последняя выигрывает, есть предупреждение',
+    child(pathDuplicateNode, 'один')?.value === 1 &&
+    child(pathDuplicateNode, 'два')?.value === 2 &&
+    pathDuplicate.parser.lastDiagnostics.some(item => /повторно/.test(item.message)),
+    JSON.stringify(pathDuplicate.parser.lastDiagnostics));
+
+  const pathConflict = build(join(
+    '! as ast',
+    '! разбор-сахара(в.о) лэйбл',
+    'в',
+    '  о = Из сахара',
+    '    .лэйбл Явно'
+  ));
+  const pathConflictNode = child(child(pathConflict.ast, 'в'), 'о');
+  check('L-2: под правилом пути явное свойство тоже важнее сахара',
+    child(pathConflictNode, 'лэйбл')?.value === 'Явно' &&
+    pathConflict.parser.lastDiagnostics.some(item => /уже задано явно/.test(item.message)),
+    pathConflictNode ? JSON.stringify(plain(pathConflictNode)) : 'нет узла');
+
   const sugarDuplicate = build(join(
     '! as ast',
     '! разбор-сахара(поле) имя',
@@ -2527,6 +2798,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     cursorOffset: 2,
     text: '! ',
     flavor: null,
+    force: true,
   });
   check('L-2: подсказка после «! » заменяет строку вместе с «!»',
     emptyDirectiveContext?.replaceFrom === 0 &&

@@ -8,6 +8,7 @@ import { drawFlavorFrames } from './classes/highlighters/FlavorFrames.js';
 import { FileManager } from './modules/FileManager.js';
 import { toggleLineComments } from './modules/CommentToggler.js';
 import { moveLines } from './modules/LineMover.js';
+import { insertIndentedNewline } from './modules/AutoIndent.js';
 import { applyColorScheme, mountColorScheme } from './modules/ColorScheme.js';
 
 import { SuggestionProvider } from './suggestions/SuggestionProvider.js';
@@ -516,6 +517,8 @@ function scheduleSuggestions(flavor, ast) {
       cursorOffset: textarea.selectionStart,
       text: textarea.value,
       flavor,
+      // Пока меню не раскрыто явно, провайдер отдаёт чип «▼ Alt» вместо списка.
+      expanded: YarbpAppGlobals.suggestionUI.isExpanded(),
     });
     if (result) YarbpAppGlobals.suggestionUI.show(result);
     else YarbpAppGlobals.suggestionUI.hide();
@@ -967,7 +970,9 @@ if (textarea) {
 
     if (YarbpAppGlobals.suggestionUI.handleKey(e)) return;
 
-    // Alt и Ctrl+Space — принудительный вызов подсказок.
+    // Alt и Ctrl+Space — единственный способ раскрыть меню: до явного вызова
+    // на месте списка висит чип «▼ Alt». После него `expanded` держится, и
+    // подсказки ведут себя как раньше — список обновляется на каждый ввод.
     const isAlt = e.key === 'Alt' && !e.shiftKey && !e.ctrlKey && !e.metaKey;
     const isCtrlSpace = e.code === 'Space' && e.ctrlKey &&
       !e.altKey && !e.shiftKey && !e.metaKey;
@@ -1009,6 +1014,22 @@ if (textarea) {
       e.preventDefault();
 
       if (toggleLineComments(textarea)) {
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
+
+    // Enter повторяет отступ строки, где стоит каретка: разрыв не сваливает
+    // вложенность к нулю. Модификаторы, включая Shift+Enter, отдаём браузеру —
+    // это осознанный «чистый» перевод строки без отступа. Enter, которым
+    // подтверждают ввод в IME (isComposing), тоже не наш.
+    const isEnter = e.key === 'Enter' && !e.isComposing && !e.shiftKey &&
+      !e.ctrlKey && !e.altKey && !e.metaKey;
+
+    if (isEnter) {
+      e.preventDefault();
+
+      if (insertIndentedNewline(textarea)) {
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
       }
       return;
@@ -1159,7 +1180,9 @@ if (textarea && highlightDiv) {
   textarea.addEventListener('mouseup', resuggestForCaret);
   document.addEventListener('selectionchange', resuggestForCaret);
   renderTextarea.addEventListener('scroll', syncRenderScroll);
-  textarea.addEventListener('blur', () => YarbpAppGlobals.suggestionUI.hide());
+  // Уход фокуса закрывает меню и снимает режим: вернувшись в редактор, пользователь
+  // снова видит чип «▼ Alt», а не раскрытый список.
+  textarea.addEventListener('blur', () => YarbpAppGlobals.suggestionUI.dismiss());
 }
 
 setAppHeight();

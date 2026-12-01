@@ -11,6 +11,9 @@
   3. Контракт с кэш-сервисом (auth-contract.html + auth_server.py): ключ из
      `?key=` в localStorage, заголовок X-Api-Key, Idempotency-Key, 401 →
      страница входа.
+  4. Совместимость со СТАРЫМ синтаксисом разметки (legacy.html): имя и «ид»
+     узла в значении через ` / `, поле вне схемы не роняет движок, снимок
+     localStorage чужой формы не подставляется в поля.
 
 Запуск (из корня репозитория):
     python yarbp/tests/flexforms/run_tests.py
@@ -369,6 +372,90 @@ def test_auth_contract():
     check('auth-contract.html: все проверки прошли', not failed, '; '.join(failed))
 
 
+def dump_page(url, budget=15000, timeout=180):
+    """Открывает страницу в headless-браузере и отдаёт её DOM (--dump-dom).
+
+    Свежий профиль на каждый вызов: иначе Chrome отдаст из кеша старую версию
+    модулей, и тест проверит не тот код, который лежит в репо.
+    """
+    browser = find_browser()
+    if not browser:
+        return None
+
+    profile = tempfile.mkdtemp(prefix='yarbp-flexforms-')
+    try:
+        command = [
+            browser,
+            '--headless=new',
+            '--disable-gpu',
+            '--no-first-run',
+            '--no-default-browser-check',
+            '--virtual-time-budget=%d' % budget,
+            '--user-data-dir=' + profile,
+            '--dump-dom',
+            url,
+        ]
+        process = subprocess.Popen(command, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL)
+        try:
+            return process.communicate(timeout=timeout)[0].decode('utf-8', 'replace')
+        except subprocess.TimeoutExpired:
+            process.kill()
+            return None
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+def test_legacy_markup():
+    """Старый синтаксис «имя / ид» и защита движка от поля вне схемы."""
+    print('5. старый синтаксис формы и защита движка (legacy.html)')
+    if not find_browser():
+        skip('legacy.html', 'не найден Chrome/Edge')
+        return
+
+    port = find_port(8939)
+    server = subprocess.Popen(
+        [sys.executable, '-m', 'http.server', str(port), '--bind', '127.0.0.1'],
+        cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    try:
+        if not wait_for_port(port):
+            check('legacy.html: сервер тестов поднялся', False, 'порт %d' % port)
+            return
+
+        url = 'http://127.0.0.1:%d/yarbp/tests/flexforms/legacy.html' % port
+        output = dump_page(url, budget=30000)
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+
+    if output is None:
+        check('legacy.html: браузер ответил', False, 'таймаут или нет браузера')
+        return
+
+    match = re.search(r'<pre id="result">(.*?)</pre>', output, re.S)
+    if not match:
+        check('legacy.html: браузер отдал результат', False, output[-600:])
+        return
+
+    lines = [line for line in html_unescape(match.group(1)).splitlines() if line.strip()]
+    for line in lines:
+        print('    ' + line)
+
+    check('legacy.html: модули выполнились',
+          '<title>LEGACY PASS</title>' in output or '<title>LEGACY FAIL</title>' in output)
+
+    passed = [line for line in lines if line.startswith('OK')]
+    failed = [line for line in lines if line.startswith('FAIL')]
+
+    check('legacy.html: проверки отработали (%d)' % len(passed), len(passed) >= 16,
+          ' ok-строк: %d' % len(passed))
+    check('legacy.html: все проверки прошли', not failed, '; '.join(failed))
+
+
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
@@ -404,9 +491,11 @@ def main(argv):
     if '--no-browser' not in argv:
         test_browser()
         test_auth_contract()
+        test_legacy_markup()
     else:
         skip('smoke.html', 'нужен браузер: пример → IR проверяется настоящими модулями редактора')
         skip('auth-contract.html', 'нужен браузер: заголовки ключа проверяются живым запросом')
+        skip('legacy.html', 'нужен браузер: рендер старой формы проверяется живым движком')
 
     return summarise()
 

@@ -48,18 +48,22 @@ const RULES = Object.freeze({
   bslPreprocessor: () => ({ type: 'pre', re: /#[\p{L}\p{N}_]+/uy }),
   bslAnnotation: () => ({ type: 'pre', re: /&[\p{L}\p{N}_]+/uy }),
   bslOperator: () => ({ type: 'oper', re: /(?:<=|>=|<>|[+\-*/=<>%])/y }),
+  /* Знаки: скобки, запятые, `;`. Отдельная роль нужна, потому что иначе они
+     наследовали цвет текста и оставались чёрными в обеих темах. */
+  bslPunctuation: () => ({ type: 'punct', re: /[()\[\]{},;]/y }),
   jsString: () => ({ type: 'str', re: /(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/y }),
   sqlString: () => ({ type: 'str', re: /(?:'(?:''|[^'])*'|"(?:""|[^"])*")/y }),
   jsonString: () => ({ type: 'str', re: /"(?:\\.|[^"\\])*"/y }),
+  // В js/sql/json к скобкам и `;` добавляется `:` (ключ объекта, метка, `case`).
+  punctuation: () => ({ type: 'punct', re: /[()\[\]{},;:]/y }),
   number: () => ({ type: 'num', re: /-?(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/y }),
   identifier: () => ({ type: 'identifier', re: /[\p{L}_$][\p{L}\p{N}_$]*/uy })
 });
 
 const PROFILES = Object.freeze({
   bsl: {
-    /* Традиционная схема 1С: ключевые слова и операторы красные,
-       идентификаторы синие, строки/числа/даты чёрные, комментарии зелёные,
-       препроцессор и аннотации коричневые (см. highlighters/README.md). */
+    /* Схема 1С повторяет цвета разметки (ключ, значение, комментарий), плюс
+       синие идентификаторы и серые знаки/препроцессор — см. highlighters/README.md. */
     classPrefix: 'code-bsl-',
     identifiersAsClass: true,
     keywords: BSL_KEYWORDS,
@@ -69,6 +73,7 @@ const PROFILES = Object.freeze({
       RULES.bslAnnotation(),
       RULES.bslString(),
       RULES.bslOperator(),
+      RULES.bslPunctuation(),
       RULES.number(),
       RULES.identifier()
     ]
@@ -78,7 +83,7 @@ const PROFILES = Object.freeze({
     keywords: JS_KEYWORDS,
     rules: [
       RULES.lineComment(), RULES.blockComment(), RULES.jsString(),
-      RULES.number(), RULES.identifier()
+      RULES.punctuation(), RULES.number(), RULES.identifier()
     ]
   },
   sql: {
@@ -86,14 +91,14 @@ const PROFILES = Object.freeze({
     keywords: SQL_KEYWORDS,
     rules: [
       RULES.dashComment(), RULES.blockComment(), RULES.sqlString(),
-      RULES.number(), RULES.identifier()
+      RULES.punctuation(), RULES.number(), RULES.identifier()
     ]
   },
   json: {
     classPrefix: 'code-',
     keywords: JSON_KEYWORDS,
     rules: [
-      RULES.jsonString(), RULES.number(), RULES.identifier()
+      RULES.jsonString(), RULES.punctuation(), RULES.number(), RULES.identifier()
     ]
   },
   generic: {
@@ -102,7 +107,7 @@ const PROFILES = Object.freeze({
     rules: [
       RULES.lineComment(), RULES.hashComment(), RULES.dashComment(),
       RULES.blockComment(), RULES.xmlComment(), RULES.jsString(),
-      RULES.number(), RULES.identifier()
+      RULES.punctuation(), RULES.number(), RULES.identifier()
     ]
   }
 });

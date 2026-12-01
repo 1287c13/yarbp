@@ -7,7 +7,7 @@ core/
   YarbpLexer.js        текст → токены
   YarbpParser.js       токены → AST (ключ, `#id` и тип — отдельные поля узла)
   macroPostprocess.js  раскрытие макросов после парсинга
-  languageDirectives.js `! разбор-сахара`, `! импорт` и
+  languageDirectives.js `! разбор-сахара` (тег или путь узла), `! импорт` и
                        `! отключить идентификаторы` / `! disable ids`
                        (AST до конвертеров)
 
@@ -29,9 +29,11 @@ suggestions/
   SuggestionProvider.js  подсказки по контексту, выбор языка `как`/`as`,
                          автофильтр по алфавиту и ранжирование по префиксу;
                          без словаря — только директивы в начале пустого
-                         файла и внутри уже распознанной директивы
+                         файла и внутри уже распознанной директивы; пока меню
+                         не вызвано явно (`force`/`expanded`) отдаёт чип «▼ Alt»
   SuggestionUI.js        DOM-меню: Idle/Hint/List, шапка-контекст и описание
-                         варианта, Tab/Alt/Escape, вставка с $0
+                         варианта, Tab/Alt/Escape, вставка с $0; режим
+                         раскрытого меню (`expanded`) держится до Escape/блюра
   contextResolver.js     контекст AST: parentKey, анонимные объекты, valueStart
   commonDirectives.js    общие директивы и стартовый список документа
 
@@ -60,9 +62,10 @@ classes/
 
 modules/
   FileManager.js         файлы, примеры, localStorage, импорт/экспорт
-  ColorScheme.js         цвета токенов: карточки языков, правка текущей темы
+  ColorScheme.js         цвета токенов и фон редактора: карточки, правка текущей темы
   CommentToggler.js      Ctrl+/ — комментарии, маркеры по левому отступу
   LineMover.js           Ctrl+Shift+↑/↓ — перенос строки или блока строк
+  AutoIndent.js          Enter — новая строка с отступом текущей строки
 ```
 
 Направление зависимостей: `app.js` → `converters/registry.js` /

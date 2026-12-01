@@ -18,7 +18,35 @@ export class SuggestionProvider {
     this.fileCatalog = typeof provider === 'function' ? provider : null;
   }
 
-  update({ tokens, ast, cursorOffset, text, flavor, force = false }) {
+  /**
+   * `force` — меню вызвано прямо сейчас (`Alt`/`Ctrl+Space`); `expanded` —
+   * режим подсказок уже раскрыт пользователем и держится, пока он его не
+   * закроет. Без обоих флагов список не показывается: на его месте чип
+   * «▼ Alt» — свёрнутое меню, которое ждёт явного вызова.
+   */
+  update({ tokens, ast, cursorOffset, text, flavor, force = false, expanded = false }) {
+    const result = this.resolveContext({
+      tokens, ast, cursorOffset, text, flavor, force,
+    });
+    return this.revealMenu(result, force || expanded);
+  }
+
+  // Свёрнутое меню: подсказки есть, но список раскрывается только явно.
+  revealMenu(result, revealed) {
+    if (!result || revealed || result.mode !== 'list') return result;
+
+    return {
+      suggestions: [],
+      hint: HINT,
+      blockDoc: '',
+      replaceFrom: result.replaceFrom ?? 0,
+      replace: true,
+      prefix: '',
+      mode: 'hint',
+    };
+  }
+
+  resolveContext({ tokens, ast, cursorOffset, text, flavor, force = false }) {
     if (!tokens || !tokens.length) return null;
 
     const source = text ?? '';

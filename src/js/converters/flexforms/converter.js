@@ -52,6 +52,11 @@ export class YarbpFlexFormsConverter {
   static STYLES_KEY = 'стили';
   static KEY_SEPARATOR = ':';        // разделитель «ключ / вид» в ключе разметки
   static PREFIX_CHARS = './:';       // пунктуация префиксов AST (не часть ключа)
+  // Старый синтаксис (до `b0bb859`): имя и `ид` жили в ЗНАЧЕНИИ узла через ` / `
+  // — `операция = Подобрать товар / a1`. Поддерживается как запасной путь, чтобы
+  // файлы, сохранённые до переноса `ид` в ключ, продолжали собираться.
+  static LEGACY_ID_SEPARATOR = ' / ';
+  static LEGACY_ID_RE = /^[A-Za-z][A-Za-z0-9_.\-]*$/;
   static YES = 'да';
   static NO = 'нет';
   // «Команда»-значение: одно слово (латиница или кириллица) — пишется с заглавной.
@@ -205,12 +210,52 @@ export class YarbpFlexFormsConverter {
     const id = node.id === undefined || node.id === null || node.id === ''
       ? null
       : String(node.id);
+    const legacy = this._legacyNameAndId(node, id);
     return {
       typeKey: typeKey,
       type: typeKey,
       kind: kind === null || kind === typeKey ? null : kind,
-      id: id,
+      id: id === null ? legacy.id : id,
+      legacyName: legacy.name,
     };
+  }
+
+  /*
+    Старый синтаксис: `операция = Подобрать товар / a1`, `поле:штрихкод = Штрихкод / a1_f1`,
+    `таблица = Товары в заказе / a2_t1` — имя и `ид` в значении узла. Идентификатор
+    приходит из ключа (`поле#a1_f1`), но у файлов, сохранённых до этого правила,
+    ключ его не несёт. Без `ид` узел получает позиционный id (`fld-N`), и движок
+    формы перестаёт находить поле: `getParamsForElement` возвращает null, а
+    `handleOnchange` падает на чтении `elemParams['тип']` — ровно это и случилось
+    с формой, собранной по старому синтаксису. Поэтому запасной путь остаётся.
+    Делим только значение, похожее на пару: имя непустое, а `ид` — кодоподобный
+    (латиница/цифры/`_`), иначе обычный текст с косой чертой («Доставка / Самовывоз»)
+    разрезался бы по живому. Если пара не распознана, значение целиком остаётся
+    подписью узла: текст подписи терять нельзя.
+  */
+  _legacyNameAndId(node, keyId) {
+    const none = { name: undefined, id: null };
+    if (keyId !== null && keyId !== undefined) return none;
+    if (!node || typeof node !== 'object') return none;
+    if (node.valueType === YarbpFlexFormsConverter.ARRAY ||
+        node.valueType === YarbpFlexFormsConverter.CODE) {
+      return none;
+    }
+    if (typeof node.value !== 'string') return none;
+
+    const text = node.value.replace(/^=\s*/, '');
+    const at = text.indexOf(YarbpFlexFormsConverter.LEGACY_ID_SEPARATOR);
+    if (at === -1) return none;
+
+    const name = text.slice(0, at).trim();
+    const id = text.slice(at + YarbpFlexFormsConverter.LEGACY_ID_SEPARATOR.length).trim();
+    if (!name || !YarbpFlexFormsConverter.LEGACY_ID_RE.test(id)) {
+      // Пара не распознана — делить нечего, но текст значения остаётся подписью:
+      // иначе у старого файла с подписью «Доставка / Самовывоз» подпись пропадёт.
+      return { name: text.trim() || undefined, id: null };
+    }
+
+    return { name: name, id: id };
   }
 
   // ARRAY-узел → массив значений: - скалярные элементы («..шапка Товар …», «..ресурсы Кол‑во») — строки, включая числа…
@@ -237,7 +282,7 @@ export class YarbpFlexFormsConverter {
     node[YarbpFlexFormsConverter.TYPE_KEY] = head.type;
     if (head.kind) node[YarbpFlexFormsConverter.KIND_KEY] = head.kind;
 
-    this._resolveName(node, plan.nameProp);
+    this._resolveName(node, plan.nameProp, head);
     this._mergeArrayProps(node, plan.rest);
     this._applyHeadId(node, head);
 
@@ -324,7 +369,7 @@ export class YarbpFlexFormsConverter {
       });
     });
 
-    this._resolveName(node, plan.nameProp);
+    this._resolveName(node, plan.nameProp, head);
 
     this._takeOptions(plan, node);
 
@@ -339,7 +384,7 @@ export class YarbpFlexFormsConverter {
   // Таблица в колоночном синтаксисе: таблица#a2_t1 = Товары в заказе .редактируемая да : .имя Товар …
   _buildTableNode(astNode, head, plan) {
     const table = { [YarbpFlexFormsConverter.TYPE_KEY]: YarbpFlexFormsConverter.TABLE_KEY };
-    this._resolveName(table, plan.nameProp);
+    this._resolveName(table, plan.nameProp, head);
     this._mergeArrayProps(table, plan.rest);
     this._applyHeadId(table, head);
 
@@ -550,10 +595,15 @@ export class YarbpFlexFormsConverter {
   }
 
   // Имя узла: явное свойство «имя» (сахар `! разбор-сахара(тег) имя` или
-  // блок-строка «: .значение … .имя …»).
-  _resolveName(node, nameProp) {
-    if (!nameProp || nameProp.key === null) return;
-    node[nameProp.key] = nameProp.value;
+  // блок-строка «: .значение … .имя …»). Сахар не объявлен (файл со старым
+  // синтаксисом) — имя берём из значения «имя / ид», иначе в шапке ТСД список
+  // операций остаётся с пустыми подписями.
+  _resolveName(node, nameProp, head) {
+    if (nameProp && nameProp.key !== null) {
+      node[nameProp.key] = nameProp.value;
+      return;
+    }
+    if (head && head.legacyName) node[YarbpFlexFormsConverter.NAME_KEY] = head.legacyName;
   }
 
   // «Сырые» свойства узла → план сборки: rest — собственные свойства узла, ещё не разложенные по местам; props — те же…

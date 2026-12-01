@@ -4,53 +4,93 @@
    лежат парами `--s-<роль>-light` / `--s-<роль>-dark`, потому что переключатель
    темы живёт отдельно от правки цветов: `ColorScheme.js` подменяет пары на
    :root для текущей темы, а роли ниже сами выбирают половину по `body.dark`.
-   Без JS всё уже работает — модуль меняет только то, что выбрал пользователь. */
+   Без JS всё уже работает — модуль меняет только то, что выбрал пользователь.
+   В палитре три независимых набора: разметка ЯРБП (включая комментарии,
+   `--tok-com*`), схема 1С (`--bsl-*`) и интерполируемый код js/sql/json
+   (`--js-*`), который по умолчанию повторяет цвета разметки. Схема 1С тоже
+   повторяет разметку — тем же цветом ключа, значения и комментария; своё у неё
+   только синие идентификаторы и серые знаки. Плюс фон редактора (`--s-bg-*` →
+   `--editor-bg`): он тоже роль палитры. */
 :root {
   --s-accent-light: #e8590c;          --s-accent-dark: #ffb066;
+  --s-bg-light: #ffffff;              --s-bg-dark: #2d2d2d;
   --s-tok-key-light: #335272;         --s-tok-key-dark: #cbd7da;
   --s-tok-prop-light: #0000ff;        --s-tok-prop-dark: #99c7ff;
   --s-tok-val-light: #335272;         --s-tok-val-dark: #c3cdd0;
   --s-tok-type-light: #b800d5;        --s-tok-type-dark: #b997de;
-  --s-tok-ref-light: #e8590c;         --s-tok-ref-dark: #ffb066;
+  --s-tok-ref-light: #d14200;         --s-tok-ref-dark: #ff8a5c;
+  --s-tok-com-light: #806a40;         --s-tok-com-dark: #f5e0bb;
+  --s-tok-com-bg-light: #fff8dd;      --s-tok-com-bg-dark: #2d2d2d;
   --s-tok-flavor-fg-light: #408055;   --s-tok-flavor-fg-dark: #39bd5f;
   --s-tok-flavor-bg-light: #ddffe9;   --s-tok-flavor-bg-dark: #2e3826;
-  --s-bsl-kw-light: #ff0000;          --s-bsl-kw-dark: #ff6b6b;
-  --s-bsl-id-light: #0000ff;          --s-bsl-id-dark: #7fb3ff;
-  --s-bsl-com-light: #008000;         --s-bsl-com-dark: #5fbf5f;
-  --s-bsl-pre-light: #963200;         --s-bsl-pre-dark: #d19a66;
-  --s-js-kw-light: #0033b3;           --s-js-kw-dark: #569cd6;
-  --s-js-str-light: #a31515;          --s-js-str-dark: #ce9178;
+  /* Схема 1С: цвета разметки (ключ, значение, комментарий), идентификаторы —
+     синие, знаки и препроцессор — серые. Чёрными в схеме не остаётся ничего:
+     на тёмной теме чёрный текст не виден вовсе. */
+  --s-bsl-kw-light: #335272;          --s-bsl-kw-dark: #cbd7da;
+  --s-bsl-id-light: #0000ff;          --s-bsl-id-dark: #99c7ff;
+  --s-bsl-str-light: #335272;         --s-bsl-str-dark: #c3cdd0;
+  --s-bsl-num-light: #335272;         --s-bsl-num-dark: #c3cdd0;
+  --s-bsl-com-light: #806a40;         --s-bsl-com-dark: #f5e0bb;
+  --s-bsl-pre-light: #808080;         --s-bsl-pre-dark: #9a9a9a;
+  --s-bsl-punct-light: #9aa0a6;       --s-bsl-punct-dark: #8b949e;
+  /* Интерполируемый код (js/sql/json) по умолчанию берёт цвета разметки:
+     ключевые слова — цвет ключа, строки и числа — цвет значения, комментарии —
+     цвет комментария ЯРБП. Своя карточка у него остаётся ради правки: связать
+     роли насовсем значило бы менять код молча, вместе с разметкой. */
+  --s-js-kw-light: #335272;           --s-js-kw-dark: #cbd7da;
+  --s-js-str-light: #335272;          --s-js-str-dark: #c3cdd0;
+  --s-js-num-light: #335272;          --s-js-num-dark: #c3cdd0;
+  --s-js-com-light: #806a40;          --s-js-com-dark: #f5e0bb;
+  --s-js-punct-light: #9aa0a6;        --s-js-punct-dark: #8b949e;
 
   --accent: var(--s-accent-light);
+  --editor-bg: var(--s-bg-light);
   --tok-key: var(--s-tok-key-light);
   --tok-prop: var(--s-tok-prop-light);
   --tok-val: var(--s-tok-val-light);
   --tok-type: var(--s-tok-type-light);
   --tok-ref: var(--s-tok-ref-light);
+  --tok-com: var(--s-tok-com-light);
+  --tok-com-bg: var(--s-tok-com-bg-light);
   --tok-flavor-fg: var(--s-tok-flavor-fg-light);
   --tok-flavor-bg: var(--s-tok-flavor-bg-light);
   --bsl-kw: var(--s-bsl-kw-light);
   --bsl-id: var(--s-bsl-id-light);
+  --bsl-str: var(--s-bsl-str-light);
+  --bsl-num: var(--s-bsl-num-light);
   --bsl-com: var(--s-bsl-com-light);
   --bsl-pre: var(--s-bsl-pre-light);
+  --bsl-punct: var(--s-bsl-punct-light);
   --js-kw: var(--s-js-kw-light);
   --js-str: var(--s-js-str-light);
+  --js-num: var(--s-js-num-light);
+  --js-com: var(--s-js-com-light);
+  --js-punct: var(--s-js-punct-light);
 }
 body.dark {
   --accent: var(--s-accent-dark);
+  --editor-bg: var(--s-bg-dark);
   --tok-key: var(--s-tok-key-dark);
   --tok-prop: var(--s-tok-prop-dark);
   --tok-val: var(--s-tok-val-dark);
   --tok-type: var(--s-tok-type-dark);
   --tok-ref: var(--s-tok-ref-dark);
+  --tok-com: var(--s-tok-com-dark);
+  --tok-com-bg: var(--s-tok-com-bg-dark);
   --tok-flavor-fg: var(--s-tok-flavor-fg-dark);
   --tok-flavor-bg: var(--s-tok-flavor-bg-dark);
   --bsl-kw: var(--s-bsl-kw-dark);
   --bsl-id: var(--s-bsl-id-dark);
+  --bsl-str: var(--s-bsl-str-dark);
+  --bsl-num: var(--s-bsl-num-dark);
   --bsl-com: var(--s-bsl-com-dark);
   --bsl-pre: var(--s-bsl-pre-dark);
+  --bsl-punct: var(--s-bsl-punct-dark);
   --js-kw: var(--s-js-kw-dark);
   --js-str: var(--s-js-str-dark);
+  --js-num: var(--s-js-num-dark);
+  --js-com: var(--s-js-com-dark);
+  --js-punct: var(--s-js-punct-dark);
 }
 textarea, body { font-family: 'JetBrains Mono', monospace;
   font-variant-ligatures: none; font-feature-settings: "liga" 0; }
@@ -98,9 +138,8 @@ src: url('../fonts/JetBrainsMono-Bold.woff2') format('woff2'); }
 #work-area[data-layout="vertical"] #pane-resizer:hover,
 #work-area[data-layout="vertical"] #pane-resizer:active { background: #007acc; }
 
-#code-pane { position: relative; background: #ffffff; border-right: 1px solid #cccccc;
+#code-pane { position: relative; background: var(--editor-bg); border-right: 1px solid #cccccc;
 border-bottom: 0px solid #cccccc; display: flex; flex-direction: column; }
-body.dark #code-pane { background: #2d2d2d; }
 /* Редактор кода занимает всё, кроме строки статуса под ним (см. #editor-status). */
 #code-pane > .editor-container { flex: 1 1 auto; height: auto; min-height: 0; }
 /* Строка статуса: ошибки разбора из лексера (app.js, describeSyntaxError). */
@@ -131,7 +170,7 @@ body.dark .editor-lint-item:hover { background: rgba(255, 255, 255, 0.08); }
 .editor-container { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .highlight-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 15px;
 font-size: 12px; line-height: 1.5; white-space: pre; word-wrap: normal;
-overflow-x: auto; overflow-y: auto; color: #000000; background: #ffffff;
+overflow-x: auto; overflow-y: auto; color: #000000; background: var(--editor-bg);
 pointer-events: none; z-index: 1; margin: 0; border: none; }
 
 .ide-code-obj { color: var(--tok-key); font-weight: bold; text-decoration: none; }
@@ -144,8 +183,8 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
    `@макрос` (linkRanges.js) и идентификатор узла `#id` из ключа.
    Внутри тела макроса подстановки не красятся: их там заведомо много и они
    ожидаемы, цвет был бы шумом.
-   Оранжевый — единственный тёплый цвет схемы: ссылка видна, но не спорит
-   с флейвором (зелёный) и типами (фиолетовый). Id — тоже ссылка
+   Красно-оранжевый (#d14200) — единственный тёплый цвет схемы: ссылка видна,
+   но не спорит с флейвором (зелёный) и типами (фиолетовый). Id — тоже ссылка
    (`.навигация`, `.проверить`), поэтому цвет общий. */
 .ide-code-ref,
 .ide-code-ref-source,
@@ -156,18 +195,24 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
 .ide-code-fence { color: #6a737d; }
 .ide-code-body .code-kw { color: var(--js-kw); }
 .ide-code-body .code-str { color: var(--js-str); }
-.ide-code-body .code-num { color: #098658; }
-.ide-code-body .code-com { color: #6a737d; }
-/* Традиционная схема 1С: ключевые слова/операторы — красные, идентификаторы —
-   синие, строки/числа/даты — чёрные, комментарии — зелёные, препроцессор —
-   коричневый (Infostart 122391, Default colorschemes). */
+.ide-code-body .code-num { color: var(--js-num); }
+.ide-code-body .code-com { color: var(--js-com); }
+/* Знаки (скобки, запятые, `;`) — отдельная роль: приглушённый серый, чтобы
+   синтаксис читался как обрамление кода, а не спорил с именами и строками.
+   Раньше они наследовали цвет текста и оставались чёрными в обеих темах. */
+.ide-code-body .code-punct { color: var(--js-punct); }
+/* Схема 1С повторяет цвета разметки: ключевые слова/операторы — цвет ключа,
+   строки, числа и даты — цвет значения, комментарии — цвет комментария ЯРБП.
+   Своё у неё — синие идентификаторы и серые знаки/препроцессор; чёрного в
+   схеме нет, иначе на тёмной теме текст пропадал. */
 .ide-code-body .code-bsl-kw { color: var(--bsl-kw); }
 .ide-code-body .code-bsl-oper { color: var(--bsl-kw); }
 .ide-code-body .code-bsl-id { color: var(--bsl-id); }
-.ide-code-body .code-bsl-str { color: #000000; }
-.ide-code-body .code-bsl-num { color: #000000; }
+.ide-code-body .code-bsl-str { color: var(--bsl-str); }
+.ide-code-body .code-bsl-num { color: var(--bsl-num); }
 .ide-code-body .code-bsl-com { color: var(--bsl-com); }
 .ide-code-body .code-bsl-pre { color: var(--bsl-pre); }
+.ide-code-body .code-bsl-punct { color: var(--bsl-punct); }
 .special-symbols { color: #bec3c6; text-decoration: none; }
 /* Подложка директивы. Рамку рисует отдельный слой (FlavorFrames.js): у
    соседних строк-директив она общая, поэтому `outline` на самом span не
@@ -195,7 +240,11 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
    выпуклые — наружу, вогнутые — внутрь. */
 .flavor-frame { fill: none; stroke: var(--tok-flavor-fg); stroke-width: 0.5;
   stroke-linejoin: round; }
-.comments { color: #806a40; background-color: #fff8dd; text-decoration: none; }
+/* Комментарий ЯРБП — единственный токен с собственной подложкой, поэтому в
+   палитре у него две роли: текст и фон. Половину выбирает `body.dark`, так что
+   отдельного правила для тёмной темы не нужно. */
+.comments { color: var(--tok-com); background-color: var(--tok-com-bg);
+  text-decoration: none; }
 .unparsed { text-decoration: underline wavy red; }
 
 .code-input { position: absolute; top: 0; left: 0; width: 100%;
@@ -207,15 +256,14 @@ overflow-x: auto; overflow-y: auto; z-index: 2; white-space: pre; word-wrap: nor
 .highlight-layer::-webkit-scrollbar,
 .code-input::-webkit-scrollbar { width: 10px; height: 10px; }
 .highlight-layer::-webkit-scrollbar-track,
-.code-input::-webkit-scrollbar-track { background: #ffffff; }
+.code-input::-webkit-scrollbar-track { background: var(--editor-bg); }
 .highlight-layer::-webkit-scrollbar-thumb,
 .code-input::-webkit-scrollbar-thumb { background: #d3d3d3; border-radius: 5px; }
 .highlight-layer::-webkit-scrollbar-thumb:hover,
 .code-input::-webkit-scrollbar-thumb:hover { background: #888; cursor: default; }
 /* Тёмная тема: ползунок не должен светиться на фоне кода. Он лишь чуть
-   светлее полотна редактора — виден, когда нужен, и не спорит с кодом. */
-body.dark .highlight-layer::-webkit-scrollbar-track,
-body.dark .code-input::-webkit-scrollbar-track { background: #2d2d2d; }
+   светлее полотна редактора — виден, когда нужен, и не спорит с кодом.
+   Дорожка идёт за ролью фона (`--editor-bg`), её отдельного правила нет. */
 body.dark .highlight-layer::-webkit-scrollbar-thumb,
 body.dark .code-input::-webkit-scrollbar-thumb { background: #3d3d3d; }
 body.dark .highlight-layer::-webkit-scrollbar-thumb:hover,
@@ -366,7 +414,7 @@ body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
 /* Попап шире узкой панели кода, а `#code-pane` обрезает наезжающие элементы
    (`overflow: hidden`) — поэтому он `fixed` и раскладывается от кнопки скриптом
    (ColorScheme.js): растёт влево от правого края кнопки, но не выходит за окно. */
-.scheme-popup { position: fixed; z-index: 1000; width: min(300px, calc(100vw - 16px));
+.scheme-popup { position: fixed; z-index: 1000; width: min(340px, calc(100vw - 16px));
   max-height: calc(100vh - 120px); overflow-y: auto; padding: 10px;
   display: flex; flex-direction: column; gap: 8px;
   background: #ffffff; border: 1px solid #d5d9e0; border-radius: 6px;
@@ -385,7 +433,7 @@ body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
 .scheme-card-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
   color: #4b5563; }
 .scheme-card-hint { font-size: 10px; color: #9aa2b1; }
-/* Два столбца: у «Разметки» семь ролей, в один столбец попап не влезал в окно. */
+/* Два столбца: у «Разметки» девять ролей, в один столбец попап не влезал в окно. */
 .scheme-card-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; }
 .scheme-color { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
 .scheme-color-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #4b5563; }
@@ -429,7 +477,7 @@ body.dark #render-pane,
 body.dark #pane-resizer,
 body.dark #work-area #sidebar,
 body.dark #sidebar { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
-body.dark #highlight-div { background-color: #2d2d2d !important; color: #8d8d8d !important; }
+body.dark #highlight-div { background-color: var(--editor-bg) !important; color: #8d8d8d !important; }
 body.dark #render-highlight-div { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
 body.dark textarea { caret-color: white; }
 .scope-out { color: #bebab7; }
@@ -442,18 +490,13 @@ body.dark  { scrollbar-color: #3d3d3d #2d2d2d; }
 .important { background-color: #41ce1f; color: #e0f8da; }
 .removed { color: #cecece; }
 
-body.dark .comments { background-color: #2d2d2d; color: #f5e0bb; }
 body.dark .todo { background-color: #2d2d2d; color: #9aff00; }
 body.dark .important { background-color: #d3c042; color: #2f281b; }
 body.dark .removed { color: #727272; }
 
 /* Цвета ролей на тёмной теме заданы переменными (`:root` / `body.dark` выше).
-   Здесь остаётся только то, чего в палитре нет: fence, числа и подписи. */
+   Здесь остаётся только то, чего в палитре нет: fence и подписи. */
 body.dark .ide-code-fence { color: #8b949e; }
-body.dark .ide-code-body .code-num { color: #b5cea8; }
-body.dark .ide-code-body .code-com { color: #6a9955; }
-body.dark .ide-code-body .code-bsl-str { color: #e6e6e6; }
-body.dark .ide-code-body .code-bsl-num { color: #e6e6e6; }
 
 body.dark .xml-special { color: #8d8d8d; text-decoration: none; }
 body.dark .xml-closing-tag { color: #8d8d8d; text-decoration: none; }
@@ -644,9 +687,19 @@ body.dark .suggestion-item-doc {
 body.dark .suggestion-hint {
   color: #b0b0b0;
 }
+/* Чип-режим: свёрнутое меню стоит у каретки в любой позиции, где есть
+   подсказки, поэтому рамка легче списка — пунктир вместо тени. */
 .suggestion-popup.hint-mode {
   min-width: auto;
   max-width: none;
+  border-style: dashed;
+  border-color: #ddd;
+  background: #fbfbfb;
+  box-shadow: none;
+}
+body.dark .suggestion-popup.hint-mode {
+  border-color: #555;
+  background: #2f2f2f;
 }
 
 /* Направляющие отступов и номера строк */

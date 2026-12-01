@@ -123,6 +123,8 @@ function scheduleSuggestions(flavor, ast, force = false) {
         text: editor.value,
         flavor,
         force,
+        // То же, что в app.js: пока меню не раскрыто явно, вместо списка чип.
+        expanded: ui.isExpanded(),
       });
     } catch (error) {
       // Упавший проход раньше молчал: подсказки просто не обновлялись.
@@ -432,13 +434,33 @@ function activate(label) {
 }
 
 /**
- * Набрать префикс, дождаться списка, проверить ожидаемый вариант и принять
- * его клавишей Tab — ровно так, как это делает пользователь.
+ * Явный вызов меню — ровно так, как это делает пользователь: `Alt`.
+ * Автодополнение больше не всплывает само: до явного вызова на месте списка
+ * висит чип «▼ Alt». Если режим уже раскрыт (был `Alt` и меню не закрывали),
+ * повторный вызов не нужен — список обновится сам.
+ */
+async function revealMenu(delay = 220) {
+  // Сначала дожидаемся прохода по текущему тексту: `Alt` до него увидел бы
+  // старые токены (и, например, пустой документ) и не нашёл бы контекста.
+  await waitFreshPass();
+  if (menuState() === 'list') return true;
+  await press('Alt', { altKey: true }, delay);
+  return waitState('list');
+}
+
+/**
+ * Набрать префикс, дождаться списка (раскрыв его `Alt`, если режим ещё
+ * свёрнут), проверить ожидаемый вариант и принять его клавишей Tab — ровно
+ * так, как это делает пользователь.
  */
 async function complete(prefix, expected, name) {
   await type(prefix);
 
-  let opened = await waitState('list');
+  // Список бывает уже раскрыт (режим держится после первого `Alt`); иначе
+  // ждать нечего — раскрываем явно, без холостого ожидания таймаута.
+  let opened = menuState() === 'list'
+    ? await waitState('list')
+    : await revealMenu();
   if (opened && !labels().includes(expected)) {
     opened = await waitLabels(expected);
   }
@@ -622,11 +644,18 @@ check('без словаря: в начале пустой строки нет �
 editor.value = '! как мермейд\nпроцесс\n  .имя\n! ';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
-await wait(300);
-const directiveOpened = await waitState('list');
+// Без явного вызова здесь только чип: список раскрывает `Alt`.
+const directiveCollapsed = await waitState('hint');
+check('без словаря: без Alt внутри директивы — чип, а не список',
+  directiveCollapsed && hintText().includes('Alt'),
+  menuState() + ': ' + hintText());
+const directiveOpened = await revealMenu();
 items = labels();
 check('без словаря: внутри директивы меню директив работает',
   directiveOpened && items.includes('как'), menuState() + ': ' + items.join(' | '));
+
+/* Пустой документ закрывает режим: дальше чип возвращается. */
+await press('Escape', {}, 160);
 
 /* Файл без значимых символов, но каретка уже не в начале: это не «начало
    пустого файла», меню (и даже чип) не появляется. */
@@ -652,12 +681,12 @@ stage('scenario: tab');
 /* 1e. Табуляция — отступ, а не ввод: после Tab меню не открывается,   */
 /*     иначе следующий Tab принял бы подсказку вместо отступа.         */
 /* ------------------------------------------------------------------ */
-/* Список директив на строке `! `: закрыт Escape, Tab делает отступ,
-   и список не должен всплыть заново. */
+/* Список директив на строке `! `: раскрыт Alt, закрыт Escape, Tab делает
+   отступ, и список не должен всплыть заново. */
 editor.value = '! как форма-тсд\nформа\n! ';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
-const tabListOpened = await waitState('list');
+const tabListOpened = await revealMenu();
 check('tab: на строке «! » открыт список директив',
   tabListOpened && labels().includes('как'),
   menuState() + ': ' + labels().slice(0, 5).join(' | '));
@@ -681,11 +710,16 @@ check('tab: второй Tab — снова отступ, а не выбор в�
   editor.value.endsWith('\n!     '), JSON.stringify(editor.value.slice(-8)));
 check('tab: после второго Tab меню закрыто', !menuOpen(), menuState());
 
-/* Контроль: на той же позиции обычный ввод список открывает — значит,
-   подсказки тут есть, и гасит их именно табуляция. */
+/* Контроль: на той же позиции подсказки есть — обычный ввод показывает чип,
+   а список раскрывает `Alt`. Значит, гасит их именно табуляция. */
 await type('к', 260);
-check('tab: контроль — обычная буква возвращает список',
-  menuState() === 'list', menuState());
+check('tab: контроль — обычная буква возвращает чип «▼ Alt»',
+  menuState() === 'hint' && hintText().includes('Alt'),
+  menuState() + ': ' + hintText());
+const controlOpened = await revealMenu();
+check('tab: контроль — Alt раскрывает список на этой позиции',
+  controlOpened && labels().length > 0,
+  menuState() + ': ' + labels().slice(0, 5).join(' | '));
 
 /* Пустая строка с отступом: чип-подсказка тоже не появляется после Tab. */
 editor.value = '! как форма-тсд\nформа\n  ';
@@ -722,7 +756,7 @@ stage('scenario: undo');
 editor.value = '! как форма-тсд\nформа\n  .за';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
-const undoOpened = await waitState('list');
+const undoOpened = await revealMenu();
 check('undo: список открыт для набранного префикса', undoOpened, menuState());
 check('undo: в списке есть «.заголовокФормы»',
   await waitLabels('.заголовокФормы'), labels().slice(0, 5).join(' | '));
@@ -751,7 +785,7 @@ stage('scenario: caret');
 editor.value = '! как форма-тсд\nформа\n  .заголовокФормы\n  .з';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
-opened = await waitState('list');
+opened = await revealMenu();
 check('каретка: список свойств формы открыт в конце документа',
   opened && labels()[0] === '.заголовокФормы',
   menuState() + ': ' + labels().slice(0, 3).join(' | '));
@@ -789,7 +823,12 @@ stage('scenario: directive');
 /* 2. Начало документа только подсказками: ! как форма-тсд            */
 /* ------------------------------------------------------------------ */
 await type('!');
-opened = await waitState('list');
+// Главное правило: список сам не всплывает — на его месте чип свёрнутого меню.
+const bangCollapsed = await waitState('hint');
+check('после «!» показан чип «▼ Alt», а не список',
+  bangCollapsed && hintText().includes('Alt'),
+  menuState() + ': ' + hintText());
+opened = await revealMenu();
 items = labels();
 check('после «!» список директив обновлён', opened, menuState());
 check('в списке после «!» шесть директив', items.length === 6,
@@ -842,7 +881,7 @@ editor.setSelectionRange(0, 0);
 fireInput();
 await wait(220);
 await type('! as ');
-opened = await waitState('list');
+opened = await revealMenu();
 await waitLabels('json');
 items = labels();
 check('после «! as » предложены английские конвертеры',
@@ -861,6 +900,7 @@ editor.setSelectionRange(0, 0);
 fireInput();
 await wait(220);
 await type('! a');
+await revealMenu();
 await waitLabels('! as');
 items = labels();
 const latinDirectives = items.map(item => item.replace(/^!\s*/, ''));
@@ -902,7 +942,7 @@ fireInput();
 await wait(220);
 
 await type('! ');
-opened = await waitState('list');
+opened = await revealMenu();
 items = labels();
 check('после «! » открыт список директив', opened, menuState());
 check('после «! » шесть директив, «как» первая',
@@ -923,6 +963,7 @@ stage('scenario: form header');
 /* 3. Свойства формы и обработчики                                    */
 /* ------------------------------------------------------------------ */
 await type('.з');
+await revealMenu();
 await wait(300);
 items = labels();
 check('свойства формы: «.з» поднимает .заголовокФормы наверх',
@@ -1000,7 +1041,7 @@ await complete('..ф', '..формированиеКэша', 'обработчи
 await expectHint('внутри формирования кэша');
 
 await type(':');
-opened = await waitState('list');
+opened = await revealMenu();
 items = labels();
 check('строка обработчика: предложен «:»', opened && items.includes(':'),
   items.join(' | '));
@@ -1043,7 +1084,7 @@ await expectHint('внутри группы 1');
 /* Ключ поля — атомарный токен: ни вида, ни `=` в варианте нет. Вид вводится
    после `:` и подсказывается отдельным слотом типа. */
 await type('поле');
-opened = await waitState('list');
+opened = await revealMenu();
 items = labels();
 check('группа: «поле» стоит первым вариантом', opened && items[0] === 'поле',
   items.join(' | '));
@@ -1056,7 +1097,7 @@ check('группа: подставлен только ключ «поле», б
   editor.value.endsWith('\n      поле'), JSON.stringify(editor.value.slice(-24)));
 
 await type(':');
-opened = await waitState('list');
+opened = await revealMenu();
 items = labels();
 const fieldKinds = flexFormsSuggestions.types['поле'].variants.map(v => v.label);
 check('поле: после «:» предложены виды поля',
@@ -1144,7 +1185,7 @@ await newline(8);
 
 await complete('..о', '..опции', 'магазин: опции');
 await type(':');
-opened = await waitState('list');
+opened = await revealMenu();
 items = labels();
 check('опции: предложена строка «:»', opened && items.includes(':'),
   items.join(' | '));
@@ -1180,7 +1221,7 @@ await type(' = Товары в заказе');
 await newline(8);
 
 await complete('.ред', '.редактируемая', 'таблица: редактируемая');
-opened = await waitState('list');
+opened = await revealMenu();
 items = labels();
 check('таблица: логическое значение предложено списком',
   opened && items.includes('да') && items.includes('нет'), items.join(' | '));
@@ -1374,7 +1415,7 @@ editor.value = '! как форма-тсд\nформа\n  операция#a1 = 
   '    группа\n      поле#a1_f1:';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
-opened = await waitState('list');
+opened = await revealMenu();
 items = labels();
 const kinds = flexFormsSuggestions.types['поле'].variants.map(v => v.label);
 check('слот типа: после «поле:» — только виды поля, ключи не подмешиваются',
@@ -1393,6 +1434,7 @@ editor.value = '! как форма-тсд\nформа\n  операция#a1 = 
   '    группа\n      поле#a1_f1:штрихкод = Штрихкод\n        .тип Справочник.Н';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
+await revealMenu();
 await waitLabels('Справочник.Номенклатура');
 items = labels();
 check('слот типа: у «.тип » предложены типы 1С',
@@ -1436,6 +1478,8 @@ async function uiFormSuggest(code, expected, marker = '') {
     if (currentFlavor().flavorName === 'форма') break;
     await wait(40);
   }
+  // Список сам не всплывает: раскрываем его явно, как пользователь по Alt.
+  await revealMenu();
   if (marker) await waitLabels(marker);
   await waitLabels(expected);
   return labels();

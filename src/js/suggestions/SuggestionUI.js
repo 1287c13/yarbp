@@ -3,6 +3,8 @@ import { measureCharWidth } from '../utils/utils.js';
 let uiCounter = 0;
 
 // Меню подсказок с тремя явными состояниями: `idle` / `hint` / `list`.
+// Пока пользователь не вызвал меню явно (`Alt`/`Ctrl+Space`), вместо списка
+// показывается чип «▼ Alt»: подсказки есть, но список раскрывается по вызову.
 export class SuggestionUI {
   constructor(textarea, container) {
     this.textarea = textarea;
@@ -38,6 +40,10 @@ export class SuggestionUI {
     container.appendChild(this.root);
 
     this.state = 'idle';
+    // Меню раскрыто явно (`Alt`/`Ctrl+Space`): пока флаг стоит, список
+    // обновляется на каждый ввод, как раньше. Снимается `Escape`, уходом
+    // фокуса и новым файлом — тогда снова показывается только чип «▼ Alt».
+    this.expanded = false;
     this.activeIndex = 0;
     this.current = null;
 
@@ -60,11 +66,17 @@ export class SuggestionUI {
     return this.state !== 'idle' && !this.root.hidden;
   }
 
+  // Режим подсказок раскрыт явно — провайдеру это нужно, чтобы не сворачивать список в чип.
+  isExpanded() {
+    return this.expanded;
+  }
+
   show({ suggestions, blockDoc, replaceFrom, replace, hint, prefix }) {
     const variants = suggestions || [];
 
     if (variants.length) {
       this.state = 'list';
+      this.expanded = true;
       this.current = {
         suggestions: variants,
         blockDoc: blockDoc || '',
@@ -119,6 +131,16 @@ export class SuggestionUI {
     this.activeIndex = 0;
     this.textarea?.setAttribute('aria-expanded', 'false');
     this.textarea?.removeAttribute('aria-activedescendant');
+  }
+
+  /**
+   * Закрыть по воле пользователя: `Escape`, уход фокуса, новый файл. В
+   * отличие от `hide()` (меню прячется, но режим остаётся) здесь снимается и
+   * `expanded` — следующий ввод снова покажет только чип «▼ Alt».
+   */
+  dismiss() {
+    this.expanded = false;
+    this.hide();
   }
 
   refresh() {
@@ -397,7 +419,7 @@ export class SuggestionUI {
     if (this.state === 'hint') {
       if (e.key === 'Escape') {
         e.preventDefault();
-        this.hide();
+        this.dismiss();
         return true;
       }
       return false;
@@ -428,7 +450,7 @@ export class SuggestionUI {
         return true;
       case 'Escape':
         e.preventDefault();
-        this.hide();
+        this.dismiss();
         return true;
     }
 

@@ -28,7 +28,8 @@ function comparable(value) {
   if (value && typeof value === 'object') {
     const result = {};
     for (const key of Object.keys(value).sort()) {
-      if (key === 'position') continue;
+      // Позиции — не структура: вставка пустой строки их сдвигает, а AST та же.
+      if (key === 'position' || key === 'keyPosition') continue;
       result[key] = comparable(value[key]);
     }
     return result;

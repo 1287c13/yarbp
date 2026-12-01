@@ -78,6 +78,10 @@
           "start": 21,
           "end": 85
         },
+        "keyPosition": {
+          "start": 9,
+          "end": 13
+        },
         "valueType": "CODE",
         "value": "Процедура Тест()\n  // комментарий\n  Возврат \"ok\";\nКонецПроцедуры",
         "language": "bsl"
@@ -86,6 +90,6 @@
   },
   "render": {
     "kind": "ast",
-    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"код\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 21,\n        \"end\": 85\n      },\n      \"valueType\": \"CODE\",\n      \"value\": \"Процедура Тест()\\n  // комментарий\\n  Возврат \\\"ok\\\";\\nКонецПроцедуры\",\n      \"language\": \"bsl\"\n    }\n  ]\n}"
+    "text": "{\n  \"nodeType\": \"ROOT\",\n  \"directives\": [\n    {\n      \"nodeType\": \"DIRECTIVE\",\n      \"value\": \"as ast\",\n      \"prefix\": \"!\",\n      \"position\": {\n        \"start\": 0,\n        \"end\": 8\n      }\n    }\n  ],\n  \"children\": [\n    {\n      \"nodeType\": \"MEANING\",\n      \"key\": \"код\",\n      \"prefix\": \".\",\n      \"position\": {\n        \"start\": 21,\n        \"end\": 85\n      },\n      \"keyPosition\": {\n        \"start\": 9,\n        \"end\": 13\n      },\n      \"valueType\": \"CODE\",\n      \"value\": \"Процедура Тест()\\n  // комментарий\\n  Возврат \\\"ok\\\";\\nКонецПроцедуры\",\n      \"language\": \"bsl\"\n    }\n  ]\n}"
   }
 }

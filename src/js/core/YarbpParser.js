@@ -184,6 +184,10 @@ export class YarbpParser {
         let enrichedEntities = [];
 
         if (isNestedKeyMet) {
+          /* Ключ стоит выше фрагмента: `position` узла по договорённости
+             указывает на значение (п. 4.6), а строку заголовка читатели
+             (линтер, форматтер) берут из `keyPosition`. */
+          valueInConstructing.keyPosition = valueInConstructing.position;
           valueInConstructing.valueType = codeProps.valueType;
           valueInConstructing.value = codeProps.value;
           valueInConstructing.language = codeProps.language;
@@ -221,8 +225,10 @@ export class YarbpParser {
           valueInConstructing.valueType = this.resolveType(token.value);
           valueInConstructing.value = this.resolveValue(token.value);
           /* Значение со следующей строки: позиция узла должна указывать
-             на строку значения, а не на ключ (п. 4.6). */
+             на строку значения, а не на ключ (п. 4.6). Ключ остаётся в
+             `keyPosition` — по нему линтер ищет строку заголовка. */
           if (token.onNextLine) {
+            valueInConstructing.keyPosition = valueInConstructing.position;
             valueInConstructing.position = { start: token.start, end: token.end };
           }
           enrichedEntities = [valueInConstructing];
@@ -388,7 +394,8 @@ export class YarbpParser {
       });
     }
 
-    // Языковые директивы (`! разбор-сахара`) меняют AST до конвертеров: `тег = 1 / 2` превращается в явные `.свойство 1`.
+    // Языковые директивы (`! разбор-сахара`) меняют AST до конвертеров: `тег = 1 / 2` превращается в явные `.свойство 1`,
+    // а правило по пути (`разбор-сахара(в.о) имя / имя`) разворачивает значение узла по этому пути.
     applySugarTyping(result, {
       tokens: this.lexer?.tokens || [],
       sourceText: this.lexer?.text || '',
