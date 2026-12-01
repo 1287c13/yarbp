@@ -8,6 +8,7 @@ import { drawFlavorFrames } from './classes/highlighters/FlavorFrames.js';
 import { FileManager } from './modules/FileManager.js';
 import { toggleLineComments } from './modules/CommentToggler.js';
 import { moveLines } from './modules/LineMover.js';
+import { applyColorScheme, mountColorScheme } from './modules/ColorScheme.js';
 
 import { SuggestionProvider } from './suggestions/SuggestionProvider.js';
 import { SuggestionUI } from './suggestions/SuggestionUI.js';
@@ -49,6 +50,10 @@ const themeBtn = document.querySelector('.theme-btn');
 const layoutSwitch = document.getElementById('layout-switch');
 
 const isKnownFlavor = name => Boolean(findConverter(name));
+
+// Выбранная схема встаёт до первого кадра подсветки: значения по умолчанию в
+// editor.css — уже «IDLE Classic», модуль меняет только выбор пользователя.
+applyColorScheme();
 const EDITOR_LINT_CONFIG = Object.freeze({
   // В редакторе не шумим отсутствием финального перевода строки: контент
   // примеров и localStorage исторически хранится без него.
@@ -644,14 +649,22 @@ if (sidebar && app && resizer) {
 
 /* region color theme */
 
+// Кнопка схемы в панели над кодом; объявлена до setTheme, потому что смена
+// темы обновляет и её свотч.
+let colorSchemeUi = null;
+
+function setTheme(dark) {
+  document.body.classList.toggle('dark', !!dark);
+  document.getElementById('night-icon').src = dark ? 'static/night-white.svg' : 'static/night-black.svg';
+  document.getElementById('day-icon').src = dark ? 'static/day-white.svg' : 'static/day-black.svg';
+  writeStored('theme', dark ? 'dark' : 'light');
+  if (YarbpAppGlobals.lexer) YarbpAppGlobals.lexer.callRendererObserver();
+  if (YarbpAppGlobals.suggestionUI) YarbpAppGlobals.suggestionUI.refresh();
+  if (colorSchemeUi) colorSchemeUi.refresh();
+}
+
 function toggleTheme() {
-  document.body.classList.toggle('dark');
-  const btn = document.querySelector('.theme-btn');
-  document.getElementById('night-icon').src = document.body.classList.contains('dark') ? 'static/night-white.svg' : 'static/night-black.svg';
-  document.getElementById('day-icon').src = document.body.classList.contains('dark') ? 'static/day-white.svg' : 'static/day-black.svg';
-  writeStored('theme', document.body.classList.contains('dark') ? 'dark' : 'light');
-  YarbpAppGlobals.lexer.callRendererObserver();
-  YarbpAppGlobals.suggestionUI.refresh();
+  setTheme(!document.body.classList.contains('dark'));
 }
 
 themeBtn.addEventListener('click', toggleTheme);
@@ -661,6 +674,13 @@ if (readStored('theme') === 'dark') {
   document.getElementById('night-icon').src = 'static/night-white.svg';
   document.getElementById('day-icon').src = 'static/day-white.svg';
 }
+
+// Выбор акцента и палитры кода — в той же панели, что и «Формат». Тема
+// остаётся за верхней кнопкой день/ночь, попап только дёргает её переключатель.
+colorSchemeUi = mountColorScheme(document.getElementById('code-toolbar'), {
+  setTheme,
+  isDark: () => document.body.classList.contains('dark'),
+});
 
 /* endregion */
 

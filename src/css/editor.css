@@ -1,4 +1,57 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
+/* Палитра подсветки. По умолчанию — схема «IDLE Classic» с оранжевым акцентом
+   (Python IDLE): акцент красит ссылки, `#id` и фокус. Значения лежат парами
+   `--s-<роль>-light` / `--s-<роль>-dark`, потому что переключатель темы живёт
+   отдельно от выбора схемы: `ColorScheme.js` переопределяет пары на :root, а
+   роли ниже сами выбирают половину по `body.dark`. Без JS всё уже работает —
+   модуль меняет только выбранное пользователем. */
+:root {
+  --s-accent-light: #e8590c;          --s-accent-dark: #ffb066;
+  --s-tok-key-light: #335272;         --s-tok-key-dark: #cbd7da;
+  --s-tok-prop-light: #0000ff;        --s-tok-prop-dark: #99c7ff;
+  --s-tok-val-light: #335272;         --s-tok-val-dark: #c3cdd0;
+  --s-tok-type-light: #b800d5;        --s-tok-type-dark: #b997de;
+  --s-tok-ref-light: #e8590c;         --s-tok-ref-dark: #ffb066;
+  --s-tok-flavor-fg-light: #408055;   --s-tok-flavor-fg-dark: #39bd5f;
+  --s-tok-flavor-bg-light: #ddffe9;   --s-tok-flavor-bg-dark: #2e3826;
+  --s-bsl-kw-light: #ff0000;          --s-bsl-kw-dark: #ff6b6b;
+  --s-bsl-id-light: #0000ff;          --s-bsl-id-dark: #7fb3ff;
+  --s-bsl-com-light: #008000;         --s-bsl-com-dark: #5fbf5f;
+  --s-bsl-pre-light: #963200;         --s-bsl-pre-dark: #d19a66;
+  --s-js-kw-light: #0033b3;           --s-js-kw-dark: #569cd6;
+  --s-js-str-light: #a31515;          --s-js-str-dark: #ce9178;
+
+  --accent: var(--s-accent-light);
+  --tok-key: var(--s-tok-key-light);
+  --tok-prop: var(--s-tok-prop-light);
+  --tok-val: var(--s-tok-val-light);
+  --tok-type: var(--s-tok-type-light);
+  --tok-ref: var(--s-tok-ref-light);
+  --tok-flavor-fg: var(--s-tok-flavor-fg-light);
+  --tok-flavor-bg: var(--s-tok-flavor-bg-light);
+  --bsl-kw: var(--s-bsl-kw-light);
+  --bsl-id: var(--s-bsl-id-light);
+  --bsl-com: var(--s-bsl-com-light);
+  --bsl-pre: var(--s-bsl-pre-light);
+  --js-kw: var(--s-js-kw-light);
+  --js-str: var(--s-js-str-light);
+}
+body.dark {
+  --accent: var(--s-accent-dark);
+  --tok-key: var(--s-tok-key-dark);
+  --tok-prop: var(--s-tok-prop-dark);
+  --tok-val: var(--s-tok-val-dark);
+  --tok-type: var(--s-tok-type-dark);
+  --tok-ref: var(--s-tok-ref-dark);
+  --tok-flavor-fg: var(--s-tok-flavor-fg-dark);
+  --tok-flavor-bg: var(--s-tok-flavor-bg-dark);
+  --bsl-kw: var(--s-bsl-kw-dark);
+  --bsl-id: var(--s-bsl-id-dark);
+  --bsl-com: var(--s-bsl-com-dark);
+  --bsl-pre: var(--s-bsl-pre-dark);
+  --js-kw: var(--s-js-kw-dark);
+  --js-str: var(--s-js-str-dark);
+}
 textarea, body { font-family: 'JetBrains Mono', monospace;
   font-variant-ligatures: none; font-feature-settings: "liga" 0; }
 body, html { height: 100%; width: 100%; }
@@ -77,11 +130,11 @@ font-size: 12px; line-height: 1.5; white-space: pre; word-wrap: normal;
 overflow-x: auto; overflow-y: auto; color: #000000; background: #ffffff;
 pointer-events: none; z-index: 1; margin: 0; border: none; }
 
-.ide-code-obj { color: #335272; font-weight: bold; text-decoration: none; }
-.ide-code-key { color: #335272; font-weight: bold; text-decoration: none; }
-.ide-code-prop { color: #0000FF; text-decoration: none; }
-.ide-code-val { color: #335272; text-decoration: none; }
-.ide-code-type { color: #b800d5; text-decoration: none; }
+.ide-code-obj { color: var(--tok-key); font-weight: bold; text-decoration: none; }
+.ide-code-key { color: var(--tok-key); font-weight: bold; text-decoration: none; }
+.ide-code-prop { color: var(--tok-prop); text-decoration: none; }
+.ide-code-val { color: var(--tok-val); text-decoration: none; }
+.ide-code-type { color: var(--tok-type); text-decoration: none; }
 /* Ссылки и макросы: то, что фактически сработало при сборке AST —
    подстановка `(( имя ))` вне макроса, её ключ-источник, объявление
    `@макрос` (linkRanges.js) и идентификатор узла `#id` из ключа.
@@ -93,32 +146,32 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
 .ide-code-ref,
 .ide-code-ref-source,
 .ide-code-macro,
-.ide-code-id { color: #98542b; }
+.ide-code-id { color: var(--tok-ref); }
 /* Фрагмент кода: границы рисует основной проход, содержимое — отложенный. */
 .ide-code-codeblock { }
 .ide-code-fence { color: #6a737d; }
-.ide-code-body .code-kw { color: #0033b3; }
-.ide-code-body .code-str { color: #a31515; }
+.ide-code-body .code-kw { color: var(--js-kw); }
+.ide-code-body .code-str { color: var(--js-str); }
 .ide-code-body .code-num { color: #098658; }
 .ide-code-body .code-com { color: #6a737d; }
 /* Традиционная схема 1С: ключевые слова/операторы — красные, идентификаторы —
    синие, строки/числа/даты — чёрные, комментарии — зелёные, препроцессор —
    коричневый (Infostart 122391, Default colorschemes). */
-.ide-code-body .code-bsl-kw { color: #ff0000; }
-.ide-code-body .code-bsl-oper { color: #ff0000; }
-.ide-code-body .code-bsl-id { color: #0000ff; }
+.ide-code-body .code-bsl-kw { color: var(--bsl-kw); }
+.ide-code-body .code-bsl-oper { color: var(--bsl-kw); }
+.ide-code-body .code-bsl-id { color: var(--bsl-id); }
 .ide-code-body .code-bsl-str { color: #000000; }
 .ide-code-body .code-bsl-num { color: #000000; }
-.ide-code-body .code-bsl-com { color: #008000; }
-.ide-code-body .code-bsl-pre { color: #963200; }
+.ide-code-body .code-bsl-com { color: var(--bsl-com); }
+.ide-code-body .code-bsl-pre { color: var(--bsl-pre); }
 .special-symbols { color: #bec3c6; text-decoration: none; }
 /* Подложка директивы. Рамку рисует отдельный слой (FlavorFrames.js): у
    соседних строк-директив она общая, поэтому `outline` на самом span не
    годится — на стыке двух строк получались две рамки и «двойная» линия.
    Вертикальный padding закрывает межстрочный просвет (на высоту строки он не
    влияет), и подложки соседних директив сливаются в одно пятно. */
-.flavor { background-color: #ddffe9; color: #408055; border: none;
-  padding-top: 2px; padding-bottom: 2px; }
+.flavor { background-color: var(--tok-flavor-bg); color: var(--tok-flavor-fg);
+  border: none; padding-top: 2px; padding-bottom: 2px; }
 /* Слой рамок директив. Начало координат — начало текста в слое подсветки:
    отсюда смещение на внутренние отступы и на желобок номеров строк, чтобы
    рамки ехали вместе с текстом. */
@@ -136,7 +189,7 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
    пикселя, то есть снова жирная линия; 0.5px даёт ровно один физический
    пиксель. Углы скругляются дугами в геометрии (см. FlavorFrames.js):
    выпуклые — наружу, вогнутые — внутрь. */
-.flavor-frame { fill: none; stroke: #408055; stroke-width: 0.5;
+.flavor-frame { fill: none; stroke: var(--tok-flavor-fg); stroke-width: 0.5;
   stroke-linejoin: round; }
 .comments { color: #806a40; background-color: #fff8dd; text-decoration: none; }
 .unparsed { text-decoration: underline wavy red; }
@@ -246,15 +299,50 @@ body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
   white-space: nowrap;
 }
 .format-btn:hover,
-.format-btn:focus-visible { color: #007acc; border-color: #007acc; }
-.format-btn:focus-visible { outline: 1px solid #007acc; outline-offset: 1px; }
+.format-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+.format-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 body.dark .format-btn {
   background: #2d2d2d;
   border-color: #4a4d55;
   color: #e0e0e0;
 }
 body.dark .format-btn:hover,
-body.dark .format-btn:focus-visible { color: #7cc4ff; border-color: #7cc4ff; }
+body.dark .format-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+/* Кнопка выбора цветовой схемы: свотч акцента в панели рядом с «Формат». */
+.scheme { position: relative; display: flex; }
+.scheme-btn { width: 26px; height: 26px; padding: 0; cursor: pointer;
+  background: #ffffff; border: 1px solid #d5d9e0; border-radius: 4px;
+  display: flex; align-items: center; justify-content: center; }
+.scheme-btn:hover, .scheme-btn:focus-visible { border-color: var(--accent); }
+.scheme-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.scheme-swatch { width: 14px; height: 14px; border-radius: 50%;
+  background: var(--scheme-swatch, var(--accent)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
+/* Попап висит под кнопкой: панель над кодом — единственное место, где он не
+   перекрывает текст документа. */
+.scheme-popup { position: absolute; top: calc(100% + 6px); left: 0; z-index: 1000;
+  width: 268px; padding: 10px; display: flex; flex-direction: column; gap: 10px;
+  background: #ffffff; border: 1px solid #d5d9e0; border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font: 11px/1.4 'JetBrains Mono', monospace; color: #1f2328; }
+.scheme-popup[hidden] { display: none; }
+.scheme-group-title { color: #6b7280; text-transform: uppercase; letter-spacing: 0.06em;
+  margin-bottom: 4px; font-size: 10px; }
+.scheme-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.scheme-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 5px 8px; cursor: pointer; text-align: left; font: inherit;
+  background: #f7f8fa; border: 1px solid #d5d9e0; border-radius: 4px; color: #1f2328; }
+.scheme-option:hover { border-color: var(--accent); }
+.scheme-option[aria-pressed="true"] { border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent); }
+.scheme-row .scheme-option { flex: 1 1 auto; flex-direction: row; align-items: center; }
+.scheme-option-swatch { width: 10px; height: 10px; border-radius: 50%; margin-right: 6px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2); }
+.scheme-option-hint { color: #6b7280; font-size: 10px; }
+body.dark .scheme-popup { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+body.dark .scheme-group-title, body.dark .scheme-option-hint { color: #8b93a7; }
+body.dark .scheme-option { background: #333; border-color: #4a4d55; color: #e0e0e0; }
 body.dark { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
 body.dark .layout-switch {
   --layout-border: #4a4d55;
@@ -286,35 +374,13 @@ body.dark .todo { background-color: #2d2d2d; color: #9aff00; }
 body.dark .important { background-color: #d3c042; color: #2f281b; }
 body.dark .removed { color: #727272; }
 
-body.dark .flavor { background-color: #2e3826; color: #39bd5f; }
-body.dark .flavor-frame { stroke: #39bd5f; }
-
-body.dark .ide-code-obj { color: #dbe5e7; font-weight: bolder; text-decoration: none; }
-body.dark .ide-code-key { color: #cbd7da; font-weight: bolder; text-decoration: none; }
-body.dark .ide-code-prop { color: #99c7ff; text-decoration: none; }
-body.dark .ide-code-val { color: #c3cdd0; text-decoration: none;  }
-body.dark .ide-code-type { color: #b997de; text-decoration: none; }
-/* Тёмная тема: тот же смысл ссылки, но тёплый золотой — чтобы не путать с
-   фиолетовыми типами (`#b997de`) и жёлтым `scope-in`. Id узла — там же. */
-body.dark .ide-code-ref,
-body.dark .ide-code-ref-source,
-body.dark .ide-code-macro,
-body.dark .ide-code-id { color: #f0c674; }
-/* Фрагмент кода на тёмной теме идёт без подложки: плашка поверх и без того
-   тёмного кода утяжеляет блок. Границы рисуют сами fence-строки. */
+/* Цвета ролей на тёмной теме заданы переменными (`:root` / `body.dark` выше).
+   Здесь остаётся только то, чего в палитре нет: fence, числа и подписи. */
 body.dark .ide-code-fence { color: #8b949e; }
-body.dark .ide-code-body .code-kw { color: #569cd6; }
-body.dark .ide-code-body .code-str { color: #ce9178; }
 body.dark .ide-code-body .code-num { color: #b5cea8; }
 body.dark .ide-code-body .code-com { color: #6a9955; }
-/* Тёмная адаптация традиционной схемы 1С: те же роли, но читаемо на тёмном. */
-body.dark .ide-code-body .code-bsl-kw { color: #ff6b6b; }
-body.dark .ide-code-body .code-bsl-oper { color: #ff6b6b; }
-body.dark .ide-code-body .code-bsl-id { color: #7fb3ff; }
 body.dark .ide-code-body .code-bsl-str { color: #e6e6e6; }
 body.dark .ide-code-body .code-bsl-num { color: #e6e6e6; }
-body.dark .ide-code-body .code-bsl-com { color: #5fbf5f; }
-body.dark .ide-code-body .code-bsl-pre { color: #d19a66; }
 
 body.dark .xml-special { color: #8d8d8d; text-decoration: none; }
 body.dark .xml-closing-tag { color: #8d8d8d; text-decoration: none; }

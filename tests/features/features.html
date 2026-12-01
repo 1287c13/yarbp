@@ -661,20 +661,28 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
 
   try {
     const cssText = await (await fetch('../../src/css/editor.css')).text();
-    const expectedColors = [
-      ['code-bsl-kw', '#ff0000'],
-      ['code-bsl-oper', '#ff0000'],
-      ['code-bsl-id', '#0000ff'],
-      ['code-bsl-str', '#000000'],
-      ['code-bsl-num', '#000000'],
-      ['code-bsl-com', '#008000'],
-      ['code-bsl-pre', '#963200']
+    // Роли 1С берут цвета из переменных палитры: значение по умолчанию живёт в
+    // `--s-bsl-*-light`, а правило класса ссылается на `var(--bsl-*)`.
+    const expectedRoles = [
+      ['code-bsl-kw', '--bsl-kw', '--s-bsl-kw-light', '#ff0000'],
+      ['code-bsl-oper', '--bsl-kw', '--s-bsl-kw-light', '#ff0000'],
+      ['code-bsl-id', '--bsl-id', '--s-bsl-id-light', '#0000ff'],
+      ['code-bsl-str', null, null, '#000000'],
+      ['code-bsl-num', null, null, '#000000'],
+      ['code-bsl-com', '--bsl-com', '--s-bsl-com-light', '#008000'],
+      ['code-bsl-pre', '--bsl-pre', '--s-bsl-pre-light', '#963200'],
     ];
-    const missing = expectedColors.filter(([cls, color]) =>
-      !new RegExp('\\.' + cls + '\\s*\\{[^}]*color:\\s*' + color, 'i').test(cssText));
-    check('подсветка BSL: CSS-цвета традиционной схемы 1С',
+    const missing = expectedRoles.filter(([cls, variable, definition, color]) => {
+      const rule = new RegExp('\\.' + cls + '\\s*\\{[^}]*color:\\s*' +
+        (variable ? 'var\\(' + variable + '\\)' : color), 'i');
+      if (!rule.test(cssText)) return true;
+      if (!definition) return false;
+      return !new RegExp(definition + ':\\s*' + color, 'i').test(cssText);
+    });
+    check('подсветка BSL: цвета традиционной схемы 1С — из палитры',
       missing.length === 0,
-      missing.map(([cls, color]) => cls + '=' + color).join(', '));
+      missing.map(([cls, variable, definition, color]) =>
+        cls + '=' + (variable || color) + (definition ? '+' + definition : '')).join(', '));
   } catch (error) {
     check('подсветка BSL: CSS-цвета традиционной схемы 1С', false, String(error));
   }
@@ -870,14 +878,13 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
 
   try {
     const cssText = await (await fetch('../../src/css/editor.css')).text();
-    check('ссылки: CSS-цвета светлой и тёмной темы',
-      /\.ide-code-ref[^{]*\{[^}]*color:\s*#98542b/i.test(cssText) &&
-      /body\.dark \.ide-code-ref[^{]*\{[^}]*color:\s*#f0c674/i.test(cssText),
-      'нет цвета ссылок в editor.css');
-    check('id: цвет #id тот же, что у ссылок (светлая и тёмная тема)',
-      /\.ide-code-id[^{]*\{[^}]*color:\s*#98542b/i.test(cssText) &&
-      /body\.dark \.ide-code-id[^{]*\{[^}]*color:\s*#f0c674/i.test(cssText),
-      'нет цвета .ide-code-id в editor.css');
+    check('ссылки: цвет ссылок и #id — из переменной акцента',
+      /\.ide-code-ref,\s*\.ide-code-ref-source,\s*\.ide-code-macro,\s*\.ide-code-id\s*\{[^}]*color:\s*var\(--tok-ref\)/i.test(cssText) &&
+      /--s-tok-ref-light:\s*#e8590c/i.test(cssText) &&
+      /--s-tok-ref-dark:\s*#ffb066/i.test(cssText),
+      'нет цвета ссылок через --tok-ref в editor.css');
+    check('ссылки: коричневого #98542b в схеме больше нет',
+      !cssText.toLowerCase().includes('#98542b'), 'в editor.css остался #98542b');
     check('ссылки: класса для параметров макроса в CSS больше нет',
       !cssText.includes('ide-code-macro-param'),
       'в editor.css остался .ide-code-macro-param');
@@ -889,8 +896,9 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       /body\.dark\s*\{[^}]*scrollbar-color:\s*#3d3d3d/i.test(cssText),
       'нет тёмного ползунка скролла в editor.css');
     check('рамки директив: контур красится в цвет директивы (обе темы)',
-      /\.flavor-frame\s*\{[^}]*stroke:\s*#408055/i.test(cssText) &&
-      /body\.dark \.flavor-frame\s*\{[^}]*stroke:\s*#39bd5f/i.test(cssText),
+      /\.flavor-frame\s*\{[^}]*stroke:\s*var\(--tok-flavor-fg\)/i.test(cssText) &&
+      /--s-tok-flavor-fg-light:\s*#408055/i.test(cssText) &&
+      /--s-tok-flavor-fg-dark:\s*#39bd5f/i.test(cssText),
       'нет цвета контура .flavor-frame в editor.css');
     /* 0.5px: на экране с двойной плотностью это ровно один физический пиксель,
        а 0.75px — полтора, то есть снова жирная линия. */
@@ -1127,6 +1135,75 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       editor.selectionStart + ':' + editor.selectionEnd);
     check('редактор: выделение не сбито',
       editor.selectionStart === editor.selectionEnd);
+
+    /* Цветовая схема: кнопка-свотч в панели над кодом и попап выбора. */
+    const schemeButton = doc.getElementById('scheme-btn');
+    const schemePopup = doc.getElementById('scheme-popup');
+    const codeToolbar = doc.getElementById('code-toolbar');
+    check('схема: кнопка выбора — в панели над кодом',
+      !!schemeButton && !!schemePopup && !!codeToolbar &&
+        codeToolbar.contains(schemeButton) && schemePopup.hidden === true,
+      schemeButton ? schemeButton.outerHTML.slice(0, 140) : 'нет кнопки');
+
+    check('схема: в попапе фон, акцент и палитра кода',
+      !!schemePopup && schemePopup.querySelectorAll('.scheme-group').length === 3 &&
+        schemePopup.querySelectorAll('[data-accent]').length === 4 &&
+        schemePopup.querySelectorAll('[data-palette]').length === 3,
+      schemePopup ? schemePopup.textContent.slice(0, 160) : 'нет попапа');
+
+    if (schemeButton && schemePopup) {
+      const accentBlue = schemePopup.querySelector('[data-accent="blue"]');
+      const paletteOneC = schemePopup.querySelector('[data-palette="oneC"]');
+      const darkOption = schemePopup.querySelector('[data-theme="dark"]');
+      const lightOption = schemePopup.querySelector('[data-theme="light"]');
+
+      schemeButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('схема: кнопка открывает попап',
+        schemePopup.hidden === false && schemeButton.getAttribute('aria-expanded') === 'true');
+
+      accentBlue.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const rootStyle = view.getComputedStyle(doc.documentElement);
+      check('схема: акцент применился к переменным',
+        rootStyle.getPropertyValue('--s-accent-light').trim() === '#0b6bcb' &&
+          rootStyle.getPropertyValue('--s-tok-ref-light').trim() === '#0b6bcb' &&
+          doc.documentElement.dataset.colorAccent === 'blue',
+        rootStyle.getPropertyValue('--s-accent-light'));
+      check('схема: выбор акцента сохраняется',
+        view.localStorage.getItem('colorSchemeAccent') === 'blue',
+        String(view.localStorage.getItem('colorSchemeAccent')));
+
+      paletteOneC.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('схема: палитра 1С переопределяет цвета кода',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-light').trim() === '#ff0000' &&
+          doc.documentElement.dataset.colorPalette === 'oneC',
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-light'));
+
+      darkOption.click();
+      await new Promise(resolve => setTimeout(resolve, 80));
+      check('схема: фон переключается темой, а не своей копией состояния',
+        doc.body.classList.contains('dark') &&
+          view.localStorage.getItem('theme') === 'dark',
+        String(view.localStorage.getItem('theme')));
+
+      lightOption.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      schemeButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('схема: попап закрывается повторным нажатием',
+        schemePopup.hidden === true && !doc.body.classList.contains('dark'),
+        schemePopup.hidden + '/' + doc.body.classList.contains('dark'));
+
+      // Вернуть умолчания: следующие проверки смотрят на цвета подсветки.
+      schemeButton.click();
+      schemePopup.querySelector('[data-accent="orange"]').click();
+      schemePopup.querySelector('[data-palette="idle"]').click();
+      schemeButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
     check('редактор: текст слоя подсветки совпадает с редактором',
       !!layer && layer.textContent === appCode,
       layer ? String(layer.textContent.length) : 'нет слоя');
