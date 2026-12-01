@@ -143,6 +143,11 @@
       totalMinMs: round(Math.min(...totals)),
       totalMedianMs: round(median(totals)),
       totalP95Ms: round(percentile(totals, 0.95)),
+      // Минимумы по этапам: только они складываются в totalMinMs (медианы
+      // этапов считаются независимо и в сумме дают больше итогового минимума).
+      lexMinMs: round(Math.min(...samples.map(sample => sample.lex))),
+      astMinMs: round(Math.min(...samples.map(sample => sample.ast))),
+      highlightMinMs: round(Math.min(...samples.map(sample => sample.highlight))),
       lexMedianMs: round(median(samples.map(sample => sample.lex))),
       astMedianMs: round(median(samples.map(sample => sample.ast))),
       highlightMedianMs: round(median(samples.map(sample => sample.highlight))),

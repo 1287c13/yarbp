@@ -4,10 +4,12 @@
 perf.html загружает настоящий src/index.html в iframe и снимает:
   - startup: navigation timing и ресурсы первого экрана;
   - pipeline: лексер → AST → подсветка → вставка в DOM для документа ~1000
-    строк — синхронно, 10 прогонов, медиана и p95, плюс long tasks.
+    строк — синхронно, 10 прогонов, минимум/медиана/p95 и разбивка по этапам.
 
-Медиана сравнивается с tests/perf/baseline.json (числа, снятые тем же стендом
-на базовом коммите): рост больше 20 % — провал. Обновлять baseline осознанно:
+Сравнивается минимум openapi с tests/perf/baseline.json (числа, снятые тем же
+стендом на базовом коммите): рост больше 20 % (и не меньше 5 мс) — провал.
+Минимум, а не медиана: медиана на общей машине гуляет на ±20 %. Обновлять
+baseline осознанно:
 
     python yarbp/tests/perf/run_tests.py --update-baseline --ref <commit>
 
@@ -286,6 +288,11 @@ def main(argv):
         startup.get('loadMs'), startup.get('resources'),
         round((startup.get('decodedBytes') or 0) / 1024.0, 1),
         round((startup.get('backgroundDecodedBytes') or 0) / 1024.0, 1)))
+    top = startup.get('top') or []
+    if top:
+        print('    самое тяжёлое на первом экране: %s' % ', '.join(
+            '%s %s КБ' % (item.get('name'), round((item.get('bytes') or 0) / 1024.0, 1))
+            for item in top[:5]))
 
     for name, metrics in pipeline.items():
         print('  %s: %s строк, минимум %s мс, медиана %s мс, p95 %s мс '
@@ -294,6 +301,14 @@ def main(argv):
                   metrics.get('totalMedianMs'), metrics.get('totalP95Ms'),
                   metrics.get('lexMedianMs'), metrics.get('astMedianMs'),
                   metrics.get('highlightMedianMs')))
+        stages = [metrics.get('lexMinMs'), metrics.get('astMinMs'),
+                  metrics.get('highlightMinMs')]
+        if all(stage is not None for stage in stages):
+            total_min = metrics.get('totalMinMs') or 0
+            print('    по этапам (минимум): лексер %s, AST %s, подсветка %s; '
+                  'подсветка — %s %% итога' % (
+                      stages[0], stages[1], stages[2],
+                      round(100.0 * stages[2] / total_min, 1) if total_min else 0))
 
     baseline_path = os.path.join(HERE, 'baseline.json')
     if options['update_baseline']:
