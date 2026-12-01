@@ -64,6 +64,10 @@
             aria-label="Вертикально: код сверху, результат снизу"
             aria-pressed="false">V</button>
   </div>
+  <button type="button" class="format-btn" id="format-btn"
+          title="Форматировать документ (Shift+Alt+F)"
+          aria-label="Форматировать документ"
+          aria-keyshortcuts="Shift+Alt+F">Формат</button>
   <a class="github-btn"
      href="https://github.com/1287c13/yarbp"
      target="_blank"
@@ -94,6 +98,7 @@
           spellcheck="false" placeholder="Введите код..."></textarea>
       </div>
       <div class="editor-status" id="editor-status" role="status" aria-live="polite" hidden></div>
+      <div class="editor-lint" id="editor-lint" role="region" aria-label="Проблемы разметки" hidden></div>
     </div>
 
     <div id="pane-resizer" class="pane-resizer"></div>

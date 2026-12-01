@@ -68,7 +68,7 @@ export class XMLHighlighter {
 
     const attrsProcessed = attrsRaw.trim() ? this._processAttributes(attrsRaw) : '';
 
-    let result = `<span class="${XMLHighlighter.CLASS_NAMES.SPECIAL}"><</span>`;
+    let result = `<span class="${XMLHighlighter.CLASS_NAMES.SPECIAL}">&lt;</span>`;
     if (closingSlash) {
       result += `<span class="${XMLHighlighter.CLASS_NAMES.SPECIAL}">${closingSlash}</span>`;
     }
@@ -79,7 +79,7 @@ export class XMLHighlighter {
     if (isSelfClosing) {
       result += `<span class="${XMLHighlighter.CLASS_NAMES.SPECIAL}">/</span>`;
     }
-    result += `<span class="${XMLHighlighter.CLASS_NAMES.SPECIAL}">></span>`;
+    result += `<span class="${XMLHighlighter.CLASS_NAMES.SPECIAL}">&gt;</span>`;
 
     return result;
   }

@@ -109,6 +109,48 @@
   try { new YarbpJSONConverter(null).convert(); } catch (e) { jsonGuard = true; }
   check('json: пустой AST отклоняется', jsonGuard);
 
+  const json5Plain = new YarbpJSONConverter(orderAST).toJSON5();
+  check('json5: без комментариев совпадает с JSON.stringify',
+    json5Plain === JSON.stringify(json, null, 2),
+    JSON.stringify({ json5Plain, json }));
+
+  const JSON_WITH_COMMENTS = [
+    '! as json',
+    '--- перед объектом',
+    ':',
+    '  .a 1 --- после поля',
+    '  --? todo',
+    '  ..items',
+    '    one',
+    '    two --- у элемента'
+  ].join('\n');
+  const json5WithComments = new YarbpJSONConverter(
+    buildAST(JSON_WITH_COMMENTS).ast).toJSON5();
+  const json5Lines = json5WithComments.split('\n');
+  check('json5: комментарий корня сохранён',
+    json5WithComments.includes('// перед объектом'), json5WithComments);
+  check('json5: комментарии после поля сохранены',
+    json5WithComments.includes('после поля') &&
+    json5WithComments.includes('todo'), json5WithComments);
+  check('json5: комментарии элементов массива сохранены',
+    json5WithComments.includes('// у элемента'), json5WithComments);
+  check('json5: комментарии стоят справа от JSON, а не перед строками',
+    json5Lines.filter(line => line.includes('//')).every(line =>
+      line.indexOf('//') > line.search(/[}\]]|:\s|"[^"]+"\s*:/)),
+    json5WithComments);
+  const json5CommentColumns = json5Lines
+    .filter(line => line.includes('//'))
+    .map(line => line.indexOf('//'));
+  check('json5: комментарии выровнены в одну колонку',
+    new Set(json5CommentColumns).size === 1,
+    JSON.stringify(json5CommentColumns));
+  check('json5: данные не потеряны',
+    json5WithComments.includes('"a": 1') &&
+    json5WithComments.includes('"items"') &&
+    json5WithComments.includes('"one"') &&
+    json5WithComments.includes('"two"'), json5WithComments);
+
+
   /* ------------------------------------------------------------------ */
   /* 2. XML                                                              */
   /*    Корень именованный: у анонимного (`:` сверху) корневого тега нет,   */
@@ -136,6 +178,23 @@
   check('xml: корень из разметки на месте',
     xml.includes('<order') && xml.includes('12345') && xml.includes('Jack'),
     xml.slice(0, 160));
+
+  const xmlHighlightProbe = document.createElement('div');
+  xmlHighlightProbe.innerHTML = new XMLHighlighter('<a></a>').highlight();
+  check('xml: подсветка сохраняет закрывающий тег без дублей',
+    xmlHighlightProbe.textContent === '<a></a>',
+    JSON.stringify(xmlHighlightProbe.textContent));
+
+  const XML_ANON_DOC = [
+    '! as xml',
+    'order',
+    '  :',
+    '    child value'
+  ].join('\n');
+  const anonXml = new YarbpXMLConverter(buildAST(XML_ANON_DOC).ast).convert();
+  check('xml: анонимный контейнер не добавляет лишний уровень отступа',
+    anonXml === '<order>\n  <child></child>\n</order>',
+    JSON.stringify(anonXml));
 
   const xmlParsed = xml ? parseXml(xml) : { error: 'нет результата' };
   check('xml: разбирается XML-парсером без ошибки',
@@ -284,6 +343,14 @@
     flavorName('assert json') === undefined);
   check('флейвор: директива без имени не распознаётся',
     flavorName('as') === undefined);
+  check('флейвор: UI — ровно «как форма» / «as ui»',
+    new YarbpFlavor('как форма').flavorData?.id === 'ui' &&
+    new YarbpFlavor('as ui').flavorData?.id === 'ui');
+  for (const directive of ['как юай', 'as form', 'как тсд', 'как сканер',
+    'as swagger', 'as protobuf']) {
+    check('флейвор: устаревший синоним «' + directive + '» не работает',
+      !new YarbpFlavor(directive).flavorData);
+  }
 
   /* ------------------------------------------------------------------ */
   /* 8. Рендерер BPMN: тикер вместо рендера на каждый ввод + кнопки      */
@@ -324,6 +391,21 @@
   check('BPMN: кнопки «обновить» и «скачать» на месте',
     !!refreshBtn && !!downloadBtn &&
     refreshBtn.getAttribute('aria-label') === 'Обновить схему BPMN');
+  check('BPMN: тулбар не накладывается на текст панели',
+    renderHost.classList.contains('bpmn-host') &&
+    renderTextarea.style.top === '44px' &&
+    renderHighlight.style.top === '44px' &&
+    renderTextarea.style.height.includes('calc(100% - 44px)') &&
+    renderHighlight.style.height.includes('calc(100% - 44px)'),
+    renderTextarea.style.top + ' / ' + renderTextarea.style.height);
+  const bpmnClosing = renderHighlight.textContent;
+  const bpmnClosingTags = bpmnClosing.match(/<\/bpmn:[^>]+>/g) || [];
+  check('BPMN: закрывающие теги отрисованы одним слэшем',
+    bpmnClosingTags.length > 0 &&
+    bpmnClosing.includes('</bpmn:definitions>') &&
+    !bpmnClosing.includes('<//') &&
+    bpmnClosingTags.every(tag => !tag.includes('\\')),
+    JSON.stringify(bpmnClosingTags.slice(0, 3)));
   check('BPMN: кнопки не дублируются при повторной отрисовке',
     (bpmnRenderer.renderNow(), renderPane.querySelectorAll('.bpmn-refresh-btn').length === 1 &&
       renderPane.querySelectorAll('.bpmn-download-btn').length === 1));
@@ -366,6 +448,11 @@
   check('BPMN: destroy убирает кнопки',
     renderPane.querySelectorAll('.bpmn-refresh-btn, .bpmn-download-btn, .bpmn-actions')
       .length === 0);
+  check('BPMN: destroy снимает резерв под тулбар',
+    !renderHost.classList.contains('bpmn-host') &&
+    !renderTextarea.style.top && !renderTextarea.style.height &&
+    !renderHighlight.style.top && !renderHighlight.style.height,
+    renderTextarea.style.top + ' / ' + renderTextarea.style.height);
 
   renderPane.remove();
 

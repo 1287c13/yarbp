@@ -1,4 +1,5 @@
 import { nodeTypes, valueTypes } from '../../core/YarbpParser.js';
+import { serializeJSON5 } from './json5.js';
 
 export class YarbpJSONConverter {
   constructor(ast) {
@@ -23,6 +24,13 @@ export class YarbpJSONConverter {
 
     return this.result;
   };
+
+  // Комментарии относятся к AST, а не к значениям, поэтому для текстового
+  // вывода их собирает отдельный JSON5-сериализатор. Без комментариев он
+  // побайтово повторяет JSON.stringify(this.convert(), null, 2).
+  toJSON5() {
+    return serializeJSON5(this.ast);
+  }
 
   _convertNode(node) {
     if (!node || node.nodeType !== nodeTypes.MEANING) return null;

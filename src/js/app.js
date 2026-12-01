@@ -1,6 +1,7 @@
-import { YarbpFlavor, prefetchFlavors } from './converters/registry.js';
+import { YarbpFlavor, prefetchFlavors, findConverter } from './converters/registry.js';
 import { YarbpLexer, TokenTypes } from './core/YarbpLexer.js';
 import { YarbpParser } from './core/YarbpParser.js';
+import { lintParsed, formatDocument } from './lint/index.js';
 import { YarbpHighlighter } from './classes/highlighters/YarbpHighlighter.js';
 import { CodeBlockHighlightPass } from './classes/highlighters/CodeBlockHighlightPass.js';
 import { drawFlavorFrames } from './classes/highlighters/FlavorFrames.js';
@@ -43,8 +44,16 @@ const paneResizer = document.getElementById('pane-resizer');
 const workArea = document.getElementById('work-area');
 const renderTextarea = document.getElementById('render-textarea');
 const editorStatus = document.getElementById('editor-status');
+const editorLint = document.getElementById('editor-lint');
 const themeBtn = document.querySelector('.theme-btn');
 const layoutSwitch = document.getElementById('layout-switch');
+
+const isKnownFlavor = name => Boolean(findConverter(name));
+const EDITOR_LINT_CONFIG = Object.freeze({
+  // В редакторе не шумим отсутствием финального перевода строки: контент
+  // примеров и localStorage исторически хранится без него.
+  rules: Object.freeze({ 'style/final-newline': 'off' }),
+});
 
 if (!app || !sidebar || !resizer || !codePane || !paneResizer || !workArea) {
   console.error('Missing required DOM elements. Some features may not work.');
@@ -448,6 +457,86 @@ function resuggestForCaret() {
   scheduleSuggestions(YarbpAppGlobals.flavor, lastAST);
 }
 
+function lintSummaryText(summary) {
+  const parts = [];
+  if (summary.error) parts.push('ошибок: ' + summary.error);
+  if (summary.warning) parts.push('предупреждений: ' + summary.warning);
+  if (summary.info) parts.push('подсказок: ' + summary.info);
+  return parts.length ? parts.join(' · ') : 'нет проблем';
+}
+
+function focusLintDiagnostic(diagnostic) {
+  if (!textarea || !diagnostic) return;
+  const length = textarea.value.length;
+  const start = Math.max(0, Math.min(diagnostic.offset, length));
+  const end = Math.max(start, Math.min(start + (diagnostic.length || 0), length));
+
+  textarea.focus();
+  textarea.setSelectionRange(start, end);
+
+  const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 18;
+  textarea.scrollTop = Math.max(0, (diagnostic.line - 1) * lineHeight - lineHeight * 2);
+}
+
+function renderLintReport(report) {
+  if (!editorLint) return;
+
+  const diagnostics = report && report.diagnostics ? report.diagnostics : [];
+  editorLint.textContent = '';
+  editorLint.hidden = diagnostics.length === 0;
+  if (!diagnostics.length) return;
+
+  const header = document.createElement('div');
+  header.className = 'editor-lint-header';
+  header.textContent = 'Проблемы: ' + lintSummaryText(report.summary);
+  editorLint.appendChild(header);
+
+  const list = document.createElement('ul');
+  list.className = 'editor-lint-list';
+
+  for (const diagnostic of diagnostics.slice(0, 30)) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'editor-lint-item editor-lint-' + diagnostic.severity;
+    button.textContent = diagnostic.line + ':' + diagnostic.column + ' ' +
+      diagnostic.ruleId + ' — ' + diagnostic.message;
+    button.title = diagnostic.message + '\nПравило: ' + diagnostic.ruleId;
+    button.addEventListener('click', () => focusLintDiagnostic(diagnostic));
+    item.appendChild(button);
+    list.appendChild(item);
+  }
+
+  editorLint.appendChild(list);
+
+  if (diagnostics.length > 30) {
+    const rest = document.createElement('div');
+    rest.className = 'editor-lint-rest';
+    rest.textContent = 'и ещё ' + (diagnostics.length - 30);
+    editorLint.appendChild(rest);
+  }
+}
+
+function scheduleLint(code, ast, parserError) {
+  if (!YarbpAppGlobals.lintTicker) return;
+
+  YarbpAppGlobals.lintTicker.schedule(() => {
+    if (!textarea || textarea.value !== code) return;
+
+    const report = lintParsed({
+      text: code,
+      tokens: YarbpAppGlobals.lexer.tokens,
+      ast,
+      lexerDiagnostics: YarbpAppGlobals.lexer.diagnostics,
+      parserDiagnostics: YarbpAppGlobals.parser.lastDiagnostics || [],
+      parserError,
+      knownFlavors: isKnownFlavor,
+      config: EDITOR_LINT_CONFIG,
+    });
+    renderLintReport(report);
+  });
+}
+
 function updateViews() {
   if (!textarea || !highlightDiv) return;
 
@@ -463,13 +552,16 @@ function updateViews() {
   YarbpAppGlobals.lexer.tokenize();
 
   let ast = null;
+  let parserError = null;
   try {
     ast = YarbpAppGlobals.parser.getAST();
   } catch (e) {
+    parserError = String(e && e.message || e);
     console.error('[app] AST build failed:', e);
   }
   lastAST = ast;
   updateStatus(code, YarbpAppGlobals.parser.lastDiagnostics || []);
+  scheduleLint(code, ast, parserError);
 
   YarbpAppGlobals.highlighter.code = code;
   YarbpAppGlobals.highlighter.tokens = YarbpAppGlobals.lexer.tokens;
@@ -716,6 +808,46 @@ if (textarea) {
     skipSuggestionsOnce = true;
   };
 
+  const formatCurrentDocument = () => {
+    const before = textarea.value;
+    const selection = textarea.selectionStart;
+    const lineCount = before.slice(0, selection).split('\n').length;
+    const lastNewline = before.lastIndexOf('\n', selection - 1);
+    const column = selection - lastNewline - 1;
+
+    const result = formatDocument(before, { reindent: true, verify: true });
+    if (!result.verified) {
+      if (editorStatus) {
+        editorStatus.hidden = false;
+        editorStatus.textContent = 'Не удалось безопасно отформатировать документ';
+      }
+      return;
+    }
+    if (!result.changed) return;
+
+    textarea.focus();
+    textarea.setSelectionRange(0, before.length);
+    const inserted = document.execCommand('insertText', false, result.text);
+    if (!inserted || textarea.value === before) {
+      textarea.setRangeText(result.text, 0, before.length, 'end');
+    }
+
+    const lines = result.text.split('\n');
+    const lineIndex = Math.min(lineCount - 1, Math.max(0, lines.length - 1));
+    const columnIndex = Math.max(0, Math.min(column, (lines[lineIndex] || '').length));
+    let caret = columnIndex;
+    for (let index = 0; index < lineIndex; index++) caret += lines[index].length + 1;
+    textarea.setSelectionRange(caret, caret);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const formatButton = document.getElementById('format-btn');
+  if (formatButton) {
+    formatButton.addEventListener('click', () => {
+      formatCurrentDocument();
+    });
+  }
+
   textarea.addEventListener('keydown', (e) => {
     // Запрет после Tab одноразовый и живёт до следующей клавиши: любая другая клавиша — это уже осознанный ввод, и…
     if (e.key !== 'Tab') skipSuggestionsOnce = false;
@@ -733,6 +865,16 @@ if (textarea) {
         skipSuggestionsOnce = true;
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
       }
+      return;
+    }
+
+    // Shift+Alt+F — безопасное автоформатирование всего документа.
+    const isFormat = e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey &&
+      (e.key === 'F' || e.key === 'f');
+    if (isFormat) {
+      e.preventDefault();
+      YarbpAppGlobals.suggestionUI.hide();
+      formatCurrentDocument();
       return;
     }
 
@@ -876,6 +1018,7 @@ let YarbpAppGlobals = setAppGlobals();
 YarbpAppGlobals.suggestionProvider = new SuggestionProvider();
 YarbpAppGlobals.suggestionTicker   = new Ticker();
 YarbpAppGlobals.suggestionUI       = new SuggestionUI(textarea, codePane);
+YarbpAppGlobals.lintTicker         = new Ticker(120);
 
 YarbpAppGlobals.indentGuides = new IndentGuides(
   textarea, document.getElementById('code-editor-container')

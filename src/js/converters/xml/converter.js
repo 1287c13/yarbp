@@ -38,9 +38,9 @@ export class YarbpXMLConverter {
         const tagName = this._typeToTagName(valueType);
         return this._indent() + this._wrapPrimitive(tagName, node.value);
       }
-      this.indentLevel++;
+      // У анонимного контейнера нет тега: он не создаёт ещё один уровень
+      // отступа, иначе дети получают 4 пробела вместо 2.
       const inner = children.map(ch => this._nodeToXML(ch)).join('\n');
-      this.indentLevel--;
       return inner;
     }
 

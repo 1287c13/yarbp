@@ -38,6 +38,7 @@
 import { UIRuntime } from '../../src/js/converters/ui/runtime.js';
 import { HTMLExporter } from '../../src/js/converters/ui/exporter.js';
 import { FileManager } from '../../src/js/modules/FileManager.js';
+import { toggleLineComments } from '../../src/js/modules/CommentToggler.js';
 import { YarbpFlavor } from '../../src/js/converters/registry.js';
 import { unionOutlines, framePath } from '../../src/js/classes/highlighters/FlavorFrames.js';
 
@@ -2655,6 +2656,70 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
 
   exampleRuntime.destroy();
   exampleHost.remove();
+
+  /* ------------------------------------------------------------------ */
+  /* 16. Ctrl+/: маркеры комментариев выравниваются по левому отступу    */
+  /* ------------------------------------------------------------------ */
+  const commentArea = document.createElement('textarea');
+  document.body.appendChild(commentArea);
+
+  const toggleComment = (text, start = 0, end = text.length) => {
+    commentArea.value = text;
+    commentArea.setSelectionRange(start, end);
+    const changed = toggleLineComments(commentArea);
+    return {
+      changed,
+      value: commentArea.value,
+      start: commentArea.selectionStart,
+      end: commentArea.selectionEnd
+    };
+  };
+
+  const commentSource = join(
+    'форма',
+    '  .заголовок',
+    '    группа',
+    '      поле'
+  );
+  const commentAll = toggleComment(commentSource);
+  check('Ctrl+/: многострочный блок комментируется',
+    commentAll.changed &&
+    commentAll.value === join(
+      '--/ форма',
+      '--/   .заголовок',
+      '--/     группа',
+      '--/       поле'
+    ),
+    JSON.stringify(commentAll.value));
+  check('Ctrl+/: все маркеры стоят на одном (левом) уровне',
+    commentAll.value.split('\n').every(line => line.startsWith('--/ ')),
+    JSON.stringify(commentAll.value));
+
+  const commentNested = toggleComment(
+    commentSource,
+    commentSource.indexOf('  .заголовок'),
+    commentSource.length
+  );
+  check('Ctrl+/: выравнивание по левому отступу выделенных строк',
+    commentNested.value === join(
+      'форма',
+      '  --/ .заголовок',
+      '  --/   группа',
+      '  --/     поле'
+    ),
+    JSON.stringify(commentNested.value));
+
+  const uncommentAll = toggleComment(commentAll.value);
+  check('Ctrl+/: повторное нажатие снимает комментарии',
+    uncommentAll.changed && uncommentAll.value === commentSource,
+    JSON.stringify(uncommentAll.value));
+
+  const singleComment = toggleComment('  поле');
+  check('Ctrl+/: одна строка комментируется на своём отступе',
+    singleComment.value === '  --/ поле',
+    JSON.stringify(singleComment.value));
+
+  commentArea.remove();
 
   // Результат уже записан до UI-блока — обновляем, чтобы новые проверки
   // попали в отчёт, а не только в title.

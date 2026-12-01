@@ -51,6 +51,24 @@ border-bottom: 0px solid #cccccc; display: flex; flex-direction: column; }
   color: #ffb4ab; background: #3a2323; border-top: 1px solid #5a3030;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .editor-status[hidden] { display: none; }
+/* Панель линтера: все проблемы, а не только первая. */
+.editor-lint { flex: 0 0 auto; max-height: 150px; overflow: auto;
+  background: #fff8e1; border-top: 1px solid #e5c07b; color: #6b4b00;
+  font: 11px/1.4 'JetBrains Mono', monospace; }
+.editor-lint[hidden] { display: none; }
+.editor-lint-header { padding: 3px 15px; font-weight: bold; }
+.editor-lint-list { list-style: none; margin: 0; padding: 0; }
+.editor-lint-item { display: block; width: 100%; text-align: left; background: none;
+  border: 0; padding: 2px 15px; font: inherit; color: inherit; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editor-lint-item:hover { background: rgba(0, 0, 0, 0.06); }
+.editor-lint-error { color: #b42318; }
+.editor-lint-warning { color: #8a5a00; }
+.editor-lint-info { color: #355c7d; }
+.editor-lint-rest { padding: 2px 15px; opacity: 0.7; }
+body.dark .editor-lint { background: #2b2b2b; border-top-color: #5a4a25; color: #dddddd; }
+body.dark .editor-lint-header { color: #8b93a7; }
+body.dark .editor-lint-item:hover { background: rgba(255, 255, 255, 0.08); }
 /* Недопустимый фрагмент: волнистое подчёркивание, текст при этом остаётся текстом. */
 .ide-code-unparsed { text-decoration: underline wavy #ff6b6b; text-decoration-skip-ink: none; }
 .editor-container { position: relative; width: 100%; height: 100%; overflow: hidden; }
@@ -207,6 +225,29 @@ body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 .layout-switch-btn:focus-visible { color: var(--layout-active); }
 .layout-switch-btn:focus-visible { outline: 1px solid var(--layout-active); outline-offset: -2px; }
 .layout-switch-btn[aria-pressed="true"] { background: transparent; color: var(--layout-active); }
+/* Кнопка форматтера: тот же размер и стиль, что у верхних контролов. */
+.format-btn {
+  height: 32px;
+  padding: 0 10px;
+  background: #ffffff;
+  border: 1px solid #d5d9e0;
+  border-radius: 4px;
+  color: #1f2328;
+  cursor: pointer;
+  font: 400 12px/1 'JetBrains Mono', monospace;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.format-btn:hover,
+.format-btn:focus-visible { color: #007acc; border-color: #007acc; }
+.format-btn:focus-visible { outline: 1px solid #007acc; outline-offset: 1px; }
+body.dark .format-btn {
+  background: #2d2d2d;
+  border-color: #4a4d55;
+  color: #e0e0e0;
+}
+body.dark .format-btn:hover,
+body.dark .format-btn:focus-visible { color: #7cc4ff; border-color: #7cc4ff; }
 body.dark { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
 body.dark .layout-switch {
   --layout-border: #4a4d55;

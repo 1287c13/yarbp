@@ -335,8 +335,9 @@ Bareword без кавычек — тоже строка. Булевы лите�
 }
 ```
 
-В JSON видны только значения. Тип (`string`, `int32`), комментарии и
-семантические пометки остаются в AST:
+В JSON видны значения; если в документе есть комментарии, панель JSON выводит
+JSON5 с `//`-комментариями справа от соответствующих строк, выровненными в
+общую колонку. Тип (`string`, `int32`) и семантические пометки остаются в AST:
 
 | Синтаксис | Поле/узел AST |
 | --- | --- |
@@ -367,7 +368,7 @@ Bareword без кавычек — тоже строка. Булевы лите�
 на весь документ, и `#` остаётся в `key`.
 
 Комментарии прикрепляются к ближайшей области в `comments`, а не попадают в
-`children`; поэтому JSON-конвертер их не печатает.
+`children`; JSON-конвертер выводит их в JSON5-панели как `//`-комментарии.
 
 
 <a id="example-code"></a>
@@ -694,7 +695,8 @@ python -m http.server 8000 --directory src
 headless Chrome/Edge. Node не нужен.
 
 ```powershell
-python tests/lexer/run_tests.py       # 46 golden-кейсов лексера/парсера
+python tests/lexer/run_tests.py       # 47 golden-кейсов лексера/парсера
+python tests/lint/run_tests.py       # линтер, автоформаттер, CLI и панель редактора
 python tests/features/run_tests.py    # подстановка, код-блоки, новая строка, подсветка, UI-рантайм
 python tests/ui-parity/run_tests.py   # UI-форма буква-в-букву как в notes/design/target.html
 python tests/security/run_tests.py    # регрессии безопасности (экранирование)

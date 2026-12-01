@@ -102,8 +102,11 @@ loadRenderer: () => import('./renderer.js').then(module => module.BPMNRenderer),
 Правила:
 
 - `id` уникален и совпадает с именем каталога;
-- `names` — именно то, что пользователь пишет после `! как`; реестр сам
-  нормализует регистр, пробелы, дефисы, подчёркивания и скобки;
+- `names` — ровно один English-алиас и максимум один Russian: `['json',
+  'джейсон']`. Реестр сам нормализует регистр, пробелы, дефисы,
+  подчёркивания и скобки; второй синоним одного языка запрещён
+  (`defineConverter` бросит ошибку). Из этого списка строятся подсказки
+  `! как/as`, поэтому дубликаты раздваивают меню;
 - ровно одно из `renderer` / `loadRenderer`;
 - `suggestions` — необязательный словарь подсказок;
 - тяжёлый конвертер (BPMN, OpenAPI, Schema, Mermaid, FlexForms, UI, XPM)
@@ -177,15 +180,27 @@ export const mySuggestions = {
 
 ## Реестр
 
-`registry.js` импортирует **только** `index.js` конвертеров. Новый конвертер
+`registry.js` импортирует **только** `index.js` конвертеров.
+`CONVERTER_DEFINITIONS` — единственный манифест регистрации: новый конвертер
 добавляется двумя шагами:
 
 1. создать `converters/<id>/` по контракту;
-2. добавить его `index.js` в `CONVERTER_DEFINITIONS` в `registry.js`.
+2. добавить его `index.js` в `CONVERTER_DEFINITIONS` в `registry.js`
+   (импорт + одна строка в массиве).
+
+Других списков «известных конвертеров» нет: редактор и линтер спрашивают
+`findConverter()` (в линтере — через `knownFlavors`/предикат). Поэтому новый
+конвертер не требует правок линтера.
 
 `YarbpFlavor` и `prefetchFlavors` — публичный API для `app.js` и тестов;
 ломать его сигнатуры нельзя. `flavorData` — это замороженное описание из
 `index.js` (`renderer`, `loadRenderer`, `suggestions`, `names`, `id`).
+
+> TODO (бэклог Q3-10): контракт сейчас размазан по этому README,
+> `contract.js`, `registry.js` и чек-листу. Решить, оставить ли явный
+> `CONVERTER_DEFINITIONS` единственным манифестом (рекомендуется для
+> статической сборки без бандлера) или генерировать его; свести инструкцию
+> в один раздел и добавить structure-тест на соответствие списка каталогам.
 
 ## `shared/`: когда код переезжает туда
 
@@ -236,7 +251,8 @@ export const mySuggestions = {
 
 ## Чек-лист нового конвертера
 
-- [ ] `converters/<id>/index.js` с `defineConverter`.
+- [ ] `converters/<id>/index.js` с `defineConverter`; в `names` один
+  English-алиас и максимум один Russian (без дублей после нормализации).
 - [ ] `converter.js`: AST → результат, без DOM и мутации AST.
 - [ ] `renderer.js`: наследует shared-базу, идемпотентен, экранирует данные.
 - [ ] `suggestions.js` (если нужен словарь) и `suggestions` в `index.js`.

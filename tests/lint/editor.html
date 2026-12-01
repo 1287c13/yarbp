@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>editor lint</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #fff; color: #111;
+      font: 12px/1.5 Consolas, monospace; }
+    #result { margin: 0; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<pre id="result">running...</pre>
+
+<script type="module">
+  const resultBox = document.getElementById('result');
+  const checks = [];
+  let failed = 0;
+
+  function check(name, ok, detail = '') {
+    if (!ok) failed += 1;
+    checks.push((ok ? 'ok   ' : 'FAIL ') + name + (ok || !detail ? '' : ' — ' + detail));
+  }
+
+  function waitFor(predicate, timeout = 4000) {
+    return new Promise(resolve => {
+      const started = Date.now();
+      const tick = () => {
+        let value = null;
+        try { value = predicate(); } catch (error) { value = null; }
+        if (value) return resolve(value);
+        if (Date.now() - started > timeout) return resolve(null);
+        setTimeout(tick, 50);
+      };
+      tick();
+    });
+  }
+
+  function waitForLoad(frame, timeout = 15000) {
+    return new Promise(resolve => {
+      let settled = false;
+      const done = ok => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
+      frame.addEventListener('load', () => setTimeout(() => done(true), 400), { once: true });
+      setTimeout(() => done(false), timeout);
+    });
+  }
+
+  async function run() {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:1280px;height:800px;border:0';
+    frame.src = '../../src/index.html';
+    document.body.appendChild(frame);
+
+    const loaded = await waitForLoad(frame);
+    check('редактор: страница загрузилась', loaded);
+    if (!loaded) {
+      resultBox.textContent = checks.join('\n') + '\n';
+      document.title = 'EDITOR LINT FAIL';
+      return;
+    }
+
+    const win = frame.contentWindow;
+    const doc = frame.contentDocument;
+    const editor = await waitFor(() => doc.getElementById('code-textarea'), 5000);
+    const panel = await waitFor(() => doc.getElementById('editor-lint'), 5000);
+    check('редактор: textarea и панель есть', !!editor && !!panel);
+    if (!editor || !panel) {
+      resultBox.textContent = checks.join('\n') + '\n';
+      document.title = 'EDITOR LINT FAIL';
+      return;
+    }
+
+    const type = value => {
+      editor.focus();
+      editor.value = value;
+      editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+    };
+
+    type('! as json\n.\n');
+    const firstItem = await waitFor(() => Array.from(panel.querySelectorAll('.editor-lint-item'))
+      .find(item => item.textContent.includes('core/empty-key')), 4000);
+    check('редактор: панель показала ошибку', !!firstItem && panel.hidden === false,
+      panel.textContent.slice(0, 120));
+    check('редактор: в панели есть правило', !!firstItem &&
+      firstItem.textContent.includes('core/empty-key'),
+      firstItem ? firstItem.textContent : 'нет item');
+
+    const lintHeader = panel.querySelector('.editor-lint-header');
+    doc.body.classList.add('dark');
+    const darkHeaderColor = lintHeader ? win.getComputedStyle(lintHeader).color : '';
+    check('редактор: заголовок проблем в тёмной теме приглушён',
+      darkHeaderColor === 'rgb(139, 147, 167)',
+      darkHeaderColor || 'нет заголовка');
+    doc.body.classList.remove('dark');
+
+    if (firstItem) {
+      firstItem.click();
+      check('редактор: клик по проблеме ставит каретку',
+        editor.selectionStart >= 0 && doc.activeElement === editor,
+        'caret=' + editor.selectionStart);
+    }
+
+    type('! as json\n :\n   .a 1   ');
+    await new Promise(resolve => setTimeout(resolve, 250));
+    editor.dispatchEvent(new win.KeyboardEvent('keydown', {
+      key: 'F', shiftKey: true, altKey: true, bubbles: true, cancelable: true,
+    }));
+    const formatted = await waitFor(() => editor.value === '! as json\n:\n  .a 1\n', 3000);
+    check('редактор: Shift+Alt+F форматирует документ', !!formatted,
+      JSON.stringify(editor.value));
+
+    type('! as json\n :\n   .a 1   ');
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const formatButton = doc.getElementById('format-btn');
+    check('редактор: кнопка «Формат» есть в верхней панели',
+      !!formatButton && formatButton.getAttribute('aria-label') === 'Форматировать документ',
+      formatButton ? formatButton.outerHTML.slice(0, 120) : 'нет кнопки');
+    if (formatButton) {
+      formatButton.click();
+      const buttonFormatted = await waitFor(
+        () => editor.value === '! as json\n:\n  .a 1\n', 3000);
+      check('редактор: кнопка «Формат» форматирует документ', !!buttonFormatted,
+        JSON.stringify(editor.value));
+    }
+
+    frame.remove();
+    resultBox.textContent = checks.join('\n') + '\n';
+    document.title = failed ? 'EDITOR LINT FAIL' : 'EDITOR LINT PASS';
+  }
+
+  run().catch(error => {
+    resultBox.textContent = 'FAIL: ' + String(error && error.message || error);
+    document.title = 'EDITOR LINT ERROR';
+  });
+</script>
+</body>
+</html>

@@ -60,8 +60,8 @@ try {
   expect('пример «Форма ТСД» найден в «Примерах» (' + EXAMPLE_ID + ')', !!exampleFile);
 
   /* 1. Регистрация флейвора: normalizeFlavorName снимает «-» и пробелы. */
-  for (const [directive, normalized] of [['как форма-тсд', 'форматсд'], ['как тсд', 'тсд'],
-   ['as flexforms', 'flexforms'], ['как сканер', 'сканер']]) {
+  for (const [directive, normalized] of [['как форма-тсд', 'форматсд'],
+   ['as flexforms', 'flexforms']]) {
     const flavor = new YarbpFlavor(directive);
     const registeredRenderer = flavor.flavorData && (flavor.flavorData.renderer ||
       await flavor.loadRenderer());
@@ -69,6 +69,10 @@ try {
       flavor.flavorName === normalized && !!flavor.flavorData &&
       registeredRenderer === FlexFormsRenderer,
       String(flavor.flavorName) + ' / ' + String(registeredRenderer));
+  }
+  for (const directive of ['как тсд', 'как сканер']) {
+    expect('старый алиас «' + directive + '» больше не регистрируется',
+      !new YarbpFlavor(directive).flavorData);
   }
 
   /* 2. Разметка → AST → предпросмотр. */

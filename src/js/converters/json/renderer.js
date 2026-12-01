@@ -6,7 +6,7 @@ export class JSONRenderer extends YarbpBasicRenderer {
   render() {
     const AST = this.parser.getAST();
     const converter = new YarbpJSONConverter(AST);
-    const JSONView = JSON.stringify(converter.convert(), null, 2);
+    const JSONView = converter.toJSON5();
 
     this.renderTextarea.value = JSONView;
     this.renderHighlightDiv.innerHTML = escText(JSONView);

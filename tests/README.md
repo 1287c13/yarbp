@@ -25,6 +25,7 @@ python tests/run_all.py --json report.json --junit report.xml
 | Папка | Что проверяет | Запуск |
 | --- | --- | --- |
 | `lexer/` | golden-снимки токенов, AST и рендера на кейсах из `notes/cases` | `python yarbp/tests/lexer/run_tests.py` |
+| `lint/` | линтер и автоформаттер: правила, корпус примеров, CLI, панель редактора | `python yarbp/tests/lint/run_tests.py` |
 | `converters/` | smoke-тесты конвертеров и golden BPMN | `python yarbp/tests/converters/run_tests.py` |
 | `features/` | новые возможности DSL, `! разбор-сахара`, `! импорт`, подсветка и подсказки | `python yarbp/tests/features/run_tests.py` |
 | `autocomplete/` | сценарный UI-тест подсказок: Tab/Alt/Escape, меню не открывается после `Tab` и у конвертеров без словаря, отмена подстановки по `Ctrl+Z`, выравнивание отступа, ранжирование, доки, полная разметка ТСД | `python yarbp/tests/autocomplete/run_tests.py` |

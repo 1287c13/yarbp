@@ -719,12 +719,17 @@ opened = await waitState('list');
 items = labels();
 check('после «! как » предложены конвертеры',
   opened && items.includes('форма-тсд'), items.join(' | '));
+check('после «! как » нет старых/лишних синонимов',
+  !items.includes('юай') && !items.includes('form') &&
+  !items.includes('тсд') && !items.includes('сканер') &&
+  !items.includes('protobuf') && !items.includes('swagger'),
+  items.join(' | '));
 
 await type('ф');
 await wait(300);
 items = labels();
 check('буква «ф» поднимает формы наверх, остальные конвертеры остаются',
-  items[0] === 'форма-тсд' && items[1] === 'форма' &&
+  items[0] === 'форма' && items[1] === 'форма-тсд' &&
   items.includes('кпо') && items.includes('джейсон'), items.join(' | '));
 
 await type('орма-т');
@@ -751,6 +756,10 @@ check('после «! as » предложены английские конве
   !items.includes('джейсон') && !items.includes('хмл') &&
   items.every(item => !/[А-Яа-яЁё]/.test(item)),
   menuState() + ': ' + items.join(' | '));
+check('после «! as » нет лишних английских синонимов',
+  !items.includes('form') && !items.includes('protobuf') &&
+  !items.includes('swagger') && items.filter(item => item === 'ui').length === 1,
+  items.join(' | '));
 
 /* Латиница в начале документа оставляет только латинские директивы. */
 editor.value = '';
@@ -1215,8 +1224,8 @@ check('IR: таблица собрана поколоночно',
 
 stage('scenario: ui form');
 /* ------------------------------------------------------------------ */
-/* 8. Подсказки генератора форм (`! как форма`): виды групп и полей,   */
-/*    значения свойств и пара «подпись — значение» плашки              */
+/* 8. Подсказки UI-генератора (`! как форма`): базовые токены, свойства  */
+/*    и значения. Никаких `#id`, видов поля/группы и готовых каркасов.   */
 /* ------------------------------------------------------------------ */
 
 /*
@@ -1224,24 +1233,31 @@ stage('scenario: ui form');
  * ещё лежат варианты прошлого контекста. Ждём появления ожидаемого
  * варианта (`waitLabels`), как это делает `complete()`.
  */
-async function uiFormSuggest(code, expected) {
+async function uiFormSuggest(code, expected, marker = '') {
   editor.value = code;
   editor.setSelectionRange(code.length, code.length);
+  skipSuggestionsOnce = false;
   fireInput();
+  // Смена текста асинхронна: старый список ТСД уже может содержать `группа`,
+  // поэтому ждём именно переключения флейвора, а не только метку.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (currentFlavor().flavorName === 'форма') break;
+    await wait(40);
+  }
+  if (marker) await waitLabels(marker);
   await waitLabels(expected);
   return labels();
 }
 
-items = await uiFormSuggest('! как форма\nформа\n  гр', 'группа:плитка');
-check('форма: «гр» предлагает виды групп',
-  items.includes('группа:плитка') &&
-  items.includes('группа:таблицаСоответствий') &&
-  items.includes('группа:наборСоответствий') &&
-  items.includes('группа:таблица'),
-  items.slice(0, 8).join(' | '));
+items = await uiFormSuggest('! как форма\nформа\n  гр', 'группа', 'надпись');
+check('форма: «гр» предлагает группу',
+  items.includes('группа'), items.slice(0, 8).join(' | '));
 check('форма: «гр» не сужает список — поля и кнопки на месте',
-  items.includes('поле:флаг') && items.includes('поле:выбор') &&
-  items.includes('кнопка ='), items.join(' | '));
+  items.includes('поле') && items.includes('кнопка') &&
+  items.includes('надпись'), items.join(' | '));
+check('форма: в подсказках нет готовых видов и id (без «:» и «#»)',
+  !items.some(item => item.includes(':') || item.includes('#')),
+  items.join(' | '));
 
 items = await uiFormSuggest('! как форма\nформа\n  группа\n    .напр',
   '.направление');
@@ -1275,10 +1291,10 @@ items = await uiFormSuggest('! как форма\nформа\n  кнопка = �
 check('форма: у кнопки предложено «.навигация»',
   items.includes('.навигация'), items.slice(0, 6).join(' | '));
 
-items = await uiFormSuggest('! как форма\nформа\n  табы .ид товары\n    таб',
-  'таб#id');
-check('форма: внутри «табы» предложен «таб#id»',
-  items.includes('таб#id'), items.slice(0, 4).join(' | '));
+items = await uiFormSuggest('! как форма\nформа\n  табы .ид товары\n    таб', 'таб');
+check('форма: внутри «табы» предложен «таб» без готового id',
+  items.includes('таб') && !items.some(item => item.includes('#')),
+  items.slice(0, 4).join(' | '));
 
 items = await uiFormSuggest(
   '! как форма\nформа\n  кнопка = Оформить\n    .ко', '.код');
