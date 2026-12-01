@@ -1,4 +1,4 @@
-import { YarbpBasicRenderer } from "../shared/renderer.js";
+import { YarbpBasicRenderer, paneButton } from "../shared/renderer.js";
 import { UIGenerator } from "./generator.js";
 import { HTMLExporter } from "./exporter.js";
 import { UIRuntime } from "./runtime.js";
@@ -58,9 +58,7 @@ export class HTMLUIRenderer extends YarbpBasicRenderer {
 
     this.uiContainer.style.cssText = `
       padding: 20px;
-      padding-top: 60px;
       overflow-y: auto;
-      height: 100%;
       box-sizing: border-box;
       background: ${isDark ? '#2d2d2d' : '#ffffff'};
       color: ${isDark ? '#e0e0e0' : '#111827'};
@@ -96,54 +94,38 @@ export class HTMLUIRenderer extends YarbpBasicRenderer {
     if (this.runtime) this.runtime.destroy();
     this.runtime = null;
     this.uiContainer = null;
+
+    const toolbar = this.toolbar();
+    if (toolbar) toolbar.querySelectorAll('.yarbp-export-btn').forEach(button => button.remove());
   }
 
+  /**
+   * Кнопка выгрузки страницы формы. Живёт в полосе действий панели результата,
+   * а не поверх предпросмотра: прежний вариант с абсолютным позиционированием,
+   * инлайновыми стилями и белым цветом текста на белом фоне спорил с остальными
+   * кнопками и перекрывал форму.
+   */
   addExportButton() {
-    const oldBtn = this.uiContainer.querySelector('.yarbp-export-btn');
-    if (oldBtn) oldBtn.remove();
+    const toolbar = this.toolbar();
+    if (!toolbar) return;
 
-    const btn = document.createElement('button');
-    btn.className = 'yarbp-export-btn';
+    toolbar.querySelectorAll('.yarbp-export-btn').forEach(button => button.remove());
 
-    const isDark = document.body.classList.contains('dark');
-    btn.innerHTML = isDark
-      ? '<img id="day-icon" src="static/download-white.svg" alt="">'
-      : '<img id="day-icon" src="static/download-black.svg" alt="">';
-    btn.style.cssText = `
-      position: absolute;
-      top: 12px;
-      left: 20px;
-      padding: 3px 6px;
-      background: none;
-      color: white;
-      border: 1px solid ${isDark ? '#444' : '#ddd'};
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-      transition: all 0.2s;
-      z-index: 100;
-    `;
-
-    btn.addEventListener('mouseenter', () => {
-      btn.style.transform = 'translateY(-1px)';
-      btn.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)';
-    });
-
-    btn.addEventListener('mouseleave', () => {
-      btn.style.transform = 'translateY(0)';
-      btn.style.boxShadow = '0 2px 8px rgba(0,0,0,0.1)';
+    const btn = paneButton({
+      className: 'yarbp-export-btn',
+      label: 'HTML',
+      title: 'Скачать HTML-страницу формы',
+      ariaLabel: 'Скачать HTML-страницу формы',
     });
 
     btn.addEventListener('click', () => {
-      const exporter = new HTMLExporter(this.AST, isDark);
+      const exporter = new HTMLExporter(this.AST, document.body.classList.contains('dark'));
       exporter.download().catch(error => {
         console.error('[HTMLUIRenderer] export failed:', error);
       });
     });
 
-    this.uiContainer.appendChild(btn);
+    toolbar.appendChild(btn);
   }
 
   syncRenderScroll() {}

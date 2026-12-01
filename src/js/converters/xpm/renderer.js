@@ -906,7 +906,6 @@ export class XPMRenderer extends YarbpBasicRenderer {
     this.uiContainer.style.cssText = `
       padding: ${XPMRenderer.DEFAULTS.UI_PADDING};
       overflow-y: auto;
-      height: 100%;
       box-sizing: border-box;
       background: ${isDark ? XPMRenderer.DEFAULTS.UI_BACKGROUND_DARK : XPMRenderer.DEFAULTS.UI_BACKGROUND_LIGHT};
       color: ${isDark ? XPMRenderer.DEFAULTS.UI_COLOR_DARK : XPMRenderer.DEFAULTS.UI_COLOR_LIGHT};

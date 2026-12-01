@@ -391,12 +391,20 @@
   check('BPMN: кнопки «обновить» и «скачать» на месте',
     !!refreshBtn && !!downloadBtn &&
     refreshBtn.getAttribute('aria-label') === 'Обновить схему BPMN');
-  check('BPMN: тулбар не накладывается на текст панели',
-    renderHost.classList.contains('bpmn-host') &&
-    renderTextarea.style.top === '44px' &&
-    renderHighlight.style.top === '44px' &&
-    renderTextarea.style.height.includes('calc(100% - 44px)') &&
-    renderHighlight.style.height.includes('calc(100% - 44px)'),
+  /* Кнопки живут в полосе действий панели результата, а не абсолютом поверх
+     схемы: общий вид `.pane-btn` и своя строка — текст начинается ниже и не
+     уезжает под кнопки при прокрутке. */
+  const bpmnToolbar = renderPane.querySelector('#render-toolbar');
+  check('BPMN: кнопки — в полосе действий панели, а не поверх схемы',
+    !!bpmnToolbar && bpmnToolbar.classList.contains('pane-toolbar') &&
+    bpmnToolbar.contains(refreshBtn) && bpmnToolbar.contains(downloadBtn) &&
+    refreshBtn.classList.contains('pane-btn') &&
+    downloadBtn.classList.contains('pane-btn') &&
+    !renderHost.contains(refreshBtn) && !renderHost.contains(downloadBtn),
+    bpmnToolbar ? bpmnToolbar.className : 'нет полосы');
+  check('BPMN: текст панели не сдвигается инлайновыми отступами',
+    !renderTextarea.style.top && !renderTextarea.style.height &&
+    !renderHighlight.style.top && !renderHighlight.style.height,
     renderTextarea.style.top + ' / ' + renderTextarea.style.height);
   const bpmnClosing = renderHighlight.textContent;
   const bpmnClosingTags = bpmnClosing.match(/<\/bpmn:[^>]+>/g) || [];
@@ -448,8 +456,8 @@
   check('BPMN: destroy убирает кнопки',
     renderPane.querySelectorAll('.bpmn-refresh-btn, .bpmn-download-btn, .bpmn-actions')
       .length === 0);
-  check('BPMN: destroy снимает резерв под тулбар',
-    !renderHost.classList.contains('bpmn-host') &&
+  check('BPMN: destroy освобождает полосу действий',
+    !!bpmnToolbar && bpmnToolbar.children.length === 0 &&
     !renderTextarea.style.top && !renderTextarea.style.height &&
     !renderHighlight.style.top && !renderHighlight.style.height,
     renderTextarea.style.top + ' / ' + renderTextarea.style.height);

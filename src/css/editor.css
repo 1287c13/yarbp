@@ -54,7 +54,10 @@ body.dark {
 }
 textarea, body { font-family: 'JetBrains Mono', monospace;
   font-variant-ligatures: none; font-feature-settings: "liga" 0; }
-body, html { height: 100%; width: 100%; }
+/* Окно редактора не прокручивается: прокрутка живёт внутри панелей. Без этого
+   `scrollIntoView` в списке подсказок (SuggestionUI) и фокус в textarea
+   прокручивали сам документ — панели уезжали вверх и полосы кнопок пропадали. */
+body, html { height: 100%; width: 100%; overflow: hidden; }
 #app { display: flex; height: 100vh; width: 100vw; overflow: hidden; }
 #sidebar { min-width: 6px; max-width: 80%; background: #ffffff;
 color: #000000; padding: 20px; position: relative; border-right: 1px solid #cccccc;}
@@ -95,8 +98,9 @@ src: url('../fonts/JetBrainsMono-Bold.woff2') format('woff2'); }
 #work-area[data-layout="vertical"] #pane-resizer:hover,
 #work-area[data-layout="vertical"] #pane-resizer:active { background: #007acc; }
 
-#code-pane { position: relative; background: #1e1e1e; border-right: 1px solid #cccccc;
+#code-pane { position: relative; background: #ffffff; border-right: 1px solid #cccccc;
 border-bottom: 0px solid #cccccc; display: flex; flex-direction: column; }
+body.dark #code-pane { background: #2d2d2d; }
 /* Редактор кода занимает всё, кроме строки статуса под ним (см. #editor-status). */
 #code-pane > .editor-container { flex: 1 1 auto; height: auto; min-height: 0; }
 /* Строка статуса: ошибки разбора из лексера (app.js, describeSyntaxError). */
@@ -216,7 +220,14 @@ body.dark .highlight-layer::-webkit-scrollbar-thumb,
 body.dark .code-input::-webkit-scrollbar-thumb { background: #3d3d3d; }
 body.dark .highlight-layer::-webkit-scrollbar-thumb:hover,
 body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
-#render-pane { background: #ffffff; overflow-y: auto; }
+/* Панель результата — та же колонка, что и панель кода: полоса действий сверху,
+   содержимое (редактор XML/JSON или предпросмотр формы) — остаток высоты.
+   Прокрутка живёт внутри содержимого, поэтому сама панель не скроллится: иначе
+   полоса действий уезжала бы вместе с текстом. */
+#render-pane { background: #ffffff; display: flex; flex-direction: column; overflow: hidden; }
+#render-pane > .editor-container,
+#render-pane > .ui-render-container { flex: 1 1 auto; min-height: 0; }
+#render-pane > .editor-container { height: auto; }
 #code-pane { overflow: visible; }
 .editor-container { position: relative; width: 100%; height: 100%; }
 .code-input::placeholder { color: #666; }
@@ -241,7 +252,12 @@ body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 .top-controls .theme-btn { position: relative; top: auto; right: auto; margin: 0; }
 .github-btn { display: flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; background: #ffffff; border: 1px solid #ccc;
-  border-radius: 4px; text-decoration: none; box-sizing: border-box; }
+  border-radius: 4px; text-decoration: none; box-sizing: border-box;
+  color: #111111; }
+/* Тёмная тема: глобальные кнопки — те же цвета, что у панелей, иначе белая
+   плашка GitHub и светлая рамка переключателя темы светятся на тёмном фоне. */
+body.dark .github-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
+body.dark .theme-btn { border-color: #4a4d55; }
 .theme-btn { position: fixed; top: 10px; right: 20px; padding: 3px 3px 3px 3px;
   cursor: pointer; z-index: 10000; background: #ffffff; border: 1px solid #ccc; border-radius: 4px; display: flex; }
 .layout-switch {
@@ -280,47 +296,71 @@ body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 .layout-switch-btn[aria-pressed="true"] { background: transparent; color: var(--layout-active); }
 /* Панель действий над документом — в шапке панели кода. Отделена от текста
    линией и не участвует в прокрутке: редактор ниже занимает остаток высоты
-   (`#code-pane > .editor-container { flex: 1 1 auto }`). */
-.pane-toolbar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-  padding: 4px 8px; background: #ffffff; border-bottom: 1px solid #d5d9e0; }
+   (`#code-pane > .editor-container { flex: 1 1 auto }`). Такая же полоса есть у
+   панели результата (`#render-toolbar`): кнопки выгрузки живут в ней, а не
+   поверх предпросмотра.
+
+   Правый верхний угол окна занят глобальными переключателями (.top-controls:
+   тема, раскладка, GitHub) — они висят над панелями. Поэтому по умолчанию
+   кнопки полосы стоят слева, а к правому краю прижимается только полоса панели
+   кода: в горизонтальной раскладке её правый край — это разделитель панелей, а
+   не край окна. */
+.pane-toolbar { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-start;
+  gap: 8px; padding: 4px 8px; background: #ffffff; border-bottom: 1px solid #d5d9e0; }
+#code-toolbar { justify-content: flex-end; }
+/* Вертикальная раскладка (и портретное окно в режиме «авто»): панель кода идёт
+   во всю ширину окна, её правый край — это край окна, занятый глобальными
+   переключателями. Там кнопки встают слева — как в панели результата, — а попап
+   схемы растёт вправо, чтобы не уехать за окно. */
+@media (orientation: portrait) {
+  #work-area[data-layout="auto"] #code-toolbar { justify-content: flex-start; }
+  #work-area[data-layout="auto"] #code-toolbar .scheme-popup { left: 0; right: auto; }
+}
+#work-area[data-layout="vertical"] #code-toolbar { justify-content: flex-start; }
+#work-area[data-layout="vertical"] #code-toolbar .scheme-popup { left: 0; right: auto; }
+/* Пустая полоса места не занимает: флейвор без выгрузки не оставляет планку. */
+.pane-toolbar:empty { display: none; }
 body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
-/* Кнопка форматтера: тот же вид, что у верхних контролов, но ниже — панель
-   узкая, и кнопка не должна делать её самой высокой строкой окна. */
-.format-btn {
-  height: 26px;
-  padding: 0 10px;
-  background: #ffffff;
-  border: 1px solid #d5d9e0;
-  border-radius: 4px;
-  color: #1f2328;
-  cursor: pointer;
-  font: 400 12px/1 'JetBrains Mono', monospace;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-.format-btn:hover,
-.format-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
-.format-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
-body.dark .format-btn {
-  background: #2d2d2d;
-  border-color: #4a4d55;
-  color: #e0e0e0;
-}
-body.dark .format-btn:hover,
-body.dark .format-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+/* Кнопка панели — единственный вид кнопки в обеих полосах: «Формат» в панели
+   кода и выгрузки в панели результата (JSON/HTML/мок-сервер, BPMN и обновление
+   схемы). Высота меньше верхних контролов (32px) — полоса узкая, и кнопка не
+   должна делать её самой высокой строкой окна. */
+.pane-btn,
+.pane-btn:link { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 26px; padding: 0 10px; background: #ffffff; border: 1px solid #d5d9e0;
+  border-radius: 4px; color: #1f2328; cursor: pointer;
+  font: 400 12px/1 'JetBrains Mono', monospace; letter-spacing: 0.02em;
+  white-space: nowrap; box-sizing: border-box;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease; }
+/* Кнопка-иконка того же размера, что и текстовая: квадрат по высоте полосы. */
+.pane-btn--icon { width: 26px; padding: 0; }
+.pane-btn svg,
+.pane-btn img { display: block; }
+.pane-btn img { width: 14px; height: 14px; }
+.pane-btn:hover,
+.pane-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+.pane-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+/* Схема устарела: автообновление ждёт паузы в наборе (см. BPMNRenderer). */
+.pane-btn.is-stale { color: #b00020; border-color: rgba(176, 0, 32, 0.6); }
+body.dark .pane-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
+body.dark .pane-btn:hover,
+body.dark .pane-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+body.dark .pane-btn.is-stale { color: #ff8a80; border-color: rgba(255, 138, 128, 0.5); }
 /* Кнопка выбора цветовой схемы: свотч акцента в панели рядом с «Формат». */
 .scheme { position: relative; display: flex; }
 .scheme-btn { width: 26px; height: 26px; padding: 0; cursor: pointer;
   background: #ffffff; border: 1px solid #d5d9e0; border-radius: 4px;
-  display: flex; align-items: center; justify-content: center; }
+  display: flex; align-items: center; justify-content: center;
+  transition: border-color 0.16s ease; }
 .scheme-btn:hover, .scheme-btn:focus-visible { border-color: var(--accent); }
 .scheme-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .scheme-swatch { width: 14px; height: 14px; border-radius: 50%;
   background: var(--scheme-swatch, var(--accent)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
 body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
 /* Попап висит под кнопкой: панель над кодом — единственное место, где он не
-   перекрывает текст документа. */
-.scheme-popup { position: absolute; top: calc(100% + 6px); left: 0; z-index: 1000;
+   перекрывает текст документа. Кнопка стоит у правого края полосы, поэтому
+   попап растёт влево, а не за окно. */
+.scheme-popup { position: absolute; top: calc(100% + 6px); right: 0; left: auto; z-index: 1000;
   width: 268px; padding: 10px; display: flex; flex-direction: column; gap: 10px;
   background: #ffffff; border: 1px solid #d5d9e0; border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
@@ -441,48 +481,10 @@ body.dark .file-folder { border-top-color: #444; }
 .folder-content .file-item.active { background: #d1dfe7; color: black; }
 body.dark .folder-content .file-item.active { color: #e3e3e3; }
 body.dark .folder-content .file-item.active { background: #1e5a7a; }
-/* Скачивание BPMN — та же компактная подпись, что у кнопок FlexForms
-   (JSON/HTML/мок-сервер), а не иконка в глобальной шапке. Кнопки живут в
-   панели результата и удаляются вместе с BPMN-рендерером. */
-.bpmn-actions {
-  position: absolute;
-  top: 12px;
-  left: 16px;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.bpmn-download-btn,
-.bpmn-refresh-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 23px;
-  padding: 3px 6px;
-  background: transparent;
-  border: 1px solid rgba(128, 128, 128, 0.45);
-  border-radius: 8px;
-  color: #8b93a7;
-  cursor: pointer;
-  line-height: 1;
-  font: 400 10px/1 'JetBrains Mono', monospace;
-}
-.bpmn-download-btn:hover,
-.bpmn-refresh-btn:hover { background: rgba(128, 128, 128, 0.18); }
-body.dark .bpmn-download-btn,
-body.dark .bpmn-refresh-btn {
-  background: transparent;
-  color: #8b93a7;
-  border-color: rgba(128, 128, 128, 0.45);
-}
-body.dark .bpmn-download-btn:hover,
-body.dark .bpmn-refresh-btn:hover { background: rgba(128, 128, 128, 0.18); }
-
-/* Схема устарела: автообновление ждёт паузы в наборе (см. BPMNRenderer). */
-.bpmn-refresh-btn.is-stale { color: #b00020; border-color: rgba(176, 0, 32, 0.6); }
-body.dark .bpmn-refresh-btn.is-stale { color: #ff8a80; border-color: rgba(255, 138, 128, 0.5); }
-.bpmn-refresh-btn svg { display: block; }
+/* Кнопки выгрузки (BPMN, JSON/HTML/мок-сервер, HTML формы) живут в полосе
+   действий панели результата (`#render-toolbar`) и выглядят как любая кнопка
+   панели — `.pane-btn`. Отдельного «парящего» тулбара над предпросмотром больше
+   нет: он перекрывал схему и форму, когда панель узкая. */
 
 /* Диагностика сборки (B-1): что конвертер не понял. Общий стиль для панелей
    BPMN и OpenAPI — сообщения одного вида не должны выглядеть по-разному. */

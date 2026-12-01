@@ -309,7 +309,11 @@ function cleanupRenderer() {
   // Страховка для флейворов, которые рисуют кнопки/контейнеры вне редактора: после смены флейвора в панели результата не…
   const renderPane = renderTextarea ? renderTextarea.closest('#render-pane') : null;
   if (renderPane) {
-    renderPane.querySelectorAll('.bpmn-actions, .bpmn-download-btn, .ui-render-container')
+    // Кнопки выгрузки живут в полосе действий панели результата: чистим её
+    // целиком, иначе у нового флейвора остались бы действия прошлого.
+    const toolbar = renderPane.querySelector('#render-toolbar');
+    if (toolbar) toolbar.replaceChildren();
+    renderPane.querySelectorAll('.ui-render-container, .bpmn-status')
       .forEach(element => element.remove());
   }
 }

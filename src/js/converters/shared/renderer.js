@@ -1,3 +1,45 @@
+/**
+ * Полоса действий панели результата (`#render-toolbar`).
+ *
+ * Кнопки выгрузки раньше висели абсолютом поверх предпросмотра: на узкой панели
+ * они наезжали на схему BPMN и на рамку ТСД, а при прокрутке уезжали вместе с
+ * содержимым. Теперь у панели результата своя строка — как у панели кода, — и
+ * рендерер кладёт кнопки в неё: содержимое начинается ниже и ничего не
+ * перекрывает. Пустая полоса не занимает места (`:empty` в editor.css).
+ */
+export function renderToolbar(renderTextarea) {
+  const pane = renderTextarea && renderTextarea.closest
+    ? renderTextarea.closest('#render-pane')
+    : null;
+  if (!pane) return null;
+
+  let bar = pane.querySelector('#render-toolbar');
+  if (bar) return bar;
+
+  bar = document.createElement('div');
+  bar.className = 'pane-toolbar';
+  bar.id = 'render-toolbar';
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Действия с результатом');
+  pane.insertBefore(bar, pane.firstChild);
+  return bar;
+}
+
+/**
+ * Кнопка полосы действий: один вид на все выгрузки (`.pane-btn`). Разметку
+ * кнопки задаёт рендерер — здесь только общие атрибуты и класс стиля.
+ */
+export function paneButton({ className, label, title, ariaLabel, icon }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'pane-btn ' + className;
+  if (label) button.textContent = label;
+  if (icon) button.innerHTML = icon;
+  if (title) button.title = title;
+  button.setAttribute('aria-label', ariaLabel || title || label || '');
+  return button;
+}
+
 export class YarbpBasicRenderer {
   constructor(lexer, parser, renderTextarea, renderHighlightDiv, syncRenderScroll) {
     this.lexer = lexer;
@@ -9,6 +51,11 @@ export class YarbpBasicRenderer {
 
   call() {
     this.render();
+  }
+
+  /** Куда класть кнопки выгрузки: строка действий над содержимым панели. */
+  toolbar() {
+    return renderToolbar(this.renderTextarea);
   }
 
   render() {

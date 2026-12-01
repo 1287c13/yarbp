@@ -1,4 +1,4 @@
-import { YarbpBasicRenderer } from '../shared/renderer.js';
+import { YarbpBasicRenderer, paneButton } from '../shared/renderer.js';
 import { YarbpFlexFormsConverter } from './converter.js';
 import {
   buildFormConfig,
@@ -93,7 +93,7 @@ export class FlexFormsRenderer extends YarbpBasicRenderer {
 
     const container = document.createElement('div');
     container.className = 'ui-render-container ff-render-container';
-    container.style.cssText = 'padding:0;overflow:hidden;height:100%;box-sizing:border-box;position:relative;';
+    container.style.cssText = 'padding:0;overflow:hidden;box-sizing:border-box;position:relative;';
     container.innerHTML = '<style>' + FLEX_FORMS_PREVIEW_CSS + '</style>' + buildPreviewMarkup();
     renderPane.appendChild(container);
 
@@ -112,7 +112,7 @@ export class FlexFormsRenderer extends YarbpBasicRenderer {
     this.previewSerial = 0;
     this.pendingPreviewHtml = null;
     this.previewMounted = false;
-    this.createExportButtons(container);
+    this.createExportButtons();
     this.observeResize(container);
 
     return container;
@@ -124,38 +124,42 @@ export class FlexFormsRenderer extends YarbpBasicRenderer {
   }
 
   // Три выгрузки: JSON-конфиг для расширения 1С, готовая HTML-страница и Python-мок сервера.
-  createExportButtons(container) {
-    const group = document.createElement('div');
-    group.className = 'ff-export-buttons';
+  // Кнопки — в полосе действий панели результата (`#render-toolbar`), одним видом
+  // с «Формат»: раньше они висели над предпросмотром и на узкой панели
+  // перекрывали рамку ТСД.
+  createExportButtons() {
+    const toolbar = this.toolbar();
+    if (!toolbar) return null;
 
-    const config = document.createElement('button');
-    config.type = 'button';
-    config.className = 'ff-export-btn ff-export-btn--config';
-    config.textContent = 'JSON';
-    config.title = 'Скачать конфиг формы (JSON для вставки в 1С)';
-    config.setAttribute('aria-label', 'Скачать конфиг формы в JSON');
+    toolbar.querySelectorAll('.ff-export-btn').forEach(button => button.remove());
+
+    const config = paneButton({
+      className: 'ff-export-btn ff-export-btn--config',
+      label: 'JSON',
+      title: 'Скачать конфиг формы (JSON для вставки в 1С)',
+      ariaLabel: 'Скачать конфиг формы в JSON',
+    });
     config.addEventListener('click', () => this.downloadConfig());
 
-    const page = document.createElement('button');
-    page.type = 'button';
-    page.className = 'ff-export-btn ff-export-btn--html';
-    page.textContent = 'HTML';
-    page.title = 'Скачать готовую HTML-страницу формы';
-    page.setAttribute('aria-label', 'Скачать HTML-страницу формы');
+    const page = paneButton({
+      className: 'ff-export-btn ff-export-btn--html',
+      label: 'HTML',
+      title: 'Скачать готовую HTML-страницу формы',
+      ariaLabel: 'Скачать HTML-страницу формы',
+    });
     page.addEventListener('click', () => this.downloadPage());
 
-    const mock = document.createElement('button');
-    mock.type = 'button';
-    mock.className = 'ff-export-btn ff-export-btn--mock';
-    mock.textContent = 'мок-сервер';
-    mock.title = 'Скачать Python-мок сервера: хук, отправка и health';
-    mock.setAttribute('aria-label', 'Скачать Python-мок сервера');
+    const mock = paneButton({
+      className: 'ff-export-btn ff-export-btn--mock',
+      label: 'мок-сервер',
+      title: 'Скачать Python-мок сервера: хук, отправка и health',
+      ariaLabel: 'Скачать Python-мок сервера',
+    });
     mock.addEventListener('click', () => this.downloadMockServer());
 
-    group.appendChild(config);
-    group.appendChild(page);
-    group.appendChild(mock);
-    container.appendChild(group);
+    toolbar.appendChild(config);
+    toolbar.appendChild(page);
+    toolbar.appendChild(mock);
 
     return config;
   }
@@ -271,6 +275,12 @@ export class FlexFormsRenderer extends YarbpBasicRenderer {
     this.disconnectResize();
     clearTimeout(this.timer);
     clearTimeout(this.errorTimer);
+
+    // Кнопки выгрузки — в полосе действий панели результата: снимаем свои, чтобы
+    // после смены флейвора в ней не остались чужие действия.
+    const toolbar = this.toolbar();
+    if (toolbar) toolbar.querySelectorAll('.ff-export-btn').forEach(button => button.remove());
+
     this.pendingPreviewHtml = null;
     this.iframe = null;
     this.container = null;

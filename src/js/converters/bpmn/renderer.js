@@ -1,12 +1,10 @@
-import { YarbpBasicRenderer } from '../shared/renderer.js';
+import { YarbpBasicRenderer, paneButton } from '../shared/renderer.js';
 import { YarbpBPMNConverter } from './converter.js';
 import { XMLHighlighter } from '../shared/XMLHighlighter.js';
 import { Ticker } from '../../utils/Ticker.js';
 
 // Пауза автообновления схемы.
 const BPMN_RENDER_DELAY_MS = 2000;
-// Высота верхней полосы с кнопками: текст панели начинается ниже неё.
-const BPMN_TOOLBAR_OFFSET = '44px';
 
 const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
   'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
@@ -16,7 +14,6 @@ const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none
 export class BPMNRenderer extends YarbpBasicRenderer {
   constructor(...args) {
     super(...args);
-    this.actions = null;
     this.downloadButton = null;
     this.refreshButton = null;
     this.statusBox = null;
@@ -69,7 +66,7 @@ export class BPMNRenderer extends YarbpBasicRenderer {
 
   // Строка диагностики панели BPMN (B-1).
   showWarnings(warnings) {
-    const host = this.buttonHost();
+    const host = this.statusHost();
     if (!host) return;
 
     if (!this.statusBox || !this.statusBox.isConnected) {
@@ -98,56 +95,37 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     this.statusBox.title = items.map(label).join('\n');
   }
 
-
-  buttonHost() {
+  /** Строка диагностики — внизу панели результата, под текстом схемы. */
+  statusHost() {
     return this.renderTextarea.closest('.editor-container') ||
       this.renderTextarea.closest('#render-pane');
   }
 
   mountButtons() {
-    const host = this.buttonHost();
-    if (!host) return;
-
-    // Тулбар абсолютный, поэтому резервируем под него отдельную полосу:
-    // текст начинается ниже кнопок и не уезжает под них при прокрутке.
-    host.classList.add('bpmn-host');
-    if (this.renderTextarea) {
-      this.renderTextarea.style.top = BPMN_TOOLBAR_OFFSET;
-      this.renderTextarea.style.height = `calc(100% - ${BPMN_TOOLBAR_OFFSET})`;
-    }
-    if (this.renderHighlightDiv) {
-      this.renderHighlightDiv.style.top = BPMN_TOOLBAR_OFFSET;
-      this.renderHighlightDiv.style.height = `calc(100% - ${BPMN_TOOLBAR_OFFSET})`;
-    }
-
-    if (!this.actions || !this.actions.isConnected) {
-      const actions = document.createElement('div');
-      actions.className = 'bpmn-actions';
-      host.appendChild(actions);
-      this.actions = actions;
-    }
+    const toolbar = this.toolbar();
+    if (!toolbar) return;
 
     if (!this.refreshButton || !this.refreshButton.isConnected) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'bpmn-refresh-btn';
-      btn.innerHTML = REFRESH_ICON;
-      btn.title = 'Обновить схему';
-      btn.setAttribute('aria-label', 'Обновить схему BPMN');
+      const btn = paneButton({
+        className: 'bpmn-refresh-btn pane-btn--icon',
+        icon: REFRESH_ICON,
+        title: 'Обновить схему',
+        ariaLabel: 'Обновить схему BPMN',
+      });
       btn.addEventListener('click', () => this.renderNow());
-      this.actions.appendChild(btn);
+      toolbar.appendChild(btn);
       this.refreshButton = btn;
     }
 
     if (!this.downloadButton || !this.downloadButton.isConnected) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'bpmn-download-btn';
-      btn.textContent = 'BPMN';
-      btn.title = 'Скачать BPMN';
-      btn.setAttribute('aria-label', 'Скачать BPMN');
+      const btn = paneButton({
+        className: 'bpmn-download-btn',
+        label: 'BPMN',
+        title: 'Скачать BPMN',
+        ariaLabel: 'Скачать BPMN',
+      });
       btn.addEventListener('click', () => this.download());
-      this.actions.appendChild(btn);
+      toolbar.appendChild(btn);
       this.downloadButton = btn;
     }
   }
@@ -177,21 +155,24 @@ export class BPMNRenderer extends YarbpBasicRenderer {
   destroy() {
     this.ticker.cancel();
 
-    if (this.actions) {
-      this.actions.remove();
-      this.actions = null;
+    // Кнопки живут в полосе действий панели результата: убираем свои и
+    // освобождаем строку, если других кнопок в ней нет.
+    for (const button of [this.refreshButton, this.downloadButton]) {
+      if (button) button.remove();
     }
+    this.downloadButton = null;
+    this.refreshButton = null;
 
     if (this.statusBox) {
       this.statusBox.remove();
       this.statusBox = null;
     }
 
-    const host = this.buttonHost();
+    const host = this.renderTextarea ? this.renderTextarea.closest('#render-pane') : null;
     if (host) {
-      host.classList.remove('bpmn-host');
-      host.querySelectorAll('.bpmn-actions, .bpmn-download-btn, .bpmn-refresh-btn, .bpmn-status')
-        .forEach(element => element.remove());
+      // Пустая полоса сворачивается сама (`:empty` в editor.css), поэтому сам
+      // контейнер не удаляем: он принадлежит разметке панели.
+      host.querySelectorAll('.bpmn-status').forEach(element => element.remove());
     }
 
     if (this.renderTextarea) {
@@ -203,8 +184,6 @@ export class BPMNRenderer extends YarbpBasicRenderer {
       this.renderHighlightDiv.style.height = '';
     }
 
-    this.downloadButton = null;
-    this.refreshButton = null;
     this.rendered = false;
   }
 }

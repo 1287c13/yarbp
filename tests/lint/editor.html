@@ -124,6 +124,28 @@
     check('редактор: в верхней панели кнопки «Формат» больше нет',
       !doc.querySelector('.top-controls #format-btn'),
       'кнопка осталась в .top-controls');
+    /* Один вид кнопок в обеих панелях: «Формат» одет в общий `.pane-btn`, полосы
+       выровнены по правому краю (меряем геометрию: computed-значение CSS
+       нормализует `flex-end` по-разному в разных версиях браузера), у панели
+       результата своя полоса действий — кнопки не висят поверх предпросмотра. */
+    const renderToolbar = doc.getElementById('render-toolbar');
+    check('редактор: «Формат» носит общий класс панельной кнопки',
+      !!formatButton && formatButton.classList.contains('pane-btn'),
+      formatButton ? formatButton.className : 'нет кнопки');
+    const toolbarBox = formatToolbar ? formatToolbar.getBoundingClientRect() : null;
+    const lastChip = formatToolbar ? formatToolbar.lastElementChild : null;
+    const lastChipBox = lastChip ? lastChip.getBoundingClientRect() : null;
+    check('редактор: кнопки панели прижаты к правому краю',
+      !!toolbarBox && !!lastChipBox &&
+        Math.abs(toolbarBox.right - lastChipBox.right) <= 10 &&
+        lastChipBox.left > toolbarBox.left + toolbarBox.width / 2,
+      toolbarBox && lastChipBox
+        ? 'зазор справа ' + (toolbarBox.right - lastChipBox.right).toFixed(1)
+        : 'нет полосы');
+    check('редактор: у панели результата своя полоса действий',
+      !!renderToolbar && renderToolbar.classList.contains('pane-toolbar') &&
+        !!doc.querySelector('#render-pane > #render-toolbar'),
+      renderToolbar ? renderToolbar.className : 'нет полосы');
     if (formatButton) {
       formatButton.click();
       const buttonFormatted = await waitFor(

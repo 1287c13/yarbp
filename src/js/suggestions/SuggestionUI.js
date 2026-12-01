@@ -155,8 +155,27 @@ export class SuggestionUI {
     const id = this.list.id + '-item-' + this.activeIndex;
     this.textarea?.setAttribute('aria-activedescendant', id);
     const active = this.list.querySelector('li.active');
-    if (active && active.scrollIntoView) {
-      active.scrollIntoView({ block: 'nearest' });
+    if (active) this.scrollItemIntoList(active);
+  }
+
+  /**
+   * Прокрутка активного варианта — только внутри списка подсказок.
+   *
+   * `scrollIntoView` двигает все прокручиваемые предки, а `overflow: hidden` не
+   * защищает: программно прокрутить можно и его. Из-за этого список подсказок
+   * утаскивал вверх панель кода вместе с полосой кнопок — «Формат» и выгрузки
+   * уезжали за край экрана. Здесь двигаем `scrollTop` самого списка.
+   */
+  scrollItemIntoList(active) {
+    const list = this.list;
+    if (!list) return;
+
+    const listRect = list.getBoundingClientRect();
+    const itemRect = active.getBoundingClientRect();
+    if (itemRect.top < listRect.top) {
+      list.scrollTop -= listRect.top - itemRect.top;
+    } else if (itemRect.bottom > listRect.bottom) {
+      list.scrollTop += itemRect.bottom - listRect.bottom;
     }
   }
 

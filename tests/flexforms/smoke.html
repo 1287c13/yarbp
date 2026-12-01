@@ -5,12 +5,18 @@
 <title>flexforms smoke</title>
 <style>
   html,body{margin:0;padding:0;background:#111;color:#ddd;font:13px/1.4 monospace}
-  #render-pane{position:fixed;right:0;top:0;width:460px;height:720px;border-left:1px solid #333}
+  /* Панель результата — та же колонка, что в редакторе (editor.css): сверху
+     полоса действий, под ней содержимое. Здесь она повторена без editor.css,
+     потому что дым проверяет предпросмотр, а не оформление панели. */
+  #render-pane{position:fixed;right:0;top:0;width:460px;height:720px;border-left:1px solid #333;
+    display:flex;flex-direction:column;overflow:hidden}
+  #render-pane>.editor-container,#render-pane>.ui-render-container{flex:1 1 auto;min-height:0}
   #result{padding:8px;white-space:pre-wrap}
 </style>
 </head>
 <body>
 <div id="render-pane">
+  <div class="pane-toolbar" id="render-toolbar"></div>
   <div class="editor-container">
     <div id="render-highlight-div" class="highlight-layer"></div>
     <textarea id="render-textarea" class="code-input"></textarea>
@@ -206,10 +212,10 @@ try {
   const iframe = container && container.querySelector('.ff-phone-screen iframe');
   const scaleBox = container && container.querySelector('.ff-phone-scale');
   const screenBox = container && container.querySelector('.ff-phone-screen');
-  const exportButtons = container ? container.querySelectorAll('.ff-export-btn') : [];
-  const configBtn = container && container.querySelector('.ff-export-btn--config');
-  const htmlBtn = container && container.querySelector('.ff-export-btn--html');
-  const mockBtn = container && container.querySelector('.ff-export-btn--mock');
+  const exportButtons = document.querySelectorAll('#render-toolbar .ff-export-btn');
+  const configBtn = document.querySelector('#render-toolbar .ff-export-btn--config');
+  const htmlBtn = document.querySelector('#render-toolbar .ff-export-btn--html');
+  const mockBtn = document.querySelector('#render-toolbar .ff-export-btn--mock');
 
   /**
    * Ждём, пока страница-хост подставит форму: iframe сначала грузит
@@ -272,8 +278,11 @@ try {
     Math.abs(iframe.getBoundingClientRect().width - 356) <= 0.5,
     phone ? phone.style.transform + ', форма ' +
       (iframe ? iframe.getBoundingClientRect().width.toFixed(1) : 'нет') : 'нет');
-  /* Три выгрузки: JSON-конфиг, HTML-страница и Python-мок сервера. Подписи
-     текстовые, без иконок: одинаковые download-*.svg ничего не объясняли. */
+  /* Три выгрузки: JSON-конфиг, HTML-страница и Python-мок сервера. Кнопки —
+     в полосе действий панели результата, одним видом с «Формат» (`.pane-btn`) и
+     вне предпросмотра: раньше они висели над рамкой ТСД и на узкой панели её
+     перекрывали. Подписи текстовые: одинаковые download-*.svg ничего не
+     объясняли. */
   expect('кнопки выгрузки: JSON, HTML и мок-сервер',
     exportButtons.length === 3 && !!configBtn && !!htmlBtn && !!mockBtn &&
     configBtn.textContent.trim() === 'JSON' &&
@@ -285,14 +294,20 @@ try {
       (configBtn ? configBtn.textContent.trim() : 'нет') + ' / ' +
       (htmlBtn ? htmlBtn.textContent.trim() : 'нет') + ' / ' +
       (mockBtn ? mockBtn.textContent.trim() : 'нет'));
+  expect('кнопки выгрузки в общем виде и вне предпросмотра',
+    !!configBtn && !!htmlBtn && !!mockBtn &&
+    [configBtn, htmlBtn, mockBtn].every(btn => btn.classList.contains('pane-btn')) &&
+    !!container && container.querySelectorAll('.ff-export-btn').length === 0 &&
+    document.querySelector('#render-toolbar').contains(configBtn),
+    configBtn ? configBtn.className : 'нет');
   expect('кнопки выгрузки не растягиваются на панель',
     !!configBtn && !!htmlBtn && !!mockBtn &&
-    configBtn.offsetWidth > 0 && configBtn.offsetWidth < 70 &&
-    configBtn.offsetHeight < 60 &&
-    htmlBtn.offsetWidth > 0 && htmlBtn.offsetWidth < 70 &&
-    htmlBtn.offsetHeight < 60 &&
-    mockBtn.offsetWidth > 0 && mockBtn.offsetWidth < 70 &&
-    mockBtn.offsetHeight < 60,
+    configBtn.offsetWidth > 0 && configBtn.offsetWidth < 90 &&
+    configBtn.offsetHeight <= 30 &&
+    htmlBtn.offsetWidth > 0 && htmlBtn.offsetWidth < 90 &&
+    htmlBtn.offsetHeight <= 30 &&
+    mockBtn.offsetWidth > 0 && mockBtn.offsetWidth < 120 &&
+    mockBtn.offsetHeight <= 30,
     (configBtn ? configBtn.offsetWidth + 'x' + configBtn.offsetHeight : 'нет') +
       ' / ' + (htmlBtn ? htmlBtn.offsetWidth + 'x' + htmlBtn.offsetHeight : 'нет') +
       ' / ' + (mockBtn ? mockBtn.offsetWidth + 'x' + mockBtn.offsetHeight : 'нет'));

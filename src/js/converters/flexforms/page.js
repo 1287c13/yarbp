@@ -320,18 +320,12 @@ export const FLEX_FORMS_PREVIEW_CSS = [
   // как в эталонной странице. Любой scale здесь мылил бы текст и 1px-рамки полей.
   '.ff-phone-screen iframe{position:absolute;left:0;top:0;display:block;border:0;background:#0a0c10;' +
     'width:100%;height:100%}',
-  // Три выгрузки: JSON-конфиг, готовая HTML-страница и Python-мок сервера.
-  // Подписи вместо иконок: прежняя `download-*.svg` объявлена как 800x800 и
-  // без ограничения растягивала кнопку на всю панель.
-  '.ff-export-buttons{position:absolute;top:12px;left:16px;z-index:5;display:flex;gap:6px}',
-  '.ff-export-btn{display:inline-flex;align-items:center;justify-content:center;min-height:23px;padding:3px 6px;background:none;border:1px solid rgba(128,128,128,.45);border-radius:8px;cursor:pointer;line-height:1;color:#8b93a7}',
-  '.ff-export-btn:hover{background:rgba(128,128,128,.18)}',
-  '.ff-export-btn--config{font:700 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.04em}',
-  '.ff-export-btn--html{font:600 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace}',
-  '.ff-export-btn--mock{font:600 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace}',
+  // Три выгрузки (JSON-конфиг, готовая HTML-страница и Python-мок сервера) —
+  // это кнопки полосы действий панели результата: стиль и место задаёт
+  // редактор (`.pane-btn`, `#render-toolbar`), а не страница предпросмотра.
   // Сообщение об ошибке выгрузки: не тост (его в предпросмотре нет), а плашка
-  // под кнопкой — иначе отказ «ничего не скачалось» выглядит как поломка.
-  '.ff-export-error{position:absolute;top:46px;left:16px;right:16px;z-index:6;padding:6px 10px;border-radius:8px;background:rgba(190,48,48,.94);color:#fff;font:12px/1.35 system-ui,sans-serif}',
+  // вверху предпросмотра — иначе отказ «ничего не скачалось» выглядит как поломка.
+  '.ff-export-error{position:absolute;top:12px;left:16px;right:16px;z-index:6;padding:6px 10px;border-radius:8px;background:rgba(190,48,48,.94);color:#fff;font:12px/1.35 system-ui,sans-serif}',
   // Мягкое замечание (файл уже скачан, конфиг применится): тот же блок, другой тон.
   '.ff-export-error--warning{background:rgba(176,118,32,.95)}',
 ].join('\n');
