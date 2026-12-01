@@ -850,8 +850,11 @@ try {
     mockText.indexOf('Access-Control-Allow-Origin') !== -1,
     mockText ? String(mockText.length) + ' символов' : 'файла нет');
 
-  expect('подсказки: виды полей на месте',
-    flexFormsSuggestions.nodes['группа'].variants.some(v => v.label === 'поле:штрихкод'));
+  expect('подсказки: вид поля ушёл в слот типа, ключ без «:»',
+    flexFormsSuggestions.types['поле'].variants.some(v => v.label === 'штрихкод') &&
+    flexFormsSuggestions.types['поле'].variants.some(v => v.label === 'надпись') &&
+    flexFormsSuggestions.nodes['группа'].variants.some(v => v.label === 'поле') &&
+    !flexFormsSuggestions.nodes['группа'].variants.some(v => v.label.includes(':')));
   expect('подсказки: объектДляПоиска в свойствах поля',
     flexFormsSuggestions.nodes['поле'].variants.some(v => v.label === '.объектДляПоиска'));
   expect('подсказки: таблица без устаревших массивов',
@@ -862,10 +865,33 @@ try {
   expect('подсказки: свойства колонки таблицы',
     flexFormsSuggestions.nodes[''].variants.some(v => v.label === '.имя') &&
     flexFormsSuggestions.nodes[''].variants.some(v => v.label === '.измерение') &&
-    flexFormsSuggestions.nodes[''].variants.some(v => v.label === '.приемник:'));
+    flexFormsSuggestions.nodes[''].variants.some(v => v.label === '.приемник') &&
+    flexFormsSuggestions.types['приемник'].variants.some(v => v.label === 'Число(15,3)'));
   expect('подсказки: вариант «суммировать в приемнике»',
     flexFormsSuggestions.nodes['поле'].values['.режимСканирования'].variants
       .some(v => v.label === 'суммировать в приемнике'));
+
+  /* Каждый вариант — один атомарный токен: `=` и тип в него не вклеены.
+     Тип подсказывается отдельным слотом (`types`), `=` пишет пользователь. */
+  const glued = [];
+  const scanSuggestion = (vocab, path) => {
+    if (!vocab) return;
+    (vocab.variants || []).forEach(variant => {
+      const text = String(variant.label ?? '') + '|' + String(variant.insert ?? '');
+      if (text.includes('=')) glued.push(path + ' → ' + variant.label);
+    });
+    Object.keys(vocab.values || {}).forEach(key =>
+      scanSuggestion(vocab.values[key], path + ' ' + key));
+  };
+  scanSuggestion(flexFormsSuggestions.root, 'root');
+  Object.keys(flexFormsSuggestions.nodes).forEach(key =>
+    scanSuggestion(flexFormsSuggestions.nodes[key], key));
+  Object.keys(flexFormsSuggestions.containers).forEach(key =>
+    scanSuggestion(flexFormsSuggestions.containers[key], key));
+  Object.keys(flexFormsSuggestions.types).forEach(key =>
+    scanSuggestion(flexFormsSuggestions.types[key], 'тип ' + key));
+  expect('подсказки: ни один вариант не вклеивает «=»', glued.length === 0,
+    glued.join(' | '));
 
   /* 4. Дебаунс и пропуск по неизменившемуся IR: печать в разметке не должна
      перезагружать iframe на каждое нажатие. */

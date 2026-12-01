@@ -42,8 +42,10 @@
 import { YarbpLexer, TokenTypes } from '../../src/js/core/YarbpLexer.js';
 import { YarbpParser } from '../../src/js/core/YarbpParser.js';
 import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
+import { flexFormsSuggestions } from '../../src/js/converters/flexforms/suggestions.js';
 import { YarbpFlavor } from '../../src/js/converters/registry.js';
 import { SuggestionProvider } from '../../src/js/suggestions/SuggestionProvider.js';
+import { resolveContext } from '../../src/js/suggestions/contextResolver.js';
 import { SuggestionUI } from '../../src/js/suggestions/SuggestionUI.js';
 import { Ticker } from '../../src/js/utils/Ticker.js';
 
@@ -67,7 +69,8 @@ function wait(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 function fail(message) {
   const last = stages.length ? stages[stages.length - 1] : 'сценарий';
-  throw new Error(last + ': ' + message);
+  throw new Error(last + ': ' + message + '\n--- текст ---\n' + editor.value +
+    '\n--- каретка ' + editor.selectionStart);
 }
 
 /* ------------------------------------------------------------------ */
@@ -88,6 +91,10 @@ const popup = ui.root;
 let pendingUpdateFrame = 0;
 let lastAST = null;
 
+/* Текст последнего выполненного прохода подсказок: по нему стенд понимает,
+   что меню описывает уже текущий текст, а не предыдущий (см. waitFreshPass). */
+let passText = null;
+
 /* Тот же флаг, что в app.js: Tab — отступ, а не ввод, поэтому проход подсказок,
    вызванный табуляцией, пропускается; любая другая клавиша флаг снимает. */
 let skipSuggestionsOnce = false;
@@ -107,14 +114,23 @@ function scheduleSuggestions(flavor, ast, force = false) {
       return;
     }
 
-    const result = provider.update({
-      tokens: lexer.tokens,
-      ast,
-      cursorOffset: editor.selectionStart,
-      text: editor.value,
-      flavor,
-      force,
-    });
+    let result = null;
+    try {
+      result = provider.update({
+        tokens: lexer.tokens,
+        ast,
+        cursorOffset: editor.selectionStart,
+        text: editor.value,
+        flavor,
+        force,
+      });
+    } catch (error) {
+      // Упавший проход раньше молчал: подсказки просто не обновлялись.
+      check('подсказки: проход без исключения', false,
+        String(error && (error.stack || error)));
+      result = null;
+    }
+    passText = editor.value;
     if (result) ui.show(result);
     else ui.hide();
   });
@@ -266,16 +282,73 @@ stage('harness ready');
 check('стенд: поле ввода и меню подсказок созданы',
   !!editor && !!popup);
 
-function type(text, delay = 180) {
+/* Слот типа на уровне резолвера: позиция типа не зависит от AST — её задаёт
+   строка каретки. Здесь же ловится отступ: `typeStart` обязан указывать ровно
+   на символ после `:`, иначе Tab заменит не префикс вида, а кусок ключа. */
+{
+  const probe = '! как форма-тсд\nформа\n  операция = X\n    группа\n      поле#a1:';
+  const probeLexer = new YarbpLexer();
+  probeLexer.setInitialState(probe);
+  probeLexer.tokenize();
+  const probeAst = new YarbpParser(probeLexer).getAST();
+  const probeCtx = resolveContext(probeAst, probe.length, probe);
+
+  check('резолвер: «поле#a1:» — слот типа на ключе «поле»',
+    probeCtx?.slot === 'type' && probeCtx?.typeKey === 'поле',
+    JSON.stringify(probeCtx));
+  check('резолвер: тип начинается сразу после «:», а не с начала строки',
+    probeCtx?.typeStart === probe.length, String(probeCtx?.typeStart) +
+      ' вместо ' + probe.length);
+
+  const probeResult = provider.update({
+    tokens: probeLexer.tokens,
+    ast: probeAst,
+    cursorOffset: probe.length,
+    text: probe,
+    flavor: new YarbpFlavor('как форма-тсд'),
+    force: true,
+  });
+  const probeLabels = (probeResult?.suggestions || []).map(item => item.label);
+  const probeKinds = flexFormsSuggestions.types['поле']
+    .variants.map(variant => variant.label);
+  check('резолвер: в слоте типа весь словарь видов, включая латинский «color»',
+    probeLabels.length === probeKinds.length &&
+    probeKinds.every(kind => probeLabels.includes(kind)),
+    probeLabels.join(' | '));
+  check('резолвер: подстановка в слоте типа — только тип, без ключа и «=»',
+    probeResult?.prefix === '' && probeResult?.replace === true &&
+    probeResult?.replaceFrom === probeCtx?.typeStart,
+    JSON.stringify({ prefix: probeResult?.prefix,
+      replace: probeResult?.replace, from: probeResult?.replaceFrom }));
+}
+
+async function type(text, delay = 180) {
   const start = editor.selectionStart;
   const end = editor.selectionEnd;
   editor.setRangeText(text, start, end, 'end');
   fireInput();
-  return wait(delay);
+  await wait(delay);
+  await waitFreshPass();
 }
 
 function newline(indent, delay = 180) {
   return type('\n' + ' '.repeat(Math.max(0, indent)), delay);
+}
+
+/**
+ * Дождаться прохода подсказок, посчитанного по текущему тексту. Без этого
+ * стенд смотрит на состояние предыдущего прохода: `Ticker` считает подсказки
+ * с задержкой, и `labels()` сразу после ввода может описывать ещё старый
+ * текст — в старом стенде это давало «случайно подходящий» вариант и
+ * съеденный ввод при `Tab`.
+ */
+async function waitFreshPass(timeout = 1200) {
+  const attempts = Math.max(1, Math.ceil(timeout / 40));
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (passText === editor.value) return true;
+    await wait(40);
+  }
+  return passText === editor.value;
 }
 
 function press(key, options = {}, delay = 180) {
@@ -955,9 +1028,9 @@ stage('scenario: operations');
 /* ------------------------------------------------------------------ */
 /* 4. Операции, поля и таблица                                        */
 /* ------------------------------------------------------------------ */
-await complete('оп', 'операция =', 'операция 1');
+await complete('оп', 'операция', 'операция 1');
 await idIntoKey('a1');
-await type('Подобрать товар');
+await type(' = Подобрать товар');
 await newline(4);
 
 await complete('.при', '.приемник', 'операция 1: приемник');
@@ -967,9 +1040,38 @@ await newline(4);
 await complete('гр', 'группа', 'операция 1: группа');
 await expectHint('внутри группы 1');
 
-await complete('поле:ш', 'поле:штрихкод', 'группа 1: штрихкод');
+/* Ключ поля — атомарный токен: ни вида, ни `=` в варианте нет. Вид вводится
+   после `:` и подсказывается отдельным слотом типа. */
+await type('поле');
+opened = await waitState('list');
+items = labels();
+check('группа: «поле» стоит первым вариантом', opened && items[0] === 'поле',
+  items.join(' | '));
+check('группа: в меню нет вариантов с «:» и «=»',
+  !items.some(item => item.includes(':') || item.includes('=')),
+  items.join(' | '));
+
+await press('Tab', {}, 220);
+check('группа: подставлен только ключ «поле», без вида и «=»',
+  editor.value.endsWith('\n      поле'), JSON.stringify(editor.value.slice(-24)));
+
+await type(':');
+opened = await waitState('list');
+items = labels();
+const fieldKinds = flexFormsSuggestions.types['поле'].variants.map(v => v.label);
+check('поле: после «:» предложены виды поля',
+  opened && items.includes('штрихкод') && items.includes('надпись') &&
+  items.includes('выбор') && items.includes('число'), items.join(' | '));
+check('поле: в слоте типа только виды — ни ключей, ни «:», ни «=»',
+  !items.some(item => item.startsWith('.') || item.includes(':') ||
+    item.includes('=')), items.join(' | '));
+check('поле: предложены все виды и ничего лишнего',
+  items.length === fieldKinds.length &&
+  fieldKinds.every(kind => items.includes(kind)), items.join(' | '));
+
+await complete('ш', 'штрихкод', 'поле: вид');
 await idIntoKey('a1_f1');
-await type('Штрихкод');
+await type(' = Штрихкод');
 await newline(8);
 
 await complete('.х', '.хук', 'штрихкод: хук');
@@ -992,24 +1094,30 @@ await complete('.вы', '.вызывать', 'штрихкод: вызывать
 await type('a1');
 await newline(6);
 
-await complete('поле:н', 'поле:надпись', 'группа 1: товар');
+await complete('поле', 'поле', 'группа 1: товар');
+await type(':');
+await complete('н', 'надпись', 'поле: надпись');
 await idIntoKey('a1_f2');
-await type('Товар');
+await type(' = Товар');
 await newline(6);
 
-await complete('поле:н', 'поле:надпись', 'группа 1: характеристика');
+await complete('поле', 'поле', 'группа 1: характеристика');
+await type(':');
+await complete('н', 'надпись', 'поле: надпись');
 await idIntoKey('a1_f3');
-await type('Характеристика');
+await type(' = Характеристика');
 await newline(6);
 
-await complete('поле:ч', 'поле:число', 'группа 1: количество');
+await complete('поле', 'поле', 'группа 1: количество');
+await type(':');
+await complete('ч', 'число', 'поле: число');
 await idIntoKey('a1_f4');
-await type('Кол‑во');
+await type(' = Кол‑во');
 await newline(2);
 
-await complete('оп', 'операция =', 'операция 2');
+await complete('оп', 'операция', 'операция 2');
 await idIntoKey('a2');
-await type('Отправить результат');
+await type(' = Отправить результат');
 await newline(4);
 
 await complete('..пров', '..проверятьЗаполнение', 'операция 2: проверки');
@@ -1023,9 +1131,11 @@ await newline(4);
 await complete('гр', 'группа', 'операция 2: группа 1');
 await expectHint('внутри группы 2');
 
-await complete('поле:в', 'поле:выбор', 'группа 2: магазин');
+await complete('поле', 'поле', 'группа 2: магазин');
+await type(':');
+await complete('в', 'выбор', 'поле: выбор');
 await idIntoKey('a2_f1');
-await type('Магазин');
+await type(' = Магазин');
 await newline(8);
 
 await complete('.т', '.тип', 'магазин: тип');
@@ -1064,9 +1174,9 @@ await newline(4);
 await complete('гр', 'группа', 'операция 2: группа 2');
 await expectHint('внутри группы 3');
 
-await complete('табл', 'таблица =', 'группа 3: таблица');
+await complete('табл', 'таблица', 'группа 3: таблица');
 await idIntoKey('a2_t1');
-await type('Товары в заказе');
+await type(' = Товары в заказе');
 await newline(8);
 
 await complete('.ред', '.редактируемая', 'таблица: редактируемая');
@@ -1082,9 +1192,10 @@ await complete('.и', '.имя', 'колонка 1: имя');
 await type('Товар');
 await newline(10);
 
-await complete('.приемник:Справочник.Н', '.приемник:Справочник.Номенклатура',
-  'колонка 1: приемник');
-await type('Номенклатура');
+await complete('.приемник', '.приемник', 'колонка 1: приемник');
+await type(':');
+await complete('Справочник.Н', 'Справочник.Номенклатура', 'колонка 1: тип приемника');
+await type(' = Номенклатура');
 await newline(10);
 
 await complete(':', ':', 'таблица: колонка 2');
@@ -1092,9 +1203,11 @@ await complete('.и', '.имя', 'колонка 2: имя');
 await type('Характеристика');
 await newline(10);
 
-await complete('.приемник:Справочник.Х', '.приемник:Справочник.ХарактеристикиНоменклатуры',
-  'колонка 2: приемник');
-await type('Характеристика');
+await complete('.приемник', '.приемник', 'колонка 2: приемник');
+await type(':');
+await complete('Справочник.Х', 'Справочник.ХарактеристикиНоменклатуры',
+  'колонка 2: тип приемника');
+await type(' = Характеристика');
 await newline(10);
 
 await complete(':', ':', 'таблица: колонка 3');
@@ -1102,9 +1215,10 @@ await complete('.и', '.имя', 'колонка 3: имя');
 await type('Кол‑во');
 await newline(10);
 
-await complete('.приемник:Число', '.приемник:Число(15,3)',
-  'колонка 3: приемник');
-await type('Количество');
+await complete('.приемник', '.приемник', 'колонка 3: приемник');
+await type(':');
+await complete('Число', 'Число(15,3)', 'колонка 3: тип приемника');
+await type(' = Количество');
 await newline(0);
 
 stage('scenario: macros');
@@ -1250,6 +1364,55 @@ check('IR: таблица собрана поколоночно',
     именаВПриемнике: table['именаВПриемнике'],
     типы: table['типы'],
   }) : 'нет таблицы');
+
+stage('scenario: type slot');
+/* ------------------------------------------------------------------ */
+/* 7. Слот типа: в части ключа после «:» и в значении «.тип» живут     */
+/*    только типы; где словаря типов нет — чип «укажите тип».          */
+/* ------------------------------------------------------------------ */
+editor.value = '! как форма-тсд\nформа\n  операция#a1 = Подобрать товар\n' +
+  '    группа\n      поле#a1_f1:';
+editor.setSelectionRange(editor.value.length, editor.value.length);
+fireInput();
+opened = await waitState('list');
+items = labels();
+const kinds = flexFormsSuggestions.types['поле'].variants.map(v => v.label);
+check('слот типа: после «поле:» — только виды поля, ключи не подмешиваются',
+  opened && items.length === kinds.length && kinds.every(kind => items.includes(kind)) &&
+  !items.some(item => item.startsWith('.')), items.join(' | '));
+
+/* Вид можно поправить, не стирая набранное: Tab заменяет весь префикс типа. */
+await type('шт');
+await waitLabels('штрихкод');
+await press('Tab', {}, 220);
+check('слот типа: Tab заменил набранный префикс вида целиком',
+  editor.value.endsWith('поле#a1_f1:штрихкод'),
+  JSON.stringify(editor.value.slice(-24)));
+
+editor.value = '! как форма-тсд\nформа\n  операция#a1 = Подобрать товар\n' +
+  '    группа\n      поле#a1_f1:штрихкод = Штрихкод\n        .тип Справочник.Н';
+editor.setSelectionRange(editor.value.length, editor.value.length);
+fireInput();
+await waitLabels('Справочник.Номенклатура');
+items = labels();
+check('слот типа: у «.тип » предложены типы 1С',
+  items.includes('Справочник.Номенклатура') && items.includes('Число(15,3)'),
+  items.join(' | '));
+
+await press('Tab', {}, 220);
+check('слот типа: Tab подставил тип в значение «.тип»',
+  editor.value.endsWith('.тип Справочник.Номенклатура'),
+  JSON.stringify(editor.value.slice(-32)));
+
+/* У операции нет словаря типов: список ключей здесь был бы обманом. */
+editor.value = '! как форма-тсд\nформа\n  операция:';
+editor.setSelectionRange(editor.value.length, editor.value.length);
+fireInput();
+await wait(300);
+check('слот типа: без словаря типов — чип, а не список ключей',
+  menuState() === 'hint', menuState() + ': ' + labels().join(' | '));
+check('слот типа: чип просит указать тип', hintText() === 'укажите тип',
+  hintText());
 
 stage('scenario: ui form');
 /* ------------------------------------------------------------------ */

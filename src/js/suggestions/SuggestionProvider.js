@@ -5,6 +5,10 @@ import { resolveContext } from './contextResolver.js';
 // Hint-режим: короткая пиктограмма раскрытия + клавиша.
 const HINT = '▼ Alt';
 
+// Слот типа без словаря: подсказывать нечего, но и молчать нельзя — иначе
+// пользователь ищет список ключей там, где место только типу.
+const TYPE_HINT = 'укажите тип';
+
 export class SuggestionProvider {
   constructor() {
     this.fileCatalog = null;
@@ -325,6 +329,10 @@ export class SuggestionProvider {
       return null;
     }
 
+    if (ctx.slot === 'type') {
+      return this.resolveTypeContext(ctx, config, text, cursorOffset, language);
+    }
+
     if (ctx.slot === 'key' && node) {
       const filtered = this.matchVariants(node.variants ?? [], word, language);
       if (!filtered.length) return null;
@@ -364,6 +372,49 @@ export class SuggestionProvider {
     }
 
     return null;
+  }
+
+  /**
+   * Слот типа: каретка внутри второй части ключа (`поле:штрих|`,
+   * `.приемник:Число(15,3|`). Подсказываем только тип — ключ, `=` и значение
+   * пользователь пишет сам. Если типов для этой позиции нет, вместо списка
+   * ключей показываем честную подсказку «укажите тип».
+   */
+  resolveTypeContext(ctx, config, text, cursorOffset, language = null) {
+    const typeStart = ctx.typeStart ?? cursorOffset;
+    const prefix = text.slice(typeStart, cursorOffset);
+    const vocab = this.typeVocabulary(config, ctx.typeKey);
+    const variants = this.matchVariants(vocab?.variants ?? [], prefix, language);
+
+    if (!variants.length) {
+      return {
+        suggestions: [],
+        hint: TYPE_HINT,
+        blockDoc: '',
+        replaceFrom: cursorOffset,
+        replace: false,
+        prefix: '',
+        mode: 'hint',
+      };
+    }
+
+    return {
+      suggestions: variants,
+      blockDoc: vocab.blockDoc || '',
+      replaceFrom: typeStart,
+      replace: true,
+      prefix,
+      mode: 'list',
+    };
+  }
+
+  // Типы позиции: ключ словаря без ида (`поле#a1` → `поле`) и без точек-префиксов.
+  typeVocabulary(config, key) {
+    const types = config?.types;
+    if (!types || !key) return null;
+
+    const name = this.normalize(String(key).replace(/#.*$/, ''));
+    return types[name] || types[name.replace(/^\.+/, '')] || null;
   }
 
   // Словарь для текущего контейнера.

@@ -8,6 +8,19 @@ export function resolveContext(ast, cursorOffset, text) {
   const node = found?.node ?? null;
   const path = found?.path ?? [root];
 
+  // Каретка внутри типа — второй части ключа (`поле:штрих|`): это отдельный
+  // слот, а не ключ. Иначе подсказки склеивают ключ с типом и `=`.
+  const type = typeSlotAt(text, cursorOffset);
+  if (type) {
+    return withMeta(
+      { parentKey: null, childKey: null, slot: 'type', outerKey: null, ...type },
+      path, node, text, cursorOffset);
+  }
+
+  // Ид в ключе (`поле#a1_f1`): каретка всё ещё в ключе, а не в значении. Подсказывать
+  // нечего — иначе вариант «значения» заменит уже набранный ид.
+  if (node && isIdTail(text, node.position.end, cursorOffset)) return null;
+
   let parentNode = null;
   if (node) {
     parentNode = findObjectParent(path, node);
@@ -72,14 +85,7 @@ export function resolveContext(ast, cursorOffset, text) {
   }
 
   // Ключ с типом (`поле:штрихкод`, `.приемник:Справочник.Номенклатура`): лексер уже отделил тип, но пользователь всё ещё…
-  const keyTail = text.slice(node.position.end, cursorOffset);
-  if (keyTail.startsWith(':') && !keyTail.includes('=') &&
-      !keyTail.includes('\n') && !keyTail.includes(' ')) {
-    return withMeta(
-      { parentKey, childKey: null, slot: 'key', outerKey: null },
-      path, node, text, cursorOffset);
-  }
-
+  // Тип разбирается первым (выше), здесь остаётся только ключ.
   if (node.valueType !== 'OBJECT' && node.valueType !== 'ARRAY') {
     const segment = text.slice(node.position.end, cursorOffset);
     const cursorOnNewLine = segment.includes('\n');
@@ -168,6 +174,40 @@ function nearestNamedNode(path, startIndex) {
     if (item.nodeType === 'MEANING' && item.key) return item;
   }
   return null;
+}
+
+// Хвост ключа с идом: `#a1_f1` — без пробелов, `=` и типа.
+const ID_TAIL = /^#[^\s=:]*$/u;
+
+/** Каретка внутри ида ключа (`поле#a1|`), а не в значении. */
+function isIdTail(text, from, to) {
+  if (from == null || to <= from) return false;
+  return ID_TAIL.test(text.slice(from, to));
+}
+
+// `<ключ>:<тип>` — ключ одним словом (без пробелов и `=`), тип без пробелов и `=`.
+const TYPE_LINE = /^[ \t]*([^\s=:#][^\s=:]*)(?::([^\s=:]*))$/u;
+
+/**
+ * Ключ с типом в начале строки: `<отступ><ключ>:<тип>`, где после `:` нет
+ * пробелов и `=` — каретка ещё внутри типа. Такая позиция отдаётся отдельным
+ * слотом `type`: тип — самостоятельный токен разметки (`поле:штрихкод`,
+ * `.приемник:Справочник.Номенклатура`), и подсказывать нужно только его.
+ */
+function typeSlotAt(text, cursorOffset) {
+  const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
+  const lineBefore = text.slice(lineStart, cursorOffset);
+  const match = lineBefore.match(TYPE_LINE);
+  if (!match) return null;
+
+  // `поле#a1_f1:штрихкод` — ид живёт в ключе, словарю нужен сам ключ;
+  // без букв (`12:30`) это значение, а не ключ с типом.
+  const key = match[1].replace(/#.*$/, '');
+  if (!/[A-Za-zА-Яа-яЁё]/.test(key)) return null;
+
+  // Тип начинается сразу после `:`; отступ строки уже внутри match[0].
+  const tail = match[2] ?? '';
+  return { typeKey: key, typeStart: lineStart + match[0].length - tail.length };
 }
 
 /** Позиция первого символа значения после ключа (`= ` или отступ строки). */
