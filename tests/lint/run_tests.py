@@ -5,7 +5,9 @@
     python yarbp/tests/lint/run_tests.py
 
 Проверяется:
-  - правила на синтетических примерах (lint.html);
+  - правила на синтетических примерах (lint.html), включая пустые строки
+    между объектами (`style/object-gap`) и отступы по вложенности AST
+    (`style/indent`);
   - весь корпус notes/cases, tests/converters/cases, notes/examples:
     ни одной ошибки, формат безопасен и идемпотентен;
   - CLI (позже в этом файле).
