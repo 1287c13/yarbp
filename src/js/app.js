@@ -27,6 +27,16 @@ const STORAGE_LAYOUT_MODE = 'layoutMode';
 
 const LAYOUT_MODES = ['auto', 'horizontal', 'vertical'];
 
+// Предзагрузка флейворов. Простой (requestIdleCallback) ждём не дольше
+// PREFETCH_IDLE_TIMEOUT_MS, а страховочный таймер нужен там, где кадров нет
+// вовсе — скрытая вкладка, iframe в тестах.
+const PREFETCH_IDLE_TIMEOUT_MS = 500;
+const PREFETCH_FALLBACK_MS = 1200;
+
+// Плашку «загрузка предпросмотра» показываем, только если модуль рендерера не
+// пришёл за это время: на кэшированном переключении она иначе мигала бы.
+const RENDER_LOADING_DELAY_MS = 150;
+
 function getSavedLayoutMode() {
   const saved = readStored(STORAGE_LAYOUT_MODE);
   return LAYOUT_MODES.includes(saved) ? saved : 'auto';
@@ -296,9 +306,48 @@ function updateStatus(code, parserDiagnostics = []) {
   editorStatus.title = message;
 }
 
+// Плашка «Загрузка предпросмотра…» в панели результата.
+//
+// Пока модуль рендерера едет, панель пустая: переключение на тяжёлый флейвор
+// выглядит как зависание, хотя редактор просто ждёт сеть. Плашка говорит, что
+// происходит, и снимается сама, когда рендерер пришёл (или упал).
+let renderLoadingToken = 0;
+
+function clearRenderStatus() {
+  renderLoadingToken++;
+  const renderPane = renderTextarea ? renderTextarea.closest('#render-pane') : null;
+  if (!renderPane) return;
+  renderPane.querySelectorAll('.render-status').forEach(element => element.remove());
+}
+
+function showRenderLoading() {
+  const renderPane = renderTextarea ? renderTextarea.closest('#render-pane') : null;
+  if (!renderPane) return () => {};
+
+  // Токен: быстрое переключение флейворов не должно оставлять чужую плашку —
+  // таймер прошлого запроса проверяет, что он всё ещё актуален.
+  const token = ++renderLoadingToken;
+  let box = null;
+  const timer = setTimeout(() => {
+    if (token !== renderLoadingToken) return;
+    box = document.createElement('div');
+    box.className = 'render-status';
+    box.setAttribute('role', 'status');
+    box.textContent = 'Загрузка предпросмотра…';
+    renderPane.appendChild(box);
+  }, RENDER_LOADING_DELAY_MS);
+
+  return () => {
+    clearTimeout(timer);
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+    box = null;
+  };
+}
+
 function cleanupRenderer() {
   rendererLoadGeneration++;
   pendingRendererName = null;
+  clearRenderStatus();
 
   const renderer = YarbpAppGlobals.renderer;
   if (renderer && typeof renderer.destroy === 'function') {
@@ -330,7 +379,10 @@ let flavorPrefetchStarted = false;
 let skipSuggestionsOnce = false;
 
 // Фоновая догрузка остальных флейворов. Выбранный конвертер уже отрисован;
-// остальные приходят по одному после `load`, чтобы не спорить с первым экраном.
+// остальные приходят фоном после первой отрисовки — не по событию `load`:
+// `load` ждёт ещё и шрифты с картинками, и на медленной сети клик по «Форма ТСД»
+// успевал обогнать предзагрузку. Панель оставалась пустой, пока ехали ~300 КБ
+// модулей самого тяжёлого флейвора.
 function scheduleFlavorPrefetch(flavor) {
   if (flavorPrefetchStarted) return;
   flavorPrefetchStarted = true;
@@ -349,7 +401,13 @@ function scheduleFlavorPrefetch(flavor) {
   document.documentElement.dataset.flavorPrefetch = 'waiting';
 
   const start = () => {
+    if (document.documentElement.dataset.flavorPrefetch !== 'waiting') return;
+    // Метка для замеров: по ней startup-стенд отличает ресурсы первого экрана от
+    // фоновых (см. tests/perf/perf.html).
+    document.documentElement.dataset.flavorPrefetchStart =
+      String(Math.round(performance.now()));
     document.documentElement.dataset.flavorPrefetch = 'loading';
+
     prefetchFlavors({ exclude })
       .then(results => {
         const failed = results.filter(result => result.status === 'rejected');
@@ -366,17 +424,17 @@ function scheduleFlavorPrefetch(flavor) {
 
   const startWhenIdle = () => {
     if (typeof window.requestIdleCallback === 'function') {
-      window.requestIdleCallback(start, { timeout: 1000 });
+      window.requestIdleCallback(start, { timeout: PREFETCH_IDLE_TIMEOUT_MS });
     } else {
-      window.setTimeout(start, 200);
+      window.setTimeout(start, 100);
     }
   };
 
-  if (document.readyState === 'complete') {
-    window.setTimeout(startWhenIdle, 100);
-  } else {
-    window.addEventListener('load', () => window.setTimeout(startWhenIdle, 100), { once: true });
-  }
+  // Два кадра: первый ещё не гарантирует, что отрисовка состоялась, второй идёт
+  // уже после неё. Страховка таймером — для скрытой вкладки и iframe: там кадров
+  // может не быть вовсе, а предзагрузка обязана случиться.
+  requestAnimationFrame(() => requestAnimationFrame(startWhenIdle));
+  window.setTimeout(start, PREFETCH_FALLBACK_MS);
 }
 
 function instantiateRenderer(flavor, RendererClass) {
@@ -402,15 +460,20 @@ function startRenderer(flavor, RendererClass) {
 
   pendingRendererName = flavor.flavorName;
   const generation = ++rendererLoadGeneration;
+  // Обычно модуль уже предзагружен и плашка не успевает появиться; она нужна
+  // тому, кто кликнул раньше фоновой догрузки.
+  const hideLoading = showRenderLoading();
 
   flavor.loadRenderer()
     .then(LoadedRenderer => {
+      hideLoading();
       if (generation !== rendererLoadGeneration) return;
       if (YarbpAppGlobals.flavor !== flavor || YarbpAppGlobals.renderer) return;
       pendingRendererName = null;
       instantiateRenderer(flavor, LoadedRenderer);
     })
     .catch(error => {
+      hideLoading();
       if (generation === rendererLoadGeneration) pendingRendererName = null;
       console.error('[app] renderer load failed:', error);
     });

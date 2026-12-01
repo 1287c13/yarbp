@@ -65,26 +65,30 @@ function loadFlavorRenderer(flavorData) {
   return pending;
 }
 
-// Фоновая догрузка остальных конвертеров: по одному, после первого рендера.
+// Фоновая догрузка остальных конвертеров: параллельно, после первого рендера.
+//
+// Параллельно, а не по одному: рендерер тянет свои подмодули цепочкой
+// (`renderer.js` → `page.js` → `runtime.js` — три уровня), и последовательный
+// обход складывал задержки звеньев. При задержке 250 мс до сервера «Форма ТСД»
+// (последняя в списке, ~300 КБ) приезжала только через десять секунд после
+// старта — то есть клик по ней почти всегда обгонял предзагрузку. Параллельные
+// импорты дают всем конвертерам один и тот же старт: их цепочки едут
+// одновременно, и весь фон укладывается в три задержки независимо от числа
+// флейворов. Модули вычисляются по мере прихода; каждый — отдельная задача
+// (десятки миллисекунд), ввод не блокируется.
+//
 // `exclude` — id уже показанного конвертера; его рендерер не загружаем повторно.
 export async function prefetchFlavors(options = {}) {
   const exclude = options && options.exclude ? String(options.exclude) : '';
-  const dynamicFlavors = CONVERTER_DEFINITIONS
+  const pending = CONVERTER_DEFINITIONS
     .filter(converter => typeof converter.loadRenderer === 'function' &&
-      converter.id !== exclude);
+      converter.id !== exclude)
+    .map(converter => loadFlavorRenderer(converter));
 
-  const results = [];
-  for (const converter of dynamicFlavors) {
-    try {
-      const value = await loadFlavorRenderer(converter);
-      results.push({ status: 'fulfilled', value });
-    } catch (reason) {
-      results.push({ status: 'rejected', reason });
-    }
-    // Дадим браузеру кадр между импортами: фон не должен спорить с вводом.
-    await new Promise(resolve => setTimeout(resolve, 0));
-  }
-  return results;
+  const settled = await Promise.allSettled(pending);
+  return settled.map(result => result.status === 'fulfilled'
+    ? { status: 'fulfilled', value: result.value }
+    : { status: 'rejected', reason: result.reason });
 }
 
 export class YarbpFlavor {

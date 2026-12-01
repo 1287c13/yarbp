@@ -1108,6 +1108,46 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     check('флейворы: остальные рендереры догружены в фоне',
       prefetchState === 'done', String(prefetchState));
 
+    // Самый тяжёлый флейвор — «Форма ТСД» (~300 КБ, рендерер тянет три уровня
+    // модулей: renderer → page → runtime). Он должен быть в предзагрузке
+    // целиком: иначе клик по примеру в сайдбаре ждёт сеть и выглядит как
+    // зависание панели результата.
+    const resources = view.performance.getEntriesByType('resource')
+      .map(entry => entry.name);
+    const heavyModules = ['renderer.js', 'converter.js', 'page.js', 'runtime.js',
+      'markup.js', 'styles.js', 'mock-server.js'];
+    const missing = heavyModules.filter(name =>
+      !resources.some(url => url.endsWith('/converters/flexforms/' + name)));
+    check('флейворы: «Форма ТСД» предзагружена целиком',
+      missing.length === 0, 'не приехали: ' + missing.join(', '));
+
+    const converterModules = () => view.performance.getEntriesByType('resource')
+      .filter(entry => entry.name.includes('/js/converters/')).length;
+
+    // Переключение на предзагруженный флейвор не должно тянуть модули: всё уже
+    // в памяти, панель результата обязана наполниться без ожидания сети.
+    const modulesBeforeSwitch = converterModules();
+    const tsdItem = [...doc.querySelectorAll('.file-item')]
+      .find(node => node.textContent.includes('Форма ТСД'));
+    check('флейворы: в сайдбаре есть «Форма ТСД»', !!tsdItem);
+
+    let tsdPane = null;
+    if (tsdItem) {
+      tsdItem.click();
+      for (let attempt = 0; attempt < 100 && !tsdPane; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        tsdPane = doc.querySelector('#render-pane .ff-render-container');
+      }
+    }
+
+    check('флейворы: «Форма ТСД» отрисовалась в панели результата', !!tsdPane,
+      tsdPane ? '' : doc.getElementById('render-pane')?.innerHTML.slice(0, 120) || 'нет панели');
+    check('флейворы: переключение не грузит модули из сети',
+      converterModules() === modulesBeforeSwitch,
+      'было ' + modulesBeforeSwitch + ', стало ' + converterModules());
+    check('флейворы: плашки «загрузка» после рендера нет',
+      !doc.querySelector('#render-pane .render-status'));
+
     const editor = doc.getElementById('code-textarea');
     const layer = doc.getElementById('highlight-div');
     const appCode = join(

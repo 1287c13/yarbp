@@ -63,15 +63,28 @@
     resultBox.textContent = 'APP LOAD FAIL';
     document.title = 'PERF FAIL';
   } else {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    // Ждём, пока фоновая предзагрузка закончится: иначе «фон» в отчёте — это то,
+    // что успело начаться к моменту замера, и цифра гуляет от прогона к прогону.
+    const settledStates = ['done', 'partial', 'error', 'skipped'];
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const state = frame.contentDocument &&
+        frame.contentDocument.documentElement.dataset.flavorPrefetch;
+      if (settledStates.includes(state)) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
     const win = frame.contentWindow;
     const nav = win.performance.getEntriesByType('navigation')[0] || {};
     const resources = win.performance.getEntriesByType('resource');
     const loadEnd = Number(nav.loadEventEnd) > 0 ? nav.loadEventEnd : Infinity;
-    // Ресурсы первого экрана — те, что начались до load; остальные пришли
-    // фоновым prefetch уже после готовности интерфейса.
-    const firstScreen = resources.filter(item => !item.startTime || item.startTime <= loadEnd);
-    const background = resources.filter(item => item.startTime > loadEnd);
+    // Граница «первый экран / фоновый prefetch» — метка старта предзагрузки:
+    // редактор ставит её после первой отрисовки, а не по `load` (тот ждёт ещё и
+    // шрифты с картинками). Без метки границей остаётся `load`.
+    const prefetchStart = Number(
+      win.document.documentElement.dataset.flavorPrefetchStart);
+    const boundary = prefetchStart > 0 ? prefetchStart : loadEnd;
+    const firstScreen = resources.filter(item => !item.startTime || item.startTime <= boundary);
+    const background = resources.filter(item => item.startTime > boundary);
     const sum = (items, field) =>
       items.reduce((total, item) => total + (item[field] || 0), 0);
 
@@ -80,6 +93,7 @@
         navigationMs: round(nav.duration || 0),
         domContentLoadedMs: round(nav.domContentLoadedEventEnd || 0),
         loadMs: round(nav.loadEventEnd || 0),
+        prefetchStartMs: prefetchStart > 0 ? round(prefetchStart) : null,
         resources: firstScreen.length,
         decodedBytes: sum(firstScreen, 'decodedBodySize'),
         transferBytes: sum(firstScreen, 'transferSize'),
