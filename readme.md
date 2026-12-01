@@ -704,7 +704,7 @@ python tests/files/run_tests.py       # localStorage и экспорт/импо�
 python tests/autocomplete/run_tests.py # словарь подсказок
 python tests/converters/run_tests.py  # smoke: json, xml, proto, ui, bpmn, форма
 python tests/flexforms/run_tests.py   # флейвор «форма-ТСД»
-python tests/perf/run_tests.py        # бюджеты разбора и подсветки
+python tests/perf/run_tests.py        # пайплайн ~1000 строк против baseline (минимум, 10 прогонов)
 ```
 
 У `tests/flexforms` внешних зависимостей нет: только Python 3 и Chrome/Edge для
