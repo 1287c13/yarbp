@@ -92,7 +92,7 @@ export function lintParsed(options = {}) {
       text, tokens, ast, lexerDiagnostics, parserDiagnostics,
       knownFlavors, flavor, extraDiagnostics, config, hasBom,
     }),
-    ...collectStyleDiagnostics({ text, tokens, config }),
+    ...collectStyleDiagnostics({ text, tokens, ast, config }),
   ];
 
   if (parserError) {

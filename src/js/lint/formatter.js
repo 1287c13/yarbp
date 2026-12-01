@@ -1,8 +1,9 @@
 import { YarbpLexer } from '../core/YarbpLexer.js';
 import { YarbpParser } from '../core/YarbpParser.js';
 import { DEFAULT_INDENT } from './meta.js';
+import { collectObjectGaps, collectStructure } from './structure.js';
 import {
-  buildLineStarts, lineBounds, lineIndexAt, lineIsProtected, protectedRanges,
+  buildLineStarts, lineBounds, lineIsProtected, protectedRanges,
 } from './text.js';
 
 function lex(text) {
@@ -62,36 +63,34 @@ function applyWhitespace(text, indentWidth) {
   return lines.join('\n');
 }
 
-function computeDepths(text, tokens) {
-  const starts = buildLineStarts(text);
-  const depths = new Map();
-  let depth = 0;
+// Недостающие пустые строки между объектами: существующие не трогаем —
+// лишние (больше двух) разбирает отдельное правило style/blank-lines.
+function applyObjectGaps(text) {
+  const gaps = collectObjectGaps(parse(text).ast, text);
+  if (!gaps.length) return text;
 
-  for (const token of tokens) {
-    const index = lineIndexAt(starts, token.start ?? 0);
-
-    if (token.type === 'SCOPE_OUT') {
-      depth = Math.max(0, depth - 1);
-      if (!depths.has(index)) depths.set(index, depth);
-      continue;
-    }
-
-    if (token.type === 'SCOPE_IN') {
-      if (!depths.has(index)) depths.set(index, depth);
-      depth += 1;
-      continue;
-    }
-
-    if (!depths.has(index)) depths.set(index, depth);
+  const insert = new Map();
+  for (const gap of gaps) {
+    insert.set(gap.line, (insert.get(gap.line) || 0) + gap.missing);
   }
 
-  return { starts, depths };
+  const lines = text.split('\n');
+  const result = [];
+  for (let index = 0; index < lines.length; index++) {
+    const extra = insert.get(index) || 0;
+    for (let count = 0; count < extra; count++) result.push('');
+    result.push(lines[index]);
+  }
+  return result.join('\n');
 }
 
 function reindent(text, indentWidth) {
+  const parsed = parse(text);
+  if (!parsed.ast) return text;
+
   const tokens = lex(text).tokens;
   const ranges = protectedRanges(tokens, text);
-  const { starts, depths } = computeDepths(text, tokens);
+  const { starts, lineDepths } = collectStructure(parsed.ast, text);
   const lines = [];
 
   for (let index = 0; index < starts.length; index++) {
@@ -106,8 +105,15 @@ function reindent(text, indentWidth) {
       continue;
     }
 
+    // Строки без узла (комментарии, продолжения значений) сохраняют авторский
+    // отступ: пустая строка или сдвиг комментария — не то, что просил формат.
+    const depth = lineDepths.get(index);
+    if (depth === undefined) {
+      lines.push(raw);
+      continue;
+    }
+
     const content = raw.replace(/^[ \t]+/, '');
-    const depth = Math.max(0, depths.get(index) || 0);
     lines.push(' '.repeat(depth * indentWidth) + content);
   }
 
@@ -121,8 +127,9 @@ function finish(text) {
 
 /**
  * Безопасное автоформатирование: пробелы в конце строк, финальный перевод
- * строки, табы в отступе и (по умолчанию) выравнивание отступов по глубине
- * scope-токенов. Code-блоки и многострочные значения не трогаются.
+ * строки, табы в отступе, пустые строки между объектами и (по умолчанию)
+ * выравнивание отступов по вложенности AST. Code-блоки, многострочные значения
+ * и авторские отступы комментариев не трогаются.
  */
 export function formatDocument(text, options = {}) {
   const raw = String(text ?? '');
@@ -137,7 +144,7 @@ export function formatDocument(text, options = {}) {
   let reindented = false;
 
   if (reindentEnabled) {
-    const candidate = finish(reindent(working, indentWidth));
+    const candidate = finish(applyObjectGaps(reindent(working, indentWidth)));
     if (!verify || (verifiable && sameAst(original.ast, parse(candidate).ast))) {
       working = candidate;
       reindented = true;
@@ -149,7 +156,7 @@ export function formatDocument(text, options = {}) {
 
   if (!verified && reindentEnabled) {
     // Откат к правкам, которые не меняют структуру: только пробелы/табы/EOF.
-    formatted = finish(applyWhitespace(normalized, indentWidth));
+    formatted = finish(applyObjectGaps(applyWhitespace(normalized, indentWidth)));
     verified = !verify || (verifiable && sameAst(original.ast, parse(formatted).ast));
     reindented = false;
   }

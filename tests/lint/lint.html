@@ -138,9 +138,89 @@
     check('форматтер: code-блок не изменён',
       codeFormatted.text.includes('\tconst x = 1;   '), JSON.stringify(codeFormatted.text));
 
+    /* --- Пустые строки между объектами ------------------------------- */
+    const topGap = lintText([
+      '! as ast', 'a', '  .x 1', 'b', '  .y 2', '',
+    ].join('\n'), { knownFlavors: SELF_KNOWN_FLAVORS });
+    const topGapItem = topGap.diagnostics.find(item => item.ruleId === 'style/object-gap');
+    check('разные типы верхнего уровня: две пустые строки',
+      !!topGapItem && topGapItem.line === 4 &&
+        topGapItem.message.includes('разных типов'), JSON.stringify(topGap.diagnostics));
+    check('разные типы верхнего уровня: пропущено две строки',
+      !!topGapItem && topGapItem.fix && topGapItem.fix.edits[0].text === '\n\n',
+      JSON.stringify(topGapItem && topGapItem.fix));
+
+    const sameGap = lintText([
+      '! as ast', 'a 1', 'a 2', '',
+    ].join('\n'), { knownFlavors: SELF_KNOWN_FLAVORS });
+    const sameGapItem = sameGap.diagnostics.find(item => item.ruleId === 'style/object-gap');
+    check('один тип верхнего уровня: хватает одной пустой строки',
+      !!sameGapItem && sameGapItem.line === 3 &&
+        sameGapItem.fix.edits[0].text === '\n', JSON.stringify(sameGap.diagnostics));
+
+    const nestedGap = lintText([
+      '! as ast', 'a', '  группа', '    .внутри 1', '  .y 3', '',
+    ].join('\n'), { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('второй уровень: после многострочного объекта нужна пустая строка',
+      nestedGap.diagnostics.some(item =>
+        item.ruleId === 'style/object-gap' && item.line === 5),
+      JSON.stringify(nestedGap.diagnostics));
+
+    const nestedFlat = lintText([
+      '! as ast', 'a', '  .x 1', '  .y 2', '',
+    ].join('\n'), { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('второй уровень: однострочные свойства идут подряд',
+      !nestedFlat.diagnostics.some(item => item.ruleId === 'style/object-gap'),
+      JSON.stringify(nestedFlat.diagnostics));
+
+    const deepFlat = lintText([
+      '! as ast', 'a', '  .x', '    ..p 1', '    ..q 2', '',
+    ].join('\n'), { knownFlavors: SELF_KNOWN_FLAVORS });
+    check('третий уровень и глубже: пустые строки не проверяются',
+      !deepFlat.diagnostics.some(item => item.ruleId === 'style/object-gap'),
+      JSON.stringify(deepFlat.diagnostics));
+
+    const gapFormatted = formatDocument([
+      '! as ast', 'a', '  .x 1', 'b', '  .y 2', '',
+    ].join('\n'));
+    check('форматтер: вставляет пустые строки между объектами',
+      gapFormatted.text === '! as ast\na\n  .x 1\n\n\nb\n  .y 2\n',
+      JSON.stringify(gapFormatted.text));
+    check('форматтер: пустые строки — безопасно и идемпотентно',
+      gapFormatted.verified === true &&
+        formatDocument(gapFormatted.text).text === gapFormatted.text);
+
+    /* --- Отступы ------------------------------------------------------ */
+    const indentBad = lintText('! as ast\na\n   .x 1\n', { knownFlavors: SELF_KNOWN_FLAVORS });
+    const indentItem = indentBad.diagnostics.find(item => item.ruleId === 'style/indent');
+    check('отступ не по вложенности найден',
+      !!indentItem && indentItem.line === 3 && indentItem.fix.edits[0].text === '  ',
+      JSON.stringify(indentBad.diagnostics));
+
+    const indentFixed = formatDocument('! as ast\na\n   .x 1\n');
+    check('форматтер: выравнивает отступ по вложенности',
+      indentFixed.text === '! as ast\na\n  .x 1\n' && indentFixed.verified === true,
+      JSON.stringify(indentFixed));
+
+    // Массив: элемент `путь` на уровень глубже массива `..пути`, вложенный
+    // `метод` — ещё на уровень. Scope-токены лексера здесь врут, AST — нет.
+    const arraySample = [
+      '! как openapi', '', 'api = X', '  ..пути', '    путь = /a',
+      '      метод = get .ответ 200', '', '    путь = /b',
+      '      метод = get .ответ 200', '',
+    ].join('\n');
+    const arrayReport = lintText(arraySample, {
+      knownFlavors: [...SELF_KNOWN_FLAVORS, 'openapi'],
+    });
+    check('массив: элемент и его потомки не считаются сдвинутыми',
+      !arrayReport.diagnostics.some(item =>
+        item.ruleId === 'style/indent' || item.ruleId === 'style/object-gap'),
+      JSON.stringify(arrayReport.diagnostics));
+
     check('реестр правил: есть ключевые правила',
       !!LINT_RULES['core/duplicate-key'] && !!LINT_RULES['style/final-newline'] &&
-      !!LINT_RULES['style/whitespace-only-line'] && !!LINT_RULES['core/unknown-flavor']);
+      !!LINT_RULES['style/whitespace-only-line'] && !!LINT_RULES['core/unknown-flavor'] &&
+      !!LINT_RULES['style/object-gap'] && !!LINT_RULES['style/indent']);
 
     resultBox.textContent = checks.join('\n') + '\n';
     document.title = failed ? 'LINT FAIL' : 'LINT PASS';

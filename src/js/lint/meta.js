@@ -49,6 +49,12 @@ export const LINT_RULES = Object.freeze({
   'style/blank-lines': {
     severity: 'info', fixable: false, defaultOff: true, title: 'Пустые строки подряд',
   },
+  'style/object-gap': {
+    severity: 'warning', fixable: true, title: 'Пустые строки между объектами',
+  },
+  'style/indent': {
+    severity: 'warning', fixable: true, title: 'Отступ не по вложенности',
+  },
 });
 
 export const DEFAULT_INDENT = 2;

@@ -1,8 +1,25 @@
 import { DEFAULT_INDENT, DEFAULT_LINE_LENGTH, isRuleEnabled } from './meta.js';
+import { collectObjectGaps, collectStructure } from './structure.js';
 import { buildLineStarts, lineBounds, lineIsProtected, protectedRanges } from './text.js';
 
+// Почему не хватает пустых строк — формулировка зависит от вида разделения.
+function gapMessage(gap) {
+  if (gap.kind === 'top-type') {
+    return 'Между объектами верхнего уровня разных типов — две пустые строки';
+  }
+  if (gap.kind === 'top') {
+    return 'Между объектами верхнего уровня нужна пустая строка';
+  }
+  return 'После многострочного объекта второго уровня нужна пустая строка';
+}
+
+function gapTitle(gap) {
+  if (gap.missing > 1) return 'Вставить пустые строки';
+  return 'Вставить пустую строку';
+}
+
 export function collectStyleDiagnostics(options) {
-  const { text = '', tokens = [], config = {} } = options;
+  const { text = '', tokens = [], ast = null, config = {} } = options;
   const result = [];
   const starts = buildLineStarts(text);
   const ranges = protectedRanges(tokens, text);
@@ -105,6 +122,48 @@ export function collectStyleDiagnostics(options) {
       } else {
         blankRun = 0;
       }
+    }
+  }
+
+  if (isRuleEnabled('style/object-gap', config)) {
+    for (const gap of collectObjectGaps(ast, text)) {
+      const offset = lineBounds(text, starts, gap.line).start;
+      add('style/object-gap', gapMessage(gap), offset, 0, {
+        title: gapTitle(gap),
+        edits: [{ start: offset, end: offset, text: '\n'.repeat(gap.missing) }],
+      });
+    }
+  }
+
+  if (isRuleEnabled('style/indent', config)) {
+    const { lineDepths } = collectStructure(ast, text);
+    for (let index = 0; index < starts.length; index++) {
+      const depth = lineDepths.get(index);
+      if (depth === undefined) continue;
+
+      const line = lineBounds(text, starts, index);
+      const raw = text.slice(line.start, line.end);
+      if (raw.trim() === '' || lineIsProtected(line, ranges)) continue;
+
+      const indent = /^[ \t]*/.exec(raw)[0];
+      // Табы — предмет правила style/tab-indent: два отчёта об одном месте
+      // только мешают.
+      if (indent.includes('\t')) continue;
+
+      const expected = depth * indentWidth;
+      if (indent.length === expected) continue;
+
+      add('style/indent',
+        'Отступ не по вложенности: на глубине ' + depth + ' ожидается ' +
+          expected + ' ' + (expected === 1 ? 'пробел' : 'пробелов'),
+        line.start, indent.length,
+        {
+          title: 'Выровнять отступ',
+          edits: [{
+            start: line.start, end: line.start + indent.length,
+            text: ' '.repeat(expected),
+          }],
+        });
     }
   }
 
