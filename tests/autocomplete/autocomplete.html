@@ -390,6 +390,27 @@ async function complete(prefix, expected, name) {
   return true;
 }
 
+/**
+ * Дописать `#id` в ключ узла. Подсказка вставляет шапку «ключ = » без места
+ * под идентификатор, а в разметке `ид` живёт в ключе (`поле#a1_f1`). Курсор
+ * возвращается в конец строки — дальше набирается подпись.
+ */
+async function idIntoKey(id) {
+  const text = editor.value;
+  const caret = editor.selectionStart;
+  const lineStart = text.lastIndexOf('\n', caret - 1) + 1;
+  const keyEnd = text.indexOf(' =', lineStart);
+  let at = keyEnd === -1 || keyEnd > caret ? caret : keyEnd;
+  // `поле:штрихкод`: ид встаёт между тегом и видом — `поле#a1_f1:штрихкод`.
+  const kind = text.indexOf(':', lineStart);
+  if (kind !== -1 && kind < at) at = kind;
+  editor.setRangeText('#' + id, at, at, 'end');
+  const target = caret + id.length + 1;
+  editor.setSelectionRange(target, target);
+  fireInput();
+  return wait(150);
+}
+
 async function expectHint(name) {
   const ok = await waitState('hint');
   if (!ok) {
@@ -935,7 +956,8 @@ stage('scenario: operations');
 /* 4. Операции, поля и таблица                                        */
 /* ------------------------------------------------------------------ */
 await complete('оп', 'операция =', 'операция 1');
-await type('Подобрать товар / a1');
+await idIntoKey('a1');
+await type('Подобрать товар');
 await newline(4);
 
 await complete('.при', '.приемник', 'операция 1: приемник');
@@ -946,7 +968,8 @@ await complete('гр', 'группа', 'операция 1: группа');
 await expectHint('внутри группы 1');
 
 await complete('поле:ш', 'поле:штрихкод', 'группа 1: штрихкод');
-await type('Штрихкод / a1_f1');
+await idIntoKey('a1_f1');
+await type('Штрихкод');
 await newline(8);
 
 await complete('.х', '.хук', 'штрихкод: хук');
@@ -970,19 +993,23 @@ await type('a1');
 await newline(6);
 
 await complete('поле:н', 'поле:надпись', 'группа 1: товар');
-await type('Товар / a1_f2');
+await idIntoKey('a1_f2');
+await type('Товар');
 await newline(6);
 
 await complete('поле:н', 'поле:надпись', 'группа 1: характеристика');
-await type('Характеристика / a1_f3');
+await idIntoKey('a1_f3');
+await type('Характеристика');
 await newline(6);
 
 await complete('поле:ч', 'поле:число', 'группа 1: количество');
-await type('Кол‑во / a1_f4');
+await idIntoKey('a1_f4');
+await type('Кол‑во');
 await newline(2);
 
 await complete('оп', 'операция =', 'операция 2');
-await type('Отправить результат / a2');
+await idIntoKey('a2');
+await type('Отправить результат');
 await newline(4);
 
 await complete('..пров', '..проверятьЗаполнение', 'операция 2: проверки');
@@ -997,7 +1024,8 @@ await complete('гр', 'группа', 'операция 2: группа 1');
 await expectHint('внутри группы 2');
 
 await complete('поле:в', 'поле:выбор', 'группа 2: магазин');
-await type('Магазин / a2_f1');
+await idIntoKey('a2_f1');
+await type('Магазин');
 await newline(8);
 
 await complete('.т', '.тип', 'магазин: тип');
@@ -1037,7 +1065,8 @@ await complete('гр', 'группа', 'операция 2: группа 2');
 await expectHint('внутри группы 3');
 
 await complete('табл', 'таблица =', 'группа 3: таблица');
-await type('Товары в заказе / a2_t1');
+await idIntoKey('a2_t1');
+await type('Товары в заказе');
 await newline(8);
 
 await complete('.ред', '.редактируемая', 'таблица: редактируемая');

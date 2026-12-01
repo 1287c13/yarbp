@@ -50,7 +50,6 @@ export class YarbpFlexFormsConverter {
   static OPERATION_TYPE = 'операция'; // тип узла операции (порядок свойств особый)
   // Узел «стили».
   static STYLES_KEY = 'стили';
-  static ID_SEPARATOR = '/';         // разделитель «имя / идентификатор»
   static KEY_SEPARATOR = ':';        // разделитель «ключ / вид» в ключе разметки
   static PREFIX_CHARS = './:';       // пунктуация префиксов AST (не часть ключа)
   static YES = 'да';
@@ -203,11 +202,14 @@ export class YarbpFlexFormsConverter {
     const suffix = at === -1 ? null : key.slice(at + 1);
     const declared = node.type === undefined || node.type === null ? null : node.type;
     const kind = declared !== null ? declared : suffix;
+    const id = node.id === undefined || node.id === null || node.id === ''
+      ? null
+      : String(node.id);
     return {
       typeKey: typeKey,
       type: typeKey,
       kind: kind === null || kind === typeKey ? null : kind,
-      value: node.value,
+      id: id,
     };
   }
 
@@ -236,8 +238,8 @@ export class YarbpFlexFormsConverter {
     if (head.kind) node[YarbpFlexFormsConverter.KIND_KEY] = head.kind;
 
     this._resolveName(node, plan.nameProp);
-    this._resolveName(node, plan.pendingName);
     this._mergeArrayProps(node, plan.rest);
+    this._applyHeadId(node, head);
 
     const styles = this._stylesNode(plan);
     const children = styles ? [styles] : [];
@@ -323,23 +325,23 @@ export class YarbpFlexFormsConverter {
     });
 
     this._resolveName(node, plan.nameProp);
-    this._resolveName(node, plan.pendingName);
 
     this._takeOptions(plan, node);
 
     plan.childNodes.forEach(item => children.push(item));
     this._mergeArrayProps(node, plan.rest);
+    this._applyHeadId(node, head);
     this._mergeOwnChildren(node, children);
 
     return this._finishNode(node, head);
   }
 
-  // Таблица в новом колоночном синтаксисе: таблица = Товары в заказе / a2_t1 .редактируемая да : .имя Товар .измерение…
+  // Таблица в колоночном синтаксисе: таблица#a2_t1 = Товары в заказе .редактируемая да : .имя Товар …
   _buildTableNode(astNode, head, plan) {
     const table = { [YarbpFlexFormsConverter.TYPE_KEY]: YarbpFlexFormsConverter.TABLE_KEY };
     this._resolveName(table, plan.nameProp);
-    this._resolveName(table, plan.pendingName);
     this._mergeArrayProps(table, plan.rest);
+    this._applyHeadId(table, head);
 
     const columns = this._tableColumns(astNode);
     if (columns.length) {
@@ -547,7 +549,8 @@ export class YarbpFlexFormsConverter {
     return out;
   }
 
-  // Имя узла. Источники по приоритету: 1) явное свойство «имя» (блок-строка массива «: .значение … .имя …»); 2) пара…
+  // Имя узла: явное свойство «имя» (сахар `! разбор-сахара(тег) имя` или
+  // блок-строка «: .значение … .имя …»).
   _resolveName(node, nameProp) {
     if (!nameProp || nameProp.key === null) return;
     node[nameProp.key] = nameProp.value;
@@ -566,10 +569,8 @@ export class YarbpFlexFormsConverter {
       containerNodes: [],
       containerProps: null,
       nameProp: { key: null, value: undefined },
-      pendingName: undefined,
     };
     (rawProps || []).forEach(prop => this._planProp(plan, head, prop));
-    this._splitNameProp(plan, head.value);
     return plan;
   }
 
@@ -669,22 +670,13 @@ export class YarbpFlexFormsConverter {
     plan.props.push({ name: YarbpFlexFormsConverter.NAME_KEY, value: value });
   }
 
-  _splitNameProp(plan, value) {
-    if (plan.nameProp.key !== null || typeof value !== 'string' ||
-        value.indexOf(YarbpFlexFormsConverter.ID_SEPARATOR) === -1) {
-      if (plan.pendingName !== undefined) {
-        this._addProp(plan.rest, YarbpFlexFormsConverter.NAME_KEY, plan.pendingName);
-      }
-      return;
-    }
-    const pair = this._splitName(value);
-    if (pair.id !== '') this._addProp(plan.rest, YarbpFlexFormsConverter.ID_KEY, pair.id);
-    if (pair.name !== '') {
-      plan.nameProp = { key: YarbpFlexFormsConverter.NAME_KEY, value: pair.name };
-    }
-    if (plan.pendingName !== undefined) {
-      this._addProp(plan.rest, YarbpFlexFormsConverter.NAME_KEY, plan.pendingName);
-    }
+  // Идентификатор узла берётся из поля AST `id`: `поле#карточка` раскладывает
+  // парсер. Значение свойства (`= …`) конвертер не разбирает — имена/id
+  // раскладывает сахар (`! разбор-сахара(тег) имя / ид`) до конвертера,
+  // явное `.ид` остаётся запасным путём (приходит обычным свойством).
+  _applyHeadId(node, head) {
+    if (!head || head.id === null || head.id === undefined) return;
+    node[YarbpFlexFormsConverter.ID_KEY] = head.id;
   }
 
   _addProp(target, name, value) {
@@ -856,17 +848,6 @@ export class YarbpFlexFormsConverter {
   _cleanKey(key) {
     if (key === undefined || key === null) return '';
     return String(key).replace(/^[.:]+/, '');
-  }
-
-  _splitName(value) {
-    if (value === undefined || value === null) return { name: '', id: '' };
-    if (typeof value !== 'string') return { name: value, id: '' };
-    const at = value.indexOf(YarbpFlexFormsConverter.ID_SEPARATOR);
-    if (at === -1) return { name: value.trim(), id: '' };
-    return {
-      name: value.slice(0, at).trim(),
-      id: value.slice(at + 1).trim(),
-    };
   }
 }
 
