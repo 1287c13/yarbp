@@ -190,17 +190,34 @@
       gapFormatted.verified === true &&
         formatDocument(gapFormatted.text).text === gapFormatted.text);
 
-    /* --- Отступы ------------------------------------------------------ */
-    const indentBad = lintText('! as ast\na\n   .x 1\n', { knownFlavors: SELF_KNOWN_FLAVORS });
-    const indentItem = indentBad.diagnostics.find(item => item.ruleId === 'style/indent');
-    check('отступ не по вложенности найден',
+    /* --- Отступы: ширина — авторский выбор ---------------------------- */
+    // `а` / ` а .б в` — валидная разметка: кратность отступа языком не задана,
+    // поэтому по умолчанию предупреждения о ширине нет.
+    const oddIndent = lintText('! as ast\na\n а .б в\n', {
+      knownFlavors: SELF_KNOWN_FLAVORS,
+    });
+    check('отступ в один пробел — без предупреждений',
+      oddIndent.diagnostics.length === 0, JSON.stringify(oddIndent.diagnostics));
+
+    // Строгий режим остаётся доступен конфигом: правило не удалено, а выключено.
+    const strictIndent = lintText('! as ast\na\n   .x 1\n', {
+      knownFlavors: SELF_KNOWN_FLAVORS,
+      config: { rules: { 'style/indent': 'warning' } },
+    });
+    const indentItem = strictIndent.diagnostics.find(item => item.ruleId === 'style/indent');
+    check('style/indent включается конфигом и предлагает автофикс',
       !!indentItem && indentItem.line === 3 && indentItem.fix.edits[0].text === '  ',
-      JSON.stringify(indentBad.diagnostics));
+      JSON.stringify(strictIndent.diagnostics));
 
     const indentFixed = formatDocument('! as ast\na\n   .x 1\n');
     check('форматтер: выравнивает отступ по вложенности',
       indentFixed.text === '! as ast\na\n  .x 1\n' && indentFixed.verified === true,
       JSON.stringify(indentFixed));
+
+    const oddFormatted = formatDocument('! as ast\na\n а .б в\n');
+    check('форматтер: однопробельный отступ выравнивает на два',
+      oddFormatted.text === '! as ast\na\n  а .б в\n' && oddFormatted.verified === true,
+      JSON.stringify(oddFormatted));
 
     // Массив: элемент `путь` на уровень глубже массива `..пути`, вложенный
     // `метод` — ещё на уровень. Scope-токены лексера здесь врут, AST — нет.
@@ -221,6 +238,9 @@
       !!LINT_RULES['core/duplicate-key'] && !!LINT_RULES['style/final-newline'] &&
       !!LINT_RULES['style/whitespace-only-line'] && !!LINT_RULES['core/unknown-flavor'] &&
       !!LINT_RULES['style/object-gap'] && !!LINT_RULES['style/indent']);
+    check('реестр правил: ширина отступа выключена по умолчанию',
+      LINT_RULES['style/indent'].defaultOff === true &&
+        LINT_RULES['style/object-gap'].defaultOff !== true);
 
     resultBox.textContent = checks.join('\n') + '\n';
     document.title = failed ? 'LINT FAIL' : 'LINT PASS';

@@ -135,6 +135,9 @@ export function collectStyleDiagnostics(options) {
     }
   }
 
+  // Правило opt-in (defaultOff в meta.js): ширина отступа языком не задана,
+  // `а` / ` а .б в` — нормальная разметка, и предупреждать о ней не за что.
+  // «Формат»/`--fix` выравнивает отступы на indentWidth независимо от правила.
   if (isRuleEnabled('style/indent', config)) {
     const { lineDepths } = collectStructure(ast, text);
     for (let index = 0; index < starts.length; index++) {

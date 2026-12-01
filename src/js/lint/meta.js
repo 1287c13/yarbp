@@ -52,8 +52,14 @@ export const LINT_RULES = Object.freeze({
   'style/object-gap': {
     severity: 'warning', fixable: true, title: 'Пустые строки между объектами',
   },
+  // Ширина отступа — не требование языка: `а` / ` а .б в` — валидная разметка,
+  // вложенность задаёт сам факт сдвига, а не его кратность. Поэтому правило
+  // выключено по умолчанию: ругаться на «не ту» ширину — шум. Включить можно
+  // конфигом (`rules: { 'style/indent': 'warning' }`), выравнивание на два
+  // пробела делает «Формат»/`--fix` и без правила.
   'style/indent': {
-    severity: 'warning', fixable: true, title: 'Отступ не по вложенности',
+    severity: 'warning', fixable: true, defaultOff: true,
+    title: 'Отступ не по вложенности',
   },
 });
 
