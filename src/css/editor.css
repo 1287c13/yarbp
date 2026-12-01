@@ -225,9 +225,16 @@ body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 .layout-switch-btn:focus-visible { color: var(--layout-active); }
 .layout-switch-btn:focus-visible { outline: 1px solid var(--layout-active); outline-offset: -2px; }
 .layout-switch-btn[aria-pressed="true"] { background: transparent; color: var(--layout-active); }
-/* Кнопка форматтера: тот же размер и стиль, что у верхних контролов. */
+/* Панель действий над документом — в шапке панели кода. Отделена от текста
+   линией и не участвует в прокрутке: редактор ниже занимает остаток высоты
+   (`#code-pane > .editor-container { flex: 1 1 auto }`). */
+.pane-toolbar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  padding: 4px 8px; background: #ffffff; border-bottom: 1px solid #d5d9e0; }
+body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
+/* Кнопка форматтера: тот же вид, что у верхних контролов, но ниже — панель
+   узкая, и кнопка не должна делать её самой высокой строкой окна. */
 .format-btn {
-  height: 32px;
+  height: 26px;
   padding: 0 10px;
   background: #ffffff;
   border: 1px solid #d5d9e0;

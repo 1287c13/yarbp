@@ -116,9 +116,14 @@
     type('! as json\n :\n   .a 1   ');
     await new Promise(resolve => setTimeout(resolve, 250));
     const formatButton = doc.getElementById('format-btn');
-    check('редактор: кнопка «Формат» есть в верхней панели',
-      !!formatButton && formatButton.getAttribute('aria-label') === 'Форматировать документ',
+    const formatToolbar = doc.querySelector('#code-pane .pane-toolbar');
+    check('редактор: кнопка «Формат» — в панели кода',
+      !!formatButton && !!formatToolbar && formatToolbar.contains(formatButton) &&
+        formatButton.getAttribute('aria-label') === 'Форматировать документ',
       formatButton ? formatButton.outerHTML.slice(0, 120) : 'нет кнопки');
+    check('редактор: в верхней панели кнопки «Формат» больше нет',
+      !doc.querySelector('.top-controls #format-btn'),
+      'кнопка осталась в .top-controls');
     if (formatButton) {
       formatButton.click();
       const buttonFormatted = await waitFor(

@@ -64,10 +64,6 @@
             aria-label="Вертикально: код сверху, результат снизу"
             aria-pressed="false">V</button>
   </div>
-  <button type="button" class="format-btn" id="format-btn"
-          title="Форматировать документ (Shift+Alt+F)"
-          aria-label="Форматировать документ"
-          aria-keyshortcuts="Shift+Alt+F">Формат</button>
   <a class="github-btn"
      href="https://github.com/1287c13/yarbp"
      target="_blank"
@@ -89,6 +85,16 @@
   <div id="work-area">
 
     <div id="code-pane">
+      <!-- Панель действий над документом. Кнопка «Формат» раньше жила в
+           верхней панели рядом с глобальными переключателями, хотя действует
+           только на текст в редакторе; здесь она на месте по смыслу — и сюда
+           же встанет выбор цветовой схемы (Q2-25). -->
+      <div class="pane-toolbar" id="code-toolbar">
+        <button type="button" class="format-btn" id="format-btn"
+                title="Форматировать документ (Shift+Alt+F)"
+                aria-label="Форматировать документ"
+                aria-keyshortcuts="Shift+Alt+F">Формат</button>
+      </div>
       <div class="editor-container" id="code-editor-container">
         <div id="highlight-div" class="highlight-layer" contenteditable="false">
         </div>
