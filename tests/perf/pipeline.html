@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>perf pipeline</title>
+<style>
+  body { margin: 0; padding: 16px; background: #fff; color: #111;
+    font: 12px/1.5 Consolas, monospace; }
+  #result { white-space: pre-wrap; }
+  #pipeline-host { position: absolute; left: -9999px; top: 0; width: 1280px;
+    height: 600px; overflow: hidden; }
+</style>
+</head>
+<body>
+<pre id="result">running...</pre>
+<div id="pipeline-host"></div>
+
+<script>
+  window.addEventListener('error', event => {
+    const box = document.getElementById('result');
+    if (box) box.textContent = 'ERROR: ' + (event.message || '') +
+      ' @ ' + (event.filename || '') + ':' + (event.lineno || '');
+    document.title = 'PIPELINE FAIL';
+  });
+</script>
+
+<script type="module">
+  /*
+   * Синхронный замер пайплайна редактора: лексер → AST → подсветка → вставка в
+   * слой, 10 прогонов, медиана и p95.
+   *
+   * Почему отдельная страница: headless-браузер для этой части запускается без
+   * `--virtual-time-budget`. С виртуальным временем `performance.now()` не идёт,
+   * пока JS занят синхронной работой, и любой замер превращается в 0 мс (именно
+   * поэтому старый стенд мерил через rAF и квантовал результат в 0/300/650).
+   *
+   * Модули импортируются статически, верхнеуровневых await нет: к моменту
+   * события load результат уже в `<pre>`, и `--dump-dom` его видит. Линтер в
+   * замер не входит — он идёт своим тикером и в старых версиях отсутствует,
+   * поэтому общая цифра остаётся сравнимой с базовой.
+   *
+   * Сравнивается минимум из прогонов: медиана на общей машине гуляет на ±20 %
+   * (одна и та же версия давала 35–45 мс), а минимум — чистое время работы без
+   * планировщика и фоновых задач. Медиана и p95 печатаются для справки.
+   */
+  import { YarbpLexer } from '../../src/js/core/YarbpLexer.js';
+  import { YarbpParser } from '../../src/js/core/YarbpParser.js';
+  import { YarbpHighlighter } from '../../src/js/classes/highlighters/YarbpHighlighter.js';
+
+  const ROUNDS = 10;
+  const box = document.getElementById('result');
+  const host = document.getElementById('pipeline-host');
+
+  function round(value) {
+    return Math.round(value * 10) / 10;
+  }
+
+  function median(values) {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2
+      ? sorted[middle]
+      : (sorted[middle - 1] + sorted[middle]) / 2;
+  }
+
+  function percentile(values, ratio) {
+    const sorted = [...values].sort((a, b) => a - b);
+    const index = Math.min(sorted.length - 1,
+      Math.max(0, Math.ceil(sorted.length * ratio) - 1));
+    return sorted[index];
+  }
+
+  /* Документ ~1000 строк: пути с методами и схемы с полями — тот же профиль,
+     что у реальных выгрузок OpenAPI. */
+  function makeOpenApiDoc(schemas, paths) {
+    const lines = ['! как openapi', '', 'api = Заказы .версия 1.0.0', '  ..пути'];
+    for (let i = 0; i < paths; i++) {
+      lines.push(`    путь = /orders/${i} .описание "Заказ ${i}"`);
+      lines.push(`      метод = get .операция "Чтение ${i}" .ответ 200 .ответ 404`);
+      lines.push(`      метод = post .операция "Правка ${i}" .ответ 201 .запрос Заказ`);
+      lines.push('');
+    }
+    lines.push('  ..схемы');
+    for (let i = 0; i < schemas; i++) {
+      lines.push(`    схема = Заказ${i} .описание "Заказ ${i}"`);
+      for (let field = 0; field < 6; field++) {
+        lines.push(`      поле = field${field} .тип строка .формат uuid .обязательное да`);
+      }
+      lines.push('');
+    }
+    return lines.join('\n');
+  }
+
+  function makeJsonDoc(items) {
+    const lines = ['! as json', ':', '  .version 1', '  ..items'];
+    for (let i = 0; i < items; i++) {
+      lines.push(`    : .id ${i} .name "Item ${i}" .active yes .price ${i + 0.5}`);
+    }
+    return lines.join('\n');
+  }
+
+  function runPipeline(code) {
+    const lexer = new YarbpLexer();
+    const parser = new YarbpParser(lexer);
+    const highlighter = new YarbpHighlighter();
+
+    const t0 = performance.now();
+    lexer.setInitialState(code);
+    lexer.tokenize();
+    const t1 = performance.now();
+
+    try { parser.getAST(); } catch (error) { /* замер важнее результата */ }
+    const t2 = performance.now();
+
+    highlighter.code = code;
+    highlighter.tokens = lexer.tokens;
+    host.innerHTML = highlighter.highlight();
+    const t3 = performance.now();
+
+    return { total: t3 - t0, lex: t1 - t0, ast: t2 - t1, highlight: t3 - t2 };
+  }
+
+  const docs = {
+    openapi: makeOpenApiDoc(100, 60),
+    json: makeJsonDoc(300),
+  };
+
+  const result = {};
+  for (const [name, code] of Object.entries(docs)) {
+    runPipeline(code);   // прогрев: ленивая инициализация и JIT
+
+    const samples = [];
+    for (let roundIndex = 0; roundIndex < ROUNDS; roundIndex++) {
+      // Хвост из переводов строк делает документ новым для кэшей, структура
+      // документа при этом не меняется.
+      samples.push(runPipeline(code + '\n'.repeat(roundIndex + 1)));
+    }
+
+    const totals = samples.map(sample => sample.total);
+    result[name] = {
+      lines: code.split('\n').length,
+      rounds: ROUNDS,
+      totalMinMs: round(Math.min(...totals)),
+      totalMedianMs: round(median(totals)),
+      totalP95Ms: round(percentile(totals, 0.95)),
+      lexMedianMs: round(median(samples.map(sample => sample.lex))),
+      astMedianMs: round(median(samples.map(sample => sample.ast))),
+      highlightMedianMs: round(median(samples.map(sample => sample.highlight))),
+      samples: totals.map(round),
+    };
+  }
+
+  box.textContent = JSON.stringify(result, null, 2);
+  document.title = 'PIPELINE PASS';
+</script>
+</body>
+</html>

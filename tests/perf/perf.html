@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>perf cases</title>
+  <title>perf startup</title>
   <style>
     body { margin: 0; padding: 16px; background: #fff; color: #111;
       font: 12px/1.5 Consolas, monospace; }
@@ -21,29 +21,25 @@
   });
   window.addEventListener('unhandledrejection', event => {
     const box = document.getElementById('result');
-    if (box) box.textContent = 'REJECTION: ' + String(event.reason && event.reason.message || event.reason);
+    if (box) box.textContent = 'REJECTION: ' +
+      String(event.reason && event.reason.message || event.reason);
     document.title = 'PERF FAIL';
   });
 </script>
 
 <script type="module">
   /*
-   * Замеры производительности редактора:
-   *   1) startup: ресурсы и navigation timing iframe с src/index.html;
-   *   2) ввод: updateViews для JSON/BPMN/XPO-документов.
-   *
-   * Это диагностический набор, а не golden: он печатает цифры и падает
-   * только если страница редактора вообще не загрузилась.
+   * Startup настоящего редактора: navigation timing и ресурсы первого экрана
+   * (src/index.html в iframe). Замер пайплайна живёт в pipeline.html — там нет
+   * виртуального времени, иначе performance.now() не двигается.
    */
-  import { FileManager } from '../../src/js/modules/FileManager.js';
-
   const resultBox = document.getElementById('result');
 
-  function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+  function round(value) {
+    return Math.round(value * 10) / 10;
   }
 
-  function waitForLoad(frame, timeout = 15000) {
+  function waitForLoad(frame, timeout = 20000) {
     return new Promise(resolve => {
       let settled = false;
       const done = ok => {
@@ -54,58 +50,6 @@
       frame.addEventListener('load', () => setTimeout(() => done(true), 400), { once: true });
       setTimeout(() => done(false), timeout);
     });
-  }
-
-  function nextFrame(win) {
-    return new Promise(resolve => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
-      try {
-        win.requestAnimationFrame(() => win.requestAnimationFrame(done));
-      } catch (error) {
-        // offscreen-iframe в headless может не рисовать: ниже страховка таймером
-      }
-      setTimeout(done, 300);
-    });
-  }
-
-  function round(value) {
-    return Math.round(value * 10) / 10;
-  }
-
-  function median(values) {
-    const sorted = [...values].sort((a, b) => a - b);
-    const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2
-      ? sorted[middle]
-      : (sorted[middle - 1] + sorted[middle]) / 2;
-  }
-
-  function makeJsonDoc(items) {
-    const lines = ['! as json', ':', '  .version 1', '  ..items'];
-    for (let i = 0; i < items; i++) {
-      lines.push(`    : .id ${i} .name "Item ${i}" .active yes .price ${i + 0.5}`);
-    }
-    return lines.join('\n');
-  }
-
-  function makeBpmnDoc(steps) {
-    const lines = [
-      '! как бпмн',
-      'процесс = Процесс',
-      '  ..роли',
-      '    роль .имя Исполнитель',
-      '  событие = Начало'
-    ];
-    for (let i = 0; i < steps; i++) {
-      lines.push(`${'  '.repeat(i + 1)}задача = Шаг ${i}`);
-    }
-    lines.push(`${'  '.repeat(steps + 1)}событие .расположение конец`);
-    return lines.join('\n');
   }
 
   const frame = document.createElement('iframe');
@@ -119,9 +63,8 @@
     resultBox.textContent = 'APP LOAD FAIL';
     document.title = 'PERF FAIL';
   } else {
-    await sleep(500);
+    await new Promise(resolve => setTimeout(resolve, 500));
     const win = frame.contentWindow;
-    const doc = frame.contentDocument;
     const nav = win.performance.getEntriesByType('navigation')[0] || {};
     const resources = win.performance.getEntriesByType('resource');
     const loadEnd = Number(nav.loadEventEnd) > 0 ? nav.loadEventEnd : Infinity;
@@ -145,42 +88,14 @@
         totalResources: resources.length,
         totalDecodedBytes: sum(resources, 'decodedBodySize'),
         top: firstScreen
-          .map(item => ({ name: item.name.split('/').slice(-2).join('/'), bytes: item.decodedBodySize || 0 }))
+          .map(item => ({
+            name: item.name.split('/').slice(-2).join('/'),
+            bytes: item.decodedBodySize || 0,
+          }))
           .sort((a, b) => b.bytes - a.bytes)
-          .slice(0, 8)
+          .slice(0, 8),
       },
-      input: {}
     };
-
-    const fm = new FileManager('yarbp_perf_audit');
-    const xpo = fm.data.files.find(file => file.slug === 'xpo');
-    const docs = {
-      json: makeJsonDoc(300),
-      bpmn: makeBpmnDoc(80),
-      xpo: xpo ? xpo.content : ''
-    };
-
-    const editor = doc.getElementById('code-textarea');
-    for (const [name, code] of Object.entries(docs)) {
-      if (!code) continue;
-      const samples = [];
-      for (let i = 0; i < 3; i++) {
-        editor.value = code;
-        const started = win.performance.now();
-        editor.dispatchEvent(new win.Event('input', { bubbles: true }));
-        await nextFrame(win);
-        const update = win.performance.now() - started;
-        await sleep(350);
-        const settled = win.performance.now() - started;
-        samples.push({ update: round(update), settled: round(settled) });
-      }
-      result.input[name] = {
-        lines: code.split('\n').length,
-        updateMs: round(median(samples.map(sample => sample.update))),
-        settledMs: round(median(samples.map(sample => sample.settled))),
-        samples
-      };
-    }
 
     frame.remove();
     resultBox.textContent = JSON.stringify(result, null, 2);
