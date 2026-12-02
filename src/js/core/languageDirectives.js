@@ -68,41 +68,45 @@ function parseSugarNames(rest) {
   return { names, separator };
 }
 
-// `разбор-сахара(<путь>) имя-1 / имя-2` → {path, names, separator};
-// `()`, `в.`, `в.о`, `в..` — всё это путь до узла. Директива без скобок —
-// единственная без пути: она задаёт общее правило.
+// Правил три вида, и вид задаёт сама запись:
+//   `разбор-сахара имя / имя`       — общее: все узлы документа;
+//   `разбор-сахара(имя) имя / имя`  — имя: все узлы с этим именем;
+//   `разбор-сахара(путь) имя / имя` — путь: звенья от узла к предкам.
+// Точечная нотация в скобках делает правило путём (`в.о` — ключ `о` в `в`,
+// `в.` — анонимный узел внутри `в`, `в..` — анонимный внутри анонимного),
+// слово без точек — это имя, а пустые скобки `()` адресуют сам документ.
 export function parseSugarDirective(value) {
   const text = String(value ?? '');
-  const specific = text.match(SUGAR_RE);
-  if (specific) {
-    const scope = specific[1].trim();
-    const names = parseSugarNames(specific[2]);
+  const scoped = text.match(SUGAR_RE);
+  if (scoped) {
+    const scope = scoped[1].trim();
+    const names = parseSugarNames(scoped[2]);
     if (!names) return null;
-    // Скобки — всегда путь: `()` — сам документ (анонимный узел верхнего
-    // уровня), `в` — узлы с именем `в`, `в.о` — ключ `о` в `в`, `в.` —
-    // анонимный узел внутри `в`, `в..` — анонимный внутри анонимного.
-    return { path: scope, ...names };
+    const kind = !scope ? 'root' : (scope.includes('.') ? 'path' : 'name');
+    return { kind, scope, ...names };
   }
 
   const global = text.match(SUGAR_GLOBAL_RE);
   if (!global) return null;
   const names = parseSugarNames(global[1]);
-  return names ? { path: null, ...names } : null;
+  return names ? { kind: 'global', scope: null, ...names } : null;
 }
 
-// Путь правила → дерево сегментов. Дерево, а не строки: путь узла проверяется
-// `Map.get` на каждое звено, без склейки и сравнения строк, а глубина правил
-// обычно 1–2, поэтому правила по путям не утяжеляют большие документы.
-function createPathNode() {
+// Правило → узел дерева звеньев. Имя и путь живут в одном дереве: имя — это
+// звено без предков, поэтому поиск у них общий. Дерево, а не строки: путь
+// узла проверяется `Map.get` на звено, без склейки и сравнения строк, а
+// глубина правил обычно 1–2, поэтому правила по путям не утяжеляют большие
+// документы.
+function createRuleNode() {
   return { children: new Map(), spec: null };
 }
 
-function pathTreeFor(root, path) {
+function ruleNodeFor(root, scope) {
   let node = root;
-  for (const segment of pathSegments(path)) {
+  for (const segment of ruleSegments(scope)) {
     let next = node.children.get(segment);
     if (!next) {
-      next = createPathNode();
+      next = createRuleNode();
       node.children.set(segment, next);
     }
     node = next;
@@ -110,28 +114,30 @@ function pathTreeFor(root, path) {
   return node;
 }
 
-// Сегменты пути в порядке поиска: от имени узла к его предкам. Правило
-// `(в.о)` ищется как `о` → `в`, поэтому односегментный путь `(в)` сам собой
-// ловит все узлы с именем `в`, где бы они ни лежали.
-function pathSegments(path) {
-  return String(path).split('.').reverse();
+// Звенья правила в порядке поиска: от имени узла к его предкам. Правило
+// `(в.о)` ищется как `о` → `в`, поэтому имя `(в)` само собой ловит все узлы
+// с именем `в`, где бы они ни лежали.
+function ruleSegments(scope) {
+  return String(scope).split('.').reverse();
 }
 
 function nodeKey(node) {
   return String(node.key ?? '');
 }
 
-// Подпись области правила для диагностики: «для пути «в.о»», «для корня
-// документа», «для всех ключей».
+// Подпись области правила для диагностики: «для всех ключей», «для имени
+// «поле»», «для пути «в.о»», «для корня документа».
 function sugarScope(spec) {
-  if (spec.path !== null) return spec.path ? 'пути «' + spec.path + '»' : 'корня документа';
-  return 'всех ключей';
+  if (spec.kind === 'global') return 'всех ключей';
+  if (spec.kind === 'root') return 'корня документа';
+  if (spec.kind === 'name') return 'имени «' + spec.scope + '»';
+  return 'пути «' + spec.scope + '»';
 }
 
-// Подпись узла в диагностике: у правила по пути — сам путь, иначе ключ
-// (у анонимного узла ключа нет).
+// Подпись узла в диагностике: у правила по имени или пути — само правило,
+// иначе ключ (у анонимного узла ключа нет).
 function sugarNodeLabel(node, spec) {
-  if (spec.path) return spec.path;
+  if (spec.scope) return spec.scope;
   return node.key || ':';
 }
 
@@ -188,13 +194,13 @@ export function applySugarTyping(ast, options = {}) {
     return ast;
   }
 
-  // Два типа директив: общая без скобок и директивы с путём. Раскрытие идёт
-  // так, как объявлено: общее правило применяется первым и разворачивает всё,
-  // затем правила путей — в порядке объявления, и каждое следующее затирает
-  // то, что уже досталось конкретному узлу. Поэтому итог узла определяет
-  // последнее правило, под которое он попал: общее («order» = -1) проигрывает
-  // любому пути, а из путей побеждает объявленный ниже.
-  const paths = createPathNode();
+  // Правил три вида (общее, имя, путь), и раскрытие идёт в порядке объявления:
+  // общее правило — базовый слой, оно применяется первым («order» = -1) и
+  // разворачивает все узлы, а правила имён и путей идут следом и каждое
+  // следующее затирает то, что уже досталось конкретному узлу. Поэтому итог
+  // узла определяет последнее подошедшее правило: общее проигрывает любому
+  // имени или пути, а из них побеждает объявленное ниже.
+  const rules = createRuleNode();
   let rootRule = null;
   let fallback = null;
   let order = 0;
@@ -210,14 +216,14 @@ export function applySugarTyping(ast, options = {}) {
     const spec = parseSugarDirective(directive.value);
     if (!spec) continue;
 
-    if (spec.path === null) {
+    if (spec.kind === 'global') {
       if (fallback) reportDuplicate(directive, spec);
       spec.order = -1;
       fallback = spec;
       continue;
     }
 
-    if (spec.path === '') {
+    if (spec.kind === 'root') {
       // `()` — сам документ; хранится отдельно, чтобы не ловить анонимные узлы
       // на любой глубине (их адресует путь вроде `в.` или `в..`).
       if (rootRule) reportDuplicate(directive, spec);
@@ -226,18 +232,18 @@ export function applySugarTyping(ast, options = {}) {
       continue;
     }
 
-    const node = pathTreeFor(paths, spec.path);
+    const node = ruleNodeFor(rules, spec.scope);
     if (node.spec) reportDuplicate(directive, spec);
     spec.order = order++;
     node.spec = spec;
   }
 
-  if (!fallback && !rootRule && paths.children.size === 0) return ast;
+  if (!fallback && !rootRule && rules.children.size === 0) return ast;
 
   const synthetic = new WeakSet();
 
   // Правило узла — последнее, под которое он попал. Поиск идёт по дереву
-  // сегментов от имени узла вверх по предкам: `Map.get` на шаг, а шагов не
+  // звеньев от имени узла вверх по предкам: `Map.get` на шаг, а шагов не
   // больше глубины ветки правил, поэтому большой документ не замедляется.
   const matchSpec = (node, ancestors) => {
     let best = fallback;
@@ -254,7 +260,7 @@ export function applySugarTyping(ast, options = {}) {
     // `()` — сам документ: узел верхнего уровня без имени.
     if (!key && ancestors.length === 0) consider(rootRule);
 
-    let branch = paths.children.get(key);
+    let branch = rules.children.get(key);
     let index = ancestors.length - 1;
     while (branch) {
       consider(branch.spec);

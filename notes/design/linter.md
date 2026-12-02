@@ -172,7 +172,7 @@ text
 | `core/substitution-missing` | warning | нет ключа для `(( имя ))` | parser |
 | `core/substitution-cycle` | error | циклическая подстановка (после C-2) | parser |
 | `core/import` | error/warning | файл/объект не найден, неоднозначен, self, цикл/глубина | parser/resolver |
-| `core/sugar` | warning | malformed/дубль `разбор-сахара`, лишние сегменты, явное свойство важнее; в скобках путь узла (`(поле)`, `()`, `в.`, `в.о`), без скобок — общее правило | parser |
+| `core/sugar` | warning | malformed/дубль `разбор-сахара`, лишние сегменты, явное свойство важнее; в скобках имя (`(поле)`) или путь (`(в.о)`, `(в.)`, `()`), без скобок — общее правило | parser |
 | `core/number` | warning | неоднозначный литерал (`Infinity`, `0x10`, `007`, `1e999`); после C-3 | parser |
 | `core/tab-in-value` | warning | таб внутри quoted/bare значения меняет данные; после C-4 | lexer |
 | `core/bom` | info | BOM в начале файла; после C-8 | текст |
