@@ -739,6 +739,11 @@ try {
               измерения: ['Товар'],
               ресурсы: ['Кол-во'],
               children: []
+            }, {
+              /* Поле рядом с таблицей: на нём проверяется кнопка клавиатуры
+                 (readonly/inputmode), чтобы разница «поле подчиняется режиму,
+                 ячейка таблицы — нет» была видна в одном кадре. */
+              type: 'поле', 'ид': 'f1', имя: 'Комментарий', вид: 'поле'
             }]
           }]
         }
@@ -757,6 +762,9 @@ try {
       if (editWin && editDoc.querySelector('.row-add')) break;
     }
     if (editWin && editDoc) {
+      // Даём boot() доделать отложенный setFocus (300 мс), иначе он перебьёт
+      // фокус, который мы ставим тапом по ячейке.
+      await new Promise(resolve => setTimeout(resolve, 500));
       const editEmpty = editDoc.querySelector('.empty');
       expect('таблица без приёмника: подсказка про добавление строки, а не про сканер',
         !!editEmpty && editEmpty.textContent.indexOf('Добавьте строку') !== -1 &&
@@ -777,6 +785,57 @@ try {
       expect('таблица без приёмника: ячейки редактируемые (data-cell-editable)',
         !!editDoc.querySelector('#t1 tbody td[data-cell-editable="1"]'),
         String(editDoc.querySelectorAll('#t1 tbody td[data-cell-editable="1"]').length) + ' ячеек');
+
+      /* Правка значения в таблице. Ячейка `редактируемой` таблицы — ручной ввод,
+         поэтому она правится в ЛЮБОМ режиме клавиатуры, а строка достаточно
+         высока для пальца. Раньше режим scan ставил ячейке
+         contenteditable="false" и blur: значение в строке нельзя было изменить,
+         не включив перед этим клавиатуру кнопкой. */
+      const editCell = editDoc.querySelector('#t1 tbody td[data-cell-editable="1"]');
+      const editField = editDoc.querySelector('#f1');
+      const editBox = editCell ? editCell.getBoundingClientRect() : null;
+      const editAddBox = editAdd ? editAdd.getBoundingClientRect() : null;
+      expect('таблица без приёмника: ячейка правится при выключенной клавиатуре (scan)',
+        String(editWin.kbMode) === 'scan' && !!editCell && editCell.isContentEditable &&
+        editCell.getAttribute('contenteditable') === 'true',
+        editCell ? 'kbMode=' + editWin.kbMode + ', ce=' + editCell.getAttribute('contenteditable')
+          : 'нет ячейки');
+      expect('таблица без приёмника: строка и кнопка добавления — под палец (>=40 px)',
+        !!editBox && editBox.height >= 40 && !!editAddBox && editAddBox.height >= 40,
+        (editBox ? Math.round(editBox.height) : 'нет ячейки') + ' / ' +
+          (editAddBox ? Math.round(editAddBox.height) : 'нет кнопки') + ' px');
+      if (editCell) editCell.dispatchEvent(new editWin.MouseEvent('click', { bubbles: true }));
+      expect('таблица без приёмника: тап по ячейке ставит в неё курсор',
+        !!editCell && editDoc.activeElement === editCell,
+        editDoc.activeElement ? editDoc.activeElement.tagName : 'нет');
+      if (editCell) {
+        editCell.textContent = 'Батон';
+        editCell.dispatchEvent(new editWin.Event('input', { bubbles: true }));
+      }
+      const editedValue = (() => {
+        const ir = editWin.readParams();
+        let value = null;
+        (ir.children || []).forEach(op => (op.children || []).forEach(grid =>
+          (grid.children || []).forEach(el => {
+            if (el['ид'] === 't1' && el.children && el.children[0]) {
+              value = el.children[0].cells[0].value;
+            }
+          })));
+        return value;
+      })();
+      expect('таблица без приёмника: правка ячейки уходит в IR в режиме scan',
+        editedValue === 'Батон', String(editedValue));
+      expect('кнопка клавиатуры: в scan поле readonly и с inputmode="none"',
+        !!editField && editField.readOnly && editField.getAttribute('inputmode') === 'none',
+        editField ? 'readOnly=' + editField.readOnly +
+          ', inputmode=' + editField.getAttribute('inputmode') : 'нет поля');
+      const editKbBtn = editDoc.getElementById('kbBtn');
+      if (editKbBtn) editKbBtn.click();
+      const editCellAfter = editDoc.querySelector('#t1 tbody td[data-cell-editable="1"]');
+      expect('кнопка клавиатуры: в type поле открыто, а таблица по-прежнему правится',
+        !!editField && !editField.readOnly && !!editCellAfter && editCellAfter.isContentEditable,
+        (editField ? 'readOnly=' + editField.readOnly : 'нет поля') + ', ячейка=' +
+          (editCellAfter ? editCellAfter.getAttribute('contenteditable') : 'нет'));
     } else {
       report.push('INFO таблица без приёмника: кадр не поднялся');
     }
