@@ -648,7 +648,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     '#КонецОбласти'
   ]);
 
-  check('подсветка BSL: цвета разметки, синие идентификаторы и серые знаки',
+  check('подсветка BSL: роли конфигуратора — ключевые, имена, значения, знаки',
     !!bslRichBody &&
     !!bslRichBody.querySelector('.code-bsl-kw') &&
     !!bslRichBody.querySelector('.code-bsl-id') &&
@@ -665,15 +665,15 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     // Роли 1С берут цвета из переменных палитры: значение по умолчанию живёт в
     // `--s-bsl-*-light`, а правило класса ссылается на `var(--bsl-*)`.
     const expectedRoles = [
-      ['code-bsl-kw', '--bsl-kw', '--s-bsl-kw-light', '#335272'],
-      ['code-bsl-oper', '--bsl-kw', '--s-bsl-kw-light', '#335272'],
+      ['code-bsl-kw', '--bsl-kw', '--s-bsl-kw-light', '#ff0000'],
+      ['code-bsl-oper', '--bsl-kw', '--s-bsl-kw-light', '#ff0000'],
       ['code-bsl-id', '--bsl-id', '--s-bsl-id-light', '#0000ff'],
-      ['code-bsl-str', '--bsl-str', '--s-bsl-str-light', '#335272'],
-      ['code-bsl-num', '--bsl-num', '--s-bsl-num-light', '#335272'],
-      ['code-bsl-com', '--bsl-com', '--s-bsl-com-light', '#806a40'],
-      ['code-bsl-pre', '--bsl-pre', '--s-bsl-pre-light', '#808080'],
-      ['code-bsl-punct', '--bsl-punct', '--s-bsl-punct-light', '#9aa0a6'],
-      ['code-punct', '--js-punct', '--s-js-punct-light', '#9aa0a6'],
+      ['code-bsl-str', '--bsl-str', '--s-bsl-str-light', '#000000'],
+      ['code-bsl-num', '--bsl-num', '--s-bsl-num-light', '#000000'],
+      ['code-bsl-com', '--bsl-com', '--s-bsl-com-light', '#008000'],
+      ['code-bsl-pre', '--bsl-pre', '--s-bsl-pre-light', '#963200'],
+      ['code-bsl-punct', '--bsl-punct', '--s-bsl-punct-light', '#000000'],
+      ['code-punct', '--js-punct', '--s-js-punct-light', '#000000'],
     ];
     const missing = expectedRoles.filter(([cls, variable, definition, color]) => {
       const rule = new RegExp('\\.' + cls + '\\s*\\{[^}]*color:\\s*' +
@@ -686,11 +686,11 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       missing.length === 0,
       missing.map(([cls, variable, definition, color]) =>
         cls + '=' + (variable || color) + (definition ? '+' + definition : '')).join(', '));
-    // Константы 1С — тоже роль палитры: чёрными они были всегда, в том числе на
-    // тёмной теме, где их просто не было видно. Тёмная половина — светлая.
+    // Константы 1С — тоже роль палитры: в светлой теме они чёрные, как в
+    // конфигураторе, в тёмной — светлые (иначе текста просто не видно).
     check('подсветка BSL: строки и числа — роль палитры в обеих темах',
-      /--s-bsl-str-dark:\s*#c3cdd0/i.test(cssText) &&
-      /--s-bsl-num-dark:\s*#c3cdd0/i.test(cssText) &&
+      /--s-bsl-str-dark:\s*#e6e6e6/i.test(cssText) &&
+      /--s-bsl-num-dark:\s*#e6e6e6/i.test(cssText) &&
       !/body\.dark \.ide-code-body \.code-bsl-(str|num)\s*\{/i.test(cssText),
       'константы 1С не переведены на переменные палитры');
     // Комментарий ЯРБП — единственный токен с подложкой: в палитре две роли, и
@@ -711,46 +711,55 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       /--s-bg-dark:\s*#2d2d2d/i.test(cssText) &&
       !/body\.dark #code-pane\s*\{[^}]*background/i.test(cssText),
       'фон редактора не переведён на переменную палитры');
-    // Интерполируемый код (js/sql/json) по умолчанию красится как разметка:
-    // ключевые слова — цвет ключа, строки и числа — цвет значения, комментарии —
-    // цвет комментария. Иначе вставка другого языка выглядела чужеродной.
-    const codeDefaults = [
-      ['--s-js-kw', '--s-tok-key'],
-      ['--s-js-str', '--s-tok-val'],
-      ['--s-js-num', '--s-tok-val'],
-      ['--s-js-com', '--s-tok-com'],
-    ];
+    // Интерполируемый код (js/sql/json) — своя схема, а не копия разметки:
+    // стандартная палитра VS-редактора. Синий ключ и тёмно-красная строка
+    // сразу говорят, что это вставка чужого языка, а не разметка ЯРБП.
     const colorOf = (name, half) => {
       const match = cssText.match(new RegExp(name + '-' + half + ':\\s*(#[0-9a-f]{6})', 'i'));
       return match ? match[1].toLowerCase() : null;
     };
-    const foreign = codeDefaults.filter(([code, markup]) => ['light', 'dark'].some(half =>
-      !colorOf(code, half) || colorOf(code, half) !== colorOf(markup, half)));
-    check('подсветка: у интерполируемого кода умолчания — цвета разметки',
-      foreign.length === 0,
-      foreign.map(([code, markup]) => code + ' → ' + markup).join(', '));
-
-    // Схема 1С по умолчанию повторяет разметку: ключевые слова — ключ, строки и
-    // числа — значение, комментарии — комментарий; своё у неё только синие
-    // идентификаторы (тот же синий, что у свойства разметки) и серые знаки.
-    const bslDefaults = [
-      ['--s-bsl-kw', '--s-tok-key'],
-      ['--s-bsl-id', '--s-tok-prop'],
-      ['--s-bsl-str', '--s-tok-val'],
-      ['--s-bsl-num', '--s-tok-val'],
-      ['--s-bsl-com', '--s-tok-com'],
+    const codeStandard = [
+      ['--s-js-kw', '#0033b3', '#569cd6'],
+      ['--s-js-str', '#a31515', '#ce9178'],
+      ['--s-js-num', '#098658', '#b5cea8'],
+      ['--s-js-com', '#6a737d', '#6a9955'],
     ];
-    const foreignBsl = bslDefaults.filter(([bsl, markup]) => ['light', 'dark'].some(half =>
-      !colorOf(bsl, half) || colorOf(bsl, half) !== colorOf(markup, half)));
-    check('подсветка BSL: умолчания схемы 1С — цвета разметки',
-      foreignBsl.length === 0,
-      foreignBsl.map(([bsl, markup]) => bsl + ' → ' + markup).join(', '));
-    // Ни одного чистого чёрного в схеме 1С: на тёмной теме он не читается.
-    const bslBlack = ['kw', 'id', 'str', 'num', 'com', 'pre', 'punct'].filter(role =>
-      colorOf('--s-bsl-' + role, 'light') === '#000000' ||
+    const notStandard = codeStandard.filter(([name, light, dark]) =>
+      colorOf(name, 'light') !== light || colorOf(name, 'dark') !== dark);
+    check('подсветка: у js/sql/json — стандартная схема редактора кода',
+      notStandard.length === 0,
+      notStandard.map(([name, light, dark]) => name + '=' +
+        colorOf(name, 'light') + '/' + colorOf(name, 'dark') + ', ждали ' + light + '/' + dark).join('; '));
+
+    // Схема 1С — «светофор» конфигуратора, а не палитра документа: красные
+    // ключевые слова, синие идентификаторы, зелёные комментарии, коричневый
+    // препроцессор. Тёмная половина — та же схема на тёмном фоне.
+    const bslStandard = [
+      ['--s-bsl-kw', '#ff0000', '#ff6b6b'],
+      ['--s-bsl-id', '#0000ff', '#7fb3ff'],
+      ['--s-bsl-com', '#008000', '#5fbf5f'],
+      ['--s-bsl-pre', '#963200', '#d19a66'],
+    ];
+    const notConfigurator = bslStandard.filter(([name, light, dark]) =>
+      colorOf(name, 'light') !== light || colorOf(name, 'dark') !== dark);
+    check('подсветка BSL: умолчания — схема конфигуратора',
+      notConfigurator.length === 0,
+      notConfigurator.map(([name, light, dark]) => name + '=' +
+        colorOf(name, 'light') + '/' + colorOf(name, 'dark') + ', ждали ' + light + '/' + dark).join('; '));
+    check('подсветка BSL: схема 1С больше не повторяет разметку',
+      colorOf('--s-bsl-kw', 'light') !== colorOf('--s-tok-key', 'light') &&
+      colorOf('--s-bsl-kw', 'dark') !== colorOf('--s-tok-key', 'dark'),
+      colorOf('--s-bsl-kw', 'light') + '/' + colorOf('--s-bsl-kw', 'dark'));
+    // Чёрные строки и числа — как в конфигураторе; в тёмной половине чёрного
+    // быть не должно, там текст пропадал бы.
+    check('подсветка BSL: значения чёрные в светлой теме, в тёмной — светлые',
+      colorOf('--s-bsl-str', 'light') === '#000000' &&
+      colorOf('--s-bsl-num', 'light') === '#000000',
+      colorOf('--s-bsl-str', 'light') + '/' + colorOf('--s-bsl-num', 'light'));
+    const bslBlackDark = ['kw', 'id', 'str', 'num', 'com', 'pre', 'punct'].filter(role =>
       colorOf('--s-bsl-' + role, 'dark') === '#000000');
-    check('подсветка BSL: чёрного в схеме 1С не осталось',
-      bslBlack.length === 0, bslBlack.join(', '));
+    check('подсветка BSL: в тёмной половине схемы 1С чёрного нет',
+      bslBlackDark.length === 0, bslBlackDark.join(', '));
   } catch (error) {
     check('подсветка BSL: CSS-цвета традиционной схемы 1С', false, String(error));
   }
@@ -951,11 +960,16 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
 
   try {
     const cssText = await (await fetch('../../src/css/editor.css')).text();
-    check('ссылки: цвет ссылок и #id — из переменной акцента',
+    check('ссылки: цвет и #id — из переменной палитры',
       /\.ide-code-ref,\s*\.ide-code-ref-source,\s*\.ide-code-macro,\s*\.ide-code-id\s*\{[^}]*color:\s*var\(--tok-ref\)/i.test(cssText) &&
-      /--s-tok-ref-light:\s*#d14200/i.test(cssText) &&
-      /--s-tok-ref-dark:\s*#ff8a5c/i.test(cssText),
+      /--s-tok-ref-light:\s*#0b7285/i.test(cssText) &&
+      /--s-tok-ref-dark:\s*#66d9e8/i.test(cssText),
       'нет цвета ссылок через --tok-ref в editor.css');
+    // Ссылка — это ещё и подчёркивание: бирюзовый тон сам по себе не читался бы
+    // как переход, особенно рядом с зелёным флейвором.
+    check('ссылки: точечное подчёркивание — признак перехода',
+      /\.ide-code-ref,\s*\.ide-code-ref-source,\s*\.ide-code-macro,\s*\.ide-code-id\s*\{[^}]*text-decoration:\s*underline dotted/i.test(cssText),
+      'ссылки не подчёркнуты точечной линией');
     check('ссылки: коричневого #98542b в схеме больше нет',
       !cssText.toLowerCase().includes('#98542b'), 'в editor.css остался #98542b');
     check('ссылки: класса для параметров макроса в CSS больше нет',
@@ -1303,6 +1317,16 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         !schemePopup.querySelector('[data-theme], [data-accent], [data-palette]'),
       schemePopup ? schemePopup.textContent.slice(0, 160) : 'нет попапа');
 
+    // Готовые схемы: три чипа у каждой карточки языка, у фона их нет.
+    const presetCards = ['markup', 'bsl', 'code'].map(card =>
+      schemePopup.querySelectorAll('[data-card="' + card + '"] .scheme-preset').length);
+    check('цвета: у каждого языка по три готовые схемы, у фона — ни одной',
+      presetCards.every(count => count === 3) &&
+        schemePopup.querySelectorAll('[data-card="editor"] .scheme-preset').length === 0 &&
+        schemePopup.querySelectorAll('.scheme-preset-dot').length === 27,
+      presetCards.join(',') + ' / точек ' +
+        schemePopup.querySelectorAll('.scheme-preset-dot').length);
+
     if (schemeButton && schemePopup) {
       // Блок проверяет обе половины палитры, поэтому начинается со светлой темы.
       if (doc.body.classList.contains('dark')) {
@@ -1337,22 +1361,75 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
           view.innerWidth, view.innerHeight].map(Math.round).join(','));
 
       const bslKw = schemePopup.querySelector('[data-card="bsl"] .scheme-color-input[data-role="bsl-kw"]');
-      const markupRef = schemePopup.querySelector('[data-role="tok-ref"]');
+      const markupRef = schemePopup.querySelector('input[data-role="tok-ref"]');
       const resetButton = schemePopup.querySelector('.scheme-reset');
       const themeChip = schemePopup.querySelector('.scheme-theme');
-
-      check('цвета: строки показывают действующие цвета текущей темы',
-        !!markupRef && markupRef.value === '#d14200' && !!themeChip &&
-          themeChip.textContent === 'светлая тема',
-        (markupRef ? markupRef.value : '—') + ' / ' + (themeChip ? themeChip.textContent : '—'));
-      check('цвета: сброс недоступен, пока правок нет',
-        !!resetButton && resetButton.disabled === true);
 
       const setColor = (input, value) => {
         input.value = value;
         input.dispatchEvent(new view.Event('input', { bubbles: true }));
         input.dispatchEvent(new view.Event('change', { bubbles: true }));
       };
+
+      check('цвета: строки показывают действующие цвета текущей темы',
+        !!markupRef && markupRef.value === '#0b7285' && !!themeChip &&
+          themeChip.textContent === 'светлая тема',
+        (markupRef ? markupRef.value : '—') + ' / ' + (themeChip ? themeChip.textContent : '—'));
+      check('цвета: сброс недоступен, пока правок нет',
+        !!resetButton && resetButton.disabled === true);
+
+      /* Готовые схемы: чип ставит все роли карточки текущей темы. Выключенный
+         чип перестаёт быть включённым, как только роль ушла от пресета. */
+      const chipOf = (card, preset) =>
+        schemePopup.querySelector('[data-card="' + card + '"] .scheme-preset[data-preset="' + preset + '"]');
+      const configuratorChip = chipOf('bsl', 'configurator');
+      const calmChip = chipOf('bsl', 'calm');
+      const vscodeCodeChip = chipOf('code', 'vscode');
+
+      check('цвета: умолчания отмечены включённым пресетом',
+        !!configuratorChip && configuratorChip.classList.contains('is-active') &&
+          configuratorChip.getAttribute('aria-pressed') === 'true' &&
+          !!calmChip && !calmChip.classList.contains('is-active') &&
+          !!vscodeCodeChip && vscodeCodeChip.classList.contains('is-active'),
+        configuratorChip ? configuratorChip.className : 'нет чипа');
+
+      calmChip.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: пресет ставит все роли карточки в текущую тему',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-light').trim() === '#335272' &&
+          view.getComputedStyle(doc.documentElement)
+            .getPropertyValue('--s-bsl-pre-light').trim() === '#808080' &&
+          view.getComputedStyle(doc.documentElement)
+            .getPropertyValue('--s-bsl-str-light').trim() === '#335272' &&
+          calmChip.classList.contains('is-active') &&
+          !configuratorChip.classList.contains('is-active'),
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-light'));
+      check('цвета: пресет сохраняется как обычная правка',
+        /"bsl-pre":"#808080"/.test(String(view.localStorage.getItem('colorTokens'))),
+        String(view.localStorage.getItem('colorTokens')));
+      check('цвета: пресет одной темы не тронул вторую',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#ff6b6b',
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-dark'));
+
+      // Ручная правка одной роли выводит карточку из пресета — чип гаснет.
+      setColor(bslKw, '#123456');
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: своя правка роли снимает включённый пресет',
+        !calmChip.classList.contains('is-active') &&
+          calmChip.getAttribute('aria-pressed') === 'false',
+        calmChip.className);
+
+      configuratorChip.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: возврат к пресету конфигуратора',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-light').trim() === '#ff0000' &&
+          view.getComputedStyle(doc.documentElement)
+            .getPropertyValue('--s-bsl-str-light').trim() === '#000000' &&
+          configuratorChip.classList.contains('is-active'),
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-light'));
 
       setColor(bslKw, '#123456');
       await new Promise(resolve => setTimeout(resolve, 60));
@@ -1380,7 +1457,21 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         themeChip.textContent + '/' + schemePopup.hidden);
       check('цвета: светлая правка не протекла в тёмную тему',
         view.getComputedStyle(doc.documentElement)
-          .getPropertyValue('--s-bsl-kw-dark').trim() === '#cbd7da',
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#ff6b6b',
+        view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-dark'));
+
+      // Тот же список схем в тёмной теме: чип ставит тёмную половину, светлая
+      // правка (её ключ) остаётся нетронутой.
+      calmChip.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: в тёмной теме пресет ставит тёмную половину',
+        view.getComputedStyle(doc.documentElement)
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#cbd7da' &&
+          view.getComputedStyle(doc.documentElement)
+            .getPropertyValue('--s-bsl-pre-dark').trim() === '#9a9a9a' &&
+          view.getComputedStyle(doc.documentElement)
+            .getPropertyValue('--s-bsl-kw-light').trim() === '#123456' &&
+          calmChip.classList.contains('is-active'),
         view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-dark'));
 
       setColor(bslKw, '#654321');
@@ -1396,11 +1487,15 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       await new Promise(resolve => setTimeout(resolve, 60));
       check('цвета: сброс возвращает умолчания темы',
         view.getComputedStyle(doc.documentElement)
-          .getPropertyValue('--s-bsl-kw-dark').trim() === '#cbd7da' &&
+          .getPropertyValue('--s-bsl-kw-dark').trim() === '#ff6b6b' &&
           view.getComputedStyle(doc.documentElement)
-            .getPropertyValue('--s-bsl-kw-light').trim() === '#335272' &&
+            .getPropertyValue('--s-bsl-kw-light').trim() === '#ff0000' &&
           doc.documentElement.dataset.colorTokens === 'default',
         view.getComputedStyle(doc.documentElement).getPropertyValue('--s-bsl-kw-light'));
+      check('цвета: после сброса включён пресет конфигуратора',
+        configuratorChip.classList.contains('is-active') &&
+          !calmChip.classList.contains('is-active'),
+        configuratorChip.className);
       check('цвета: сброс чистит память',
         view.localStorage.getItem('colorTokens') === null && resetButton.disabled === true,
         String(view.localStorage.getItem('colorTokens')));

@@ -62,7 +62,7 @@ classes/
 
 modules/
   FileManager.js         файлы, примеры, localStorage, импорт/экспорт
-  ColorScheme.js         цвета токенов и фон редактора: карточки, правка текущей темы
+  ColorScheme.js         цвета токенов и фон редактора: карточки, готовые схемы карточки, правка текущей темы
   CommentToggler.js      Ctrl+/ — комментарии, маркеры по левому отступу
   LineMover.js           Ctrl+Shift+↑/↓ — перенос строки или блока строк
   AutoIndent.js          Enter — новая строка с отступом текущей строки

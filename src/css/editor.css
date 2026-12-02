@@ -7,10 +7,13 @@
    Без JS всё уже работает — модуль меняет только то, что выбрал пользователь.
    В палитре три независимых набора: разметка ЯРБП (включая комментарии,
    `--tok-com*`), схема 1С (`--bsl-*`) и интерполируемый код js/sql/json
-   (`--js-*`), который по умолчанию повторяет цвета разметки. Схема 1С тоже
-   повторяет разметку — тем же цветом ключа, значения и комментария; своё у неё
-   только синие идентификаторы и серые знаки. Плюс фон редактора (`--s-bg-*` →
-   `--editor-bg`): он тоже роль палитры. */
+   (`--js-*`). У 1С и кода — их родные схемы: «светофор» конфигуратора
+   (красные ключевые слова, синие идентификаторы, зелёные комментарии, чёрные
+   значения, коричневый препроцессор) и палитра VS-редактора; тёмная половина —
+   та же схема на тёмном фоне, а не копия разметки. Другие варианты этих схем —
+   готовые пресеты в `ColorScheme.js` (`TOKEN_PRESETS`): попап «Цвета токенов»
+   ставит их одним кликом. Плюс фон редактора (`--s-bg-*` → `--editor-bg`): он
+   тоже роль палитры. */
 :root {
   --s-accent-light: #e8590c;          --s-accent-dark: #ffb066;
   --s-bg-light: #ffffff;              --s-bg-dark: #2d2d2d;
@@ -18,30 +21,33 @@
   --s-tok-prop-light: #0000ff;        --s-tok-prop-dark: #99c7ff;
   --s-tok-val-light: #335272;         --s-tok-val-dark: #c3cdd0;
   --s-tok-type-light: #b800d5;        --s-tok-type-dark: #b997de;
-  --s-tok-ref-light: #d14200;         --s-tok-ref-dark: #ff8a5c;
+  /* Ссылка и `#id` — бирюза: свободный холодный тон (зелёный занят флейвором,
+     фиолетовый — типом, синий — свойством). Подчёркивание ссылке добавляет
+     правило `.ide-code-ref` ниже, поэтому цвет не обязан быть тёплым. */
+  --s-tok-ref-light: #0b7285;         --s-tok-ref-dark: #66d9e8;
   --s-tok-com-light: #806a40;         --s-tok-com-dark: #f5e0bb;
   --s-tok-com-bg-light: #fff8dd;      --s-tok-com-bg-dark: #2d2d2d;
   --s-tok-flavor-fg-light: #408055;   --s-tok-flavor-fg-dark: #39bd5f;
   --s-tok-flavor-bg-light: #ddffe9;   --s-tok-flavor-bg-dark: #2e3826;
-  /* Схема 1С: цвета разметки (ключ, значение, комментарий), идентификаторы —
-     синие, знаки и препроцессор — серые. Чёрными в схеме не остаётся ничего:
-     на тёмной теме чёрный текст не виден вовсе. */
-  --s-bsl-kw-light: #335272;          --s-bsl-kw-dark: #cbd7da;
-  --s-bsl-id-light: #0000ff;          --s-bsl-id-dark: #99c7ff;
-  --s-bsl-str-light: #335272;         --s-bsl-str-dark: #c3cdd0;
-  --s-bsl-num-light: #335272;         --s-bsl-num-dark: #c3cdd0;
-  --s-bsl-com-light: #806a40;         --s-bsl-com-dark: #f5e0bb;
-  --s-bsl-pre-light: #808080;         --s-bsl-pre-dark: #9a9a9a;
-  --s-bsl-punct-light: #9aa0a6;       --s-bsl-punct-dark: #8b949e;
-  /* Интерполируемый код (js/sql/json) по умолчанию берёт цвета разметки:
-     ключевые слова — цвет ключа, строки и числа — цвет значения, комментарии —
-     цвет комментария ЯРБП. Своя карточка у него остаётся ради правки: связать
-     роли насовсем значило бы менять код молча, вместе с разметкой. */
-  --s-js-kw-light: #335272;           --s-js-kw-dark: #cbd7da;
-  --s-js-str-light: #335272;          --s-js-str-dark: #c3cdd0;
-  --s-js-num-light: #335272;          --s-js-num-dark: #c3cdd0;
-  --s-js-com-light: #806a40;          --s-js-com-dark: #f5e0bb;
-  --s-js-punct-light: #9aa0a6;        --s-js-punct-dark: #8b949e;
+  /* Схема 1С — «светофор» конфигуратора: красные ключевые слова, синие
+     идентификаторы, зелёные комментарии, чёрные строки и числа, коричневый
+     препроцессор. Тёмная половина — та же схема на тёмном фоне (чёрный там не
+     виден), поэтому значения светлые, а знаки — цвет обычного текста. */
+  --s-bsl-kw-light: #ff0000;          --s-bsl-kw-dark: #ff6b6b;
+  --s-bsl-id-light: #0000ff;          --s-bsl-id-dark: #7fb3ff;
+  --s-bsl-str-light: #000000;         --s-bsl-str-dark: #e6e6e6;
+  --s-bsl-num-light: #000000;         --s-bsl-num-dark: #e6e6e6;
+  --s-bsl-com-light: #008000;         --s-bsl-com-dark: #5fbf5f;
+  --s-bsl-pre-light: #963200;         --s-bsl-pre-dark: #d19a66;
+  --s-bsl-punct-light: #000000;       --s-bsl-punct-dark: #8d8d8d;
+  /* Интерполируемый код (js/sql/json) — обычная палитра VS-редактора:
+     ключевые слова синие, строки тёмно-красные, числа зелёные, комментарии
+     серо-зелёные; знаки — цвет обычного текста. */
+  --s-js-kw-light: #0033b3;           --s-js-kw-dark: #569cd6;
+  --s-js-str-light: #a31515;          --s-js-str-dark: #ce9178;
+  --s-js-num-light: #098658;          --s-js-num-dark: #b5cea8;
+  --s-js-com-light: #6a737d;          --s-js-com-dark: #6a9955;
+  --s-js-punct-light: #000000;        --s-js-punct-dark: #8d8d8d;
 
   --accent: var(--s-accent-light);
   --editor-bg: var(--s-bg-light);
@@ -183,13 +189,15 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
    `@макрос` (linkRanges.js) и идентификатор узла `#id` из ключа.
    Внутри тела макроса подстановки не красятся: их там заведомо много и они
    ожидаемы, цвет был бы шумом.
-   Красно-оранжевый (#d14200) — единственный тёплый цвет схемы: ссылка видна,
-   но не спорит с флейвором (зелёный) и типами (фиолетовый). Id — тоже ссылка
-   (`.навигация`, `.проверить`), поэтому цвет общий. */
+   Стиль — «ссылка», а не ещё один цвет: бирюза (`#0b7285`, тёмная `#66d9e8`)
+   плюс точечное подчёркивание. Тон свободен (зелёный занят флейвором,
+   фиолетовый — типами, синий — свойством), а подчёркивание читается как
+   переход: `(( имя ))`, `@макрос` и `#id` ведут внутрь документа. */
 .ide-code-ref,
 .ide-code-ref-source,
 .ide-code-macro,
-.ide-code-id { color: var(--tok-ref); }
+.ide-code-id { color: var(--tok-ref); text-decoration: underline dotted;
+  text-decoration-thickness: 1px; text-underline-offset: 2px; }
 /* Фрагмент кода: границы рисует основной проход, содержимое — отложенный. */
 .ide-code-codeblock { }
 .ide-code-fence { color: #6a737d; }
@@ -197,14 +205,12 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
 .ide-code-body .code-str { color: var(--js-str); }
 .ide-code-body .code-num { color: var(--js-num); }
 .ide-code-body .code-com { color: var(--js-com); }
-/* Знаки (скобки, запятые, `;`) — отдельная роль: приглушённый серый, чтобы
-   синтаксис читался как обрамление кода, а не спорил с именами и строками.
-   Раньше они наследовали цвет текста и оставались чёрными в обеих темах. */
+/* Знаки (скобки, запятые, `;`) — отдельная роль: у стандартных схем они цвета
+   обычного текста, но правятся независимо и в тёмной теме не наследуют
+   чёрный цвет полотна. */
 .ide-code-body .code-punct { color: var(--js-punct); }
-/* Схема 1С повторяет цвета разметки: ключевые слова/операторы — цвет ключа,
-   строки, числа и даты — цвет значения, комментарии — цвет комментария ЯРБП.
-   Своё у неё — синие идентификаторы и серые знаки/препроцессор; чёрного в
-   схеме нет, иначе на тёмной теме текст пропадал. */
+/* Схема 1С — своя у каждого языка: «светофор» конфигуратора и палитра
+   VS-редактора для кода. Роли независимы: правка 1С не меняет js и наоборот. */
 .ide-code-body .code-bsl-kw { color: var(--bsl-kw); }
 .ide-code-body .code-bsl-oper { color: var(--bsl-kw); }
 .ide-code-body .code-bsl-id { color: var(--bsl-id); }
@@ -433,6 +439,21 @@ body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
 .scheme-card-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
   color: #4b5563; }
 .scheme-card-hint { font-size: 10px; color: #9aa2b1; }
+/* Готовые схемы карточки: чип с тремя точками-подсказками (ключ, свойство,
+   ссылка — у каждой карточки свои) и подписью. Один клик ставит все роли
+   карточки в текущую тему; включённый пресет обведён акцентом. */
+.scheme-presets { display: flex; flex-wrap: wrap; gap: 3px; margin: 0 0 6px; }
+.scheme-preset { display: inline-flex; align-items: center; gap: 4px; height: 20px;
+  padding: 0 7px; cursor: pointer; font: inherit; font-size: 10px; line-height: 1;
+  color: #4b5563; background: #ffffff; border: 1px solid #e2e5ea;
+  border-radius: 999px; transition: border-color 0.16s ease, color 0.16s ease; }
+.scheme-preset:hover { border-color: var(--accent); color: var(--accent); }
+.scheme-preset:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.scheme-preset.is-active { border-color: var(--accent); color: #1f2328;
+  font-weight: 600; background: #fff4ec; }
+.scheme-preset-dots { display: inline-flex; gap: 1px; }
+.scheme-preset-dot { width: 6px; height: 6px; border-radius: 50%;
+  background: transparent; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14); }
 /* Два столбца: у «Разметки» девять ролей, в один столбец попап не влезал в окно. */
 .scheme-card-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; }
 .scheme-color { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
@@ -459,6 +480,11 @@ body.dark .scheme-theme { background: #3a3d44; color: #c3c8d2; }
 body.dark .scheme-card { background: #333; border-color: #4a4d55; }
 body.dark .scheme-card-title { color: #c3c8d2; }
 body.dark .scheme-card-hint { color: #8b93a7; }
+body.dark .scheme-preset { background: #2d2d2d; border-color: #4a4d55; color: #c3c8d2; }
+body.dark .scheme-preset:hover { border-color: var(--accent); color: var(--accent); }
+body.dark .scheme-preset.is-active { border-color: var(--accent); color: #f0f2f5;
+  background: #3a3129; }
+body.dark .scheme-preset-dot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); }
 body.dark .scheme-color-label { color: #c3c8d2; }
 body.dark .scheme-color-input { border-color: #5a5f6a; }
 body.dark .scheme-color.is-custom .scheme-color-label { color: #f0f2f5; }
