@@ -7,8 +7,8 @@ core/
   YarbpLexer.js        текст → токены
   YarbpParser.js       токены → AST (ключ, `#id` и тип — отдельные поля узла)
   macroPostprocess.js  раскрытие макросов после парсинга
-  languageDirectives.js `! разбор-сахара` (тег или путь узла), `! импорт` и
-                       `! отключить идентификаторы` / `! disable ids`
+  languageDirectives.js `! разбор-сахара` (общее правило или путь узла),
+                       `! импорт` и `! отключить идентификаторы` / `! disable ids`
                        (AST до конвертеров)
 
 lint/

@@ -68,8 +68,9 @@ function parseSugarNames(rest) {
   return { names, separator };
 }
 
-// `разбор-сахара(<тег>) имя-1 / имя-2` → {tag, names, separator};
-// `разбор-сахара(в.о) имя / имя` → {path, names, separator}.
+// `разбор-сахара(<путь>) имя-1 / имя-2` → {path, names, separator};
+// `()`, `в.`, `в.о`, `в..` — всё это путь до узла. Директива без скобок —
+// единственная без пути: она задаёт общее правило.
 export function parseSugarDirective(value) {
   const text = String(value ?? '');
   const specific = text.match(SUGAR_RE);
@@ -77,31 +78,28 @@ export function parseSugarDirective(value) {
     const scope = specific[1].trim();
     const names = parseSugarNames(specific[2]);
     if (!names) return null;
-    // Точка в скобках (как и пустые скобки) — путь узла от объекта верхнего
-    // уровня: `()` — сам объект, `в.` — анонимный узел внутри `в`, `в.о` —
-    // ключ `о` в `в`. Слово без точки остаётся тегом ключа: старые директивы
-    // (`(поле)`) должны продолжать работать без правок.
-    return !scope || scope.includes('.')
-      ? { tag: null, path: scope, ...names }
-      : { tag: scope, path: null, ...names };
+    // Скобки — всегда путь: `()` — сам документ (анонимный узел верхнего
+    // уровня), `в` — узлы с именем `в`, `в.о` — ключ `о` в `в`, `в.` —
+    // анонимный узел внутри `в`, `в..` — анонимный внутри анонимного.
+    return { path: scope, ...names };
   }
 
   const global = text.match(SUGAR_GLOBAL_RE);
   if (!global) return null;
   const names = parseSugarNames(global[1]);
-  return names ? { tag: null, path: null, ...names } : null;
+  return names ? { path: null, ...names } : null;
 }
 
-// Путь правила → дерево сегментов. Дерево, а не строки: на каждый узел AST
-// приходится один `Map.get` по ключу, без склейки и сравнения строк, поэтому
-// правила по путям не добавляют работы на больших документах.
+// Путь правила → дерево сегментов. Дерево, а не строки: путь узла проверяется
+// `Map.get` на каждое звено, без склейки и сравнения строк, а глубина правил
+// обычно 1–2, поэтому правила по путям не утяжеляют большие документы.
 function createPathNode() {
   return { children: new Map(), spec: null };
 }
 
 function pathTreeFor(root, path) {
   let node = root;
-  for (const segment of String(path).split('.')) {
+  for (const segment of pathSegments(path)) {
     let next = node.children.get(segment);
     if (!next) {
       next = createPathNode();
@@ -112,32 +110,28 @@ function pathTreeFor(root, path) {
   return node;
 }
 
-function pathTreeSpec(root, path) {
-  let node = root;
-  for (const segment of String(path).split('.')) {
-    node = node.children.get(segment);
-    if (!node) return null;
-  }
-  return node.spec;
+// Сегменты пути в порядке поиска: от имени узла к его предкам. Правило
+// `(в.о)` ищется как `о` → `в`, поэтому односегментный путь `(в)` сам собой
+// ловит все узлы с именем `в`, где бы они ни лежали.
+function pathSegments(path) {
+  return String(path).split('.').reverse();
 }
 
-function pathTreeChild(node, key) {
-  if (!node) return null;
-  return node.children.get(String(key ?? '')) || null;
+function nodeKey(node) {
+  return String(node.key ?? '');
 }
 
-// Подпись области правила для диагностики: «для тега «поле»», «для корня
+// Подпись области правила для диагностики: «для пути «в.о»», «для корня
 // документа», «для всех ключей».
 function sugarScope(spec) {
   if (spec.path !== null) return spec.path ? 'пути «' + spec.path + '»' : 'корня документа';
-  if (spec.tag !== null) return 'тега «' + spec.tag + '»';
   return 'всех ключей';
 }
 
 // Подпись узла в диагностике: у правила по пути — сам путь, иначе ключ
 // (у анонимного узла ключа нет).
 function sugarNodeLabel(node, spec) {
-  if (spec.path !== null && spec.path !== '') return spec.path;
+  if (spec.path) return spec.path;
   return node.key || ':';
 }
 
@@ -194,47 +188,81 @@ export function applySugarTyping(ast, options = {}) {
     return ast;
   }
 
-  const tags = new Map();
+  // Два типа директив: общая без скобок и директивы с путём. Раскрытие идёт
+  // так, как объявлено: общее правило применяется первым и разворачивает всё,
+  // затем правила путей — в порядке объявления, и каждое следующее затирает
+  // то, что уже досталось конкретному узлу. Поэтому итог узла определяет
+  // последнее правило, под которое он попал: общее («order» = -1) проигрывает
+  // любому пути, а из путей побеждает объявленный ниже.
   const paths = createPathNode();
-  let hasPaths = false;
+  let rootRule = null;
   let fallback = null;
+  let order = 0;
+
+  const reportDuplicate = (directive, spec) => diagnostics.push({
+    message: 'директива «разбор-сахара» для ' + sugarScope(spec) +
+      ' объявлена повторно — используется последняя',
+    start: directive.start,
+  });
 
   for (const directive of collectDirectives(tokens, sourceText)) {
     if (!directive.atRoot) continue;
     const spec = parseSugarDirective(directive.value);
     if (!spec) continue;
 
-    const previous = spec.path !== null
-      ? pathTreeSpec(paths, spec.path)
-      : (spec.tag !== null ? tags.get(spec.tag) || null : fallback);
-
-    if (previous) {
-      diagnostics.push({
-        message: 'директива «разбор-сахара» для ' + sugarScope(spec) +
-          ' объявлена повторно — используется последняя',
-        start: directive.start,
-      });
-    }
-
-    if (spec.path !== null) {
-      pathTreeFor(paths, spec.path).spec = spec;
-      hasPaths = true;
-    } else if (spec.tag !== null) {
-      tags.set(spec.tag, spec);
-    } else {
+    if (spec.path === null) {
+      if (fallback) reportDuplicate(directive, spec);
+      spec.order = -1;
       fallback = spec;
+      continue;
     }
+
+    if (spec.path === '') {
+      // `()` — сам документ; хранится отдельно, чтобы не ловить анонимные узлы
+      // на любой глубине (их адресует путь вроде `в.` или `в..`).
+      if (rootRule) reportDuplicate(directive, spec);
+      spec.order = order++;
+      rootRule = spec;
+      continue;
+    }
+
+    const node = pathTreeFor(paths, spec.path);
+    if (node.spec) reportDuplicate(directive, spec);
+    spec.order = order++;
+    node.spec = spec;
   }
 
-  if (!tags.size && !fallback && !hasPaths) return ast;
+  if (!fallback && !rootRule && paths.children.size === 0) return ast;
 
   const synthetic = new WeakSet();
 
-  // Правило узла: путь точнее тега, тег точнее правила по умолчанию.
-  const matchSpec = (node, pathTree) => {
-    const byPath = pathTree && pathTree.spec;
-    if (byPath) return byPath;
-    return tags.get(baseKey(node.key)) || fallback;
+  // Правило узла — последнее, под которое он попал. Поиск идёт по дереву
+  // сегментов от имени узла вверх по предкам: `Map.get` на шаг, а шагов не
+  // больше глубины ветки правил, поэтому большой документ не замедляется.
+  const matchSpec = (node, ancestors) => {
+    let best = fallback;
+    let bestOrder = -1;
+
+    const consider = spec => {
+      if (spec && spec.order > bestOrder) {
+        best = spec;
+        bestOrder = spec.order;
+      }
+    };
+
+    const key = nodeKey(node);
+    // `()` — сам документ: узел верхнего уровня без имени.
+    if (!key && ancestors.length === 0) consider(rootRule);
+
+    let branch = paths.children.get(key);
+    let index = ancestors.length - 1;
+    while (branch) {
+      consider(branch.spec);
+      if (index < 0) break;
+      branch = branch.children.get(ancestors[index--]);
+    }
+
+    return best;
   };
 
   const applySpec = (node, spec) => {
@@ -277,31 +305,32 @@ export function applySugarTyping(ast, options = {}) {
     node.valueType = OBJECT;
   };
 
-  // `pathTree` — ветка объявленных путей для этого узла (или null, если по
-  // этому пути правил нет). Пути считаются от узла верхнего уровня документа,
-  // поэтому у каждого такого узла своя ветка.
-  const visit = (node, pathTree) => {
+  // `ancestors` — ключи предков от корня к родителю текущего узла. Стек один
+  // на обход (push/pop), чтобы не аллоцировать цепочку на каждый узел.
+  const ancestors = [];
+  const visit = node => {
     if (!node || typeof node !== 'object' || synthetic.has(node)) return;
 
     if (node.nodeType === MEANING && isSugarNode(node)) {
-      const spec = matchSpec(node, pathTree);
+      const spec = matchSpec(node, ancestors);
       if (spec) applySpec(node, spec);
     }
 
     const children = node.children;
     if (!Array.isArray(children)) return;
 
+    ancestors.push(nodeKey(node));
     for (const child of children) {
       if (!child || typeof child !== 'object') continue;
-      visit(child, pathTreeChild(pathTree, child.key));
+      visit(child);
     }
+    ancestors.pop();
   };
 
-  const rootPath = hasPaths ? paths : null;
   const topNodes = Array.isArray(ast.children) ? ast.children : [ast];
   for (const node of topNodes) {
     if (!node || typeof node !== 'object') continue;
-    visit(node, pathTreeChild(rootPath, node.key));
+    visit(node);
   }
 
   return ast;
