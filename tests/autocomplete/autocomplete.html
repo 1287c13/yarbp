@@ -1456,6 +1456,71 @@ check('слот типа: без словаря типов — чип, а не �
 check('слот типа: чип просит указать тип', hintText() === 'укажите тип',
   hintText());
 
+stage('scenario: value slot');
+/* ------------------------------------------------------------------ */
+/* 8. Значение ключа: каретка вплотную к дописанному ключу и внутри    */
+/*    значения (в том числе набранного строкой ниже) — это значение,   */
+/*    а не позиция для следующего свойства.                            */
+/* ------------------------------------------------------------------ */
+async function probeValue(code, caret = code.length) {
+  editor.value = code;
+  editor.setSelectionRange(caret, caret);
+  skipSuggestionsOnce = false;
+  fireInput();
+  await waitFreshPass();
+  await revealMenu();
+  return labels();
+}
+
+const valueHead = '! как форма-тсд\nформа\n  операция#a2 = Отправить\n' +
+  '    группа\n      таблица#a2_t1 = Товары в заказе\n        ';
+
+items = await probeValue(valueHead + '.редактируемая');
+check('значение ключа: у дописанного «.редактируемая» — «да»/«нет»',
+  items.includes('да') && items.includes('нет'), items.join(' | '));
+check('значение ключа: соседние свойства в этой позиции не предлагаются',
+  !items.includes('.редактируемая') && !items.includes(':'),
+  items.join(' | '));
+
+await press('Tab', {}, 220);
+check('значение ключа: подстановка отделена от ключа пробелом',
+  editor.value.endsWith('.редактируемая да'),
+  JSON.stringify(editor.value.slice(-32)));
+
+/* Значение уже написано: подстановка заменяет его, а не дописывает второе. */
+const boolLine = valueHead + '.редактируемая да';
+const caretAtKey = boolLine.indexOf('.редактируемая') + '.редактируемая'.length;
+items = await probeValue(boolLine, caretAtKey);
+check('значение ключа: у ключа с готовым «да» — снова «да»/«нет»',
+  items.includes('да') && items.includes('нет'), items.join(' | '));
+activate('нет');
+await press('Tab', {}, 220);
+check('значение ключа: выбранное значение заменило прежнее',
+  editor.value.endsWith('.редактируемая нет') &&
+  !editor.value.includes('да нет'),
+  JSON.stringify(editor.value.slice(-40)));
+
+/* Значение строкой ниже — тоже значение: свойств посреди него нет. */
+items = await probeValue(valueHead + '.редактируемая\n          да');
+check('значение строкой ниже: предложены «да»/«нет», а не свойства',
+  items.includes('да') && items.includes('нет') &&
+  !items.includes('.редактируемая'), items.join(' | '));
+
+const quotedValue = '! как форма-тсд\nформа\n  операция#a2 = Отправить\n' +
+  '    группа\n      таблица#a2_t1 = Товары в заказе\n        :\n' +
+  '          .имя\n            "Товар в заказе"';
+items = await probeValue(quotedValue, quotedValue.indexOf('заказе') + 3);
+check('значение строкой ниже: внутри произвольного значения меню молчит',
+  menuState() !== 'list', menuState() + ': ' + items.join(' | '));
+
+items = await probeValue(valueHead + ':\n          .имя Товар');
+check('значение в строке: внутри произвольного значения свойств нет',
+  menuState() !== 'list', menuState() + ': ' + items.join(' | '));
+
+items = await probeValue(valueHead + '.редак');
+check('недописанный ключ по-прежнему предлагает свойства',
+  items.includes('.редактируемая'), items.join(' | '));
+
 stage('scenario: ui form');
 /* ------------------------------------------------------------------ */
 /* 8. Подсказки UI-генератора (`! как форма`): базовые токены, свойства  */

@@ -19,7 +19,7 @@ export function resolveContext(ast, cursorOffset, text) {
 
   // Ид в ключе (`поле#a1_f1`): каретка всё ещё в ключе, а не в значении. Подсказывать
   // нечего — иначе вариант «значения» заменит уже набранный ид.
-  if (node && isIdTail(text, node.position.end, cursorOffset)) return null;
+  if (node && isIdTail(text, keyEndOf(node), cursorOffset)) return null;
 
   let parentNode = null;
   if (node) {
@@ -78,17 +78,35 @@ export function resolveContext(ast, cursorOffset, text) {
     }
   }
 
-  if (cursorOffset <= node.position.end) {
+  const keyEnd = keyEndOf(node);
+
+  if (cursorOffset <= keyEnd) {
+    // Имя ключа под кареткой и признак «дописан до конца»: следующий токен здесь —
+    // значение ключа, а не соседнее свойство. Решает словарь: если значений для
+    // ключа нет, поставщик подсказок покажет ключи, как раньше.
     return withMeta(
-      { parentKey, childKey: null, slot: 'key', outerKey: null },
+      {
+        parentKey, childKey: null, slot: 'key', outerKey: null,
+        nodeKey: (node.prefix || '') + node.key,
+        atKeyEnd: cursorOffset === keyEnd,
+        // Значение уже написано строкой ниже: каретка в конце ключа должна знать,
+        // где кончается это значение, чтобы подстановка заменила его, а не
+        // добавила второе.
+        nextLineValueEnd: node.keyPosition ? node.position.end : null,
+      },
       path, node, text, cursorOffset);
   }
 
   // Ключ с типом (`поле:штрихкод`, `.приемник:Справочник.Номенклатура`): лексер уже отделил тип, но пользователь всё ещё…
   // Тип разбирается первым (выше), здесь остаётся только ключ.
   if (node.valueType !== 'OBJECT' && node.valueType !== 'ARRAY') {
-    const segment = text.slice(node.position.end, cursorOffset);
-    const cursorOnNewLine = segment.includes('\n');
+    // Значение с новой строки (`keyPosition`): перенос случился до значения,
+    // поэтому каретка правее ключа — уже внутри значения. Считать её ключом
+    // значило бы предлагать соседние свойства посреди значения (в том числе
+    // произвольного, набранного строкой ниже).
+    const valueOnNextLine = !!node.keyPosition;
+    const segment = text.slice(keyEnd, cursorOffset);
+    const cursorOnNewLine = !valueOnNextLine && segment.includes('\n');
 
     if (cursorOnNewLine) {
       return withMeta(
@@ -210,9 +228,20 @@ function typeSlotAt(text, cursorOffset) {
   return { typeKey: key, typeStart: lineStart + match[0].length - tail.length };
 }
 
+/**
+ * Конец имени ключа. У значения с новой строки `position` узла указывает на
+ * строку значения, а сам ключ лежит в `keyPosition` (см. `YarbpParser`).
+ * Поэтому сравнивать каретку с `position.end` там нельзя: позиция внутри
+ * значения выглядела бы как следующий ключ, и вместо `да`/`нет` приезжал бы
+ * список соседних свойств.
+ */
+function keyEndOf(node) {
+  return node?.keyPosition?.end ?? node?.position?.end ?? 0;
+}
+
 /** Позиция первого символа значения после ключа (`= ` или отступ строки). */
 function valueStart(text, node) {
-  let i = node?.position?.end ?? 0;
+  let i = keyEndOf(node);
 
   while (i < text.length && (text[i] === ' ' || text[i] === '\t')) i++;
 
@@ -246,7 +275,13 @@ function findNodeRec(parent, cursorOffset, text, cursorInd, path) {
     const pos = child.position;
     if (!pos) continue;
 
-    const inside = cursorOffset >= pos.start && cursorOffset <= pos.end;
+    // Значение с новой строки: `position` узла указывает на строку значения, а
+    // ключ лежит в `keyPosition`. Каретка в конце ключа — ещё внутри узла.
+    const childStart = child.keyPosition
+      ? Math.min(child.keyPosition.start, pos.start)
+      : pos.start;
+
+    const inside = cursorOffset >= childStart && cursorOffset <= pos.end;
 
     if (inside) {
       const deeper = findNodeRec(child, cursorOffset, text, cursorInd, [...path, child]);

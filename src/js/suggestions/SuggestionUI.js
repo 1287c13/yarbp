@@ -71,7 +71,7 @@ export class SuggestionUI {
     return this.expanded;
   }
 
-  show({ suggestions, blockDoc, replaceFrom, replace, hint, prefix }) {
+  show({ suggestions, blockDoc, replaceFrom, replace, replaceTo, hint, prefix }) {
     const variants = suggestions || [];
 
     if (variants.length) {
@@ -82,6 +82,7 @@ export class SuggestionUI {
         blockDoc: blockDoc || '',
         replaceFrom,
         replace: replace !== false,
+        replaceTo,
         prefix: prefix || '',
       };
       this.activeIndex = this.findActiveIndex(variants, prefix);
@@ -314,6 +315,13 @@ export class SuggestionUI {
     if (selectionStart !== selectionEnd) {
       start = selectionStart;
       end = selectionEnd;
+    } else if (this.current.replaceTo != null) {
+      // Подстановка вперёд: каретка стоит перед заменяемым текстом
+      // (`.редактируемая| да`). Без этого новое значение приклеилось бы к
+      // старому — на экране оказалось бы два значения.
+      start = selectionStart;
+      end = Math.max(selectionStart,
+        Math.min(this.current.replaceTo, ta.value.length));
     } else if (this.current.replace === false) {
       start = selectionStart;
       end = selectionEnd;

@@ -362,6 +362,13 @@ export class SuggestionProvider {
     }
 
     if (ctx.slot === 'key' && node) {
+      // Ключ дописан целиком (`.редактируемая|`): следующий токен — значение, а
+      // не соседнее свойство. Что именно писать, знает словарь; у ключей без
+      // словаря значений список свойств остаётся как был.
+      const atKeyValues = this.keyValuesContext(
+        ctx, config, node, text, cursorOffset, language);
+      if (atKeyValues) return atKeyValues;
+
       const filtered = this.matchVariants(node.variants ?? [], word, language);
       if (!filtered.length) return null;
 
@@ -400,6 +407,49 @@ export class SuggestionProvider {
     }
 
     return null;
+  }
+
+  /**
+   * Значения ключа, к концу имени которого стоит каретка (`.редактируемая|`).
+   * Пользователь уже выбрал ключ, поэтому следующий токен — значение (`да`,
+   * `нет`, тип 1С), а список соседних свойств здесь обманывает. Пробел перед
+   * значением добавляем сами: иначе вставка слипнется с ключом
+   * (`.редактируемаяда`). Если значение в строке уже написано, заменяем его, а
+   * не дописываем второе.
+   */
+  keyValuesContext(ctx, config, node, text, cursorOffset, language = null) {
+    if (!ctx.atKeyEnd) return null;
+
+    const entry = node?.values?.[ctx.nodeKey] || config?.values?.[ctx.nodeKey];
+    if (!entry) return null;
+
+    const variants = this.matchVariants(entry.variants ?? [], '', language);
+    if (!variants.length) return null;
+
+    const lineEnd = text.indexOf('\n', cursorOffset);
+    const rest = text.slice(cursorOffset, lineEnd === -1 ? text.length : lineEnd);
+    const tail = rest.trimStart();
+    const written = tail.split(/\s+/)[0] ?? '';
+    // Соседний ключ (`| .приемник a2_t1`) — не значение: чужой текст не трогаем.
+    const hasValue = written !== '' && !/^[.:!]/.test(written);
+    const writtenEnd = hasValue
+      ? cursorOffset + (rest.length - tail.length) + written.length
+      : ctx.nextLineValueEnd;
+
+    return {
+      suggestions: variants.map(variant => ({
+        ...variant,
+        insert: ' ' + variant.insert,
+      })),
+      blockDoc: entry.blockDoc || node.blockDoc || '',
+      // Замены «назад» здесь нет: каретка стоит до значения, поэтому старое
+      // значение (если оно уже написано) заменяем вперёд через `replaceTo`.
+      replaceFrom: cursorOffset,
+      replace: false,
+      replaceTo: writtenEnd ?? undefined,
+      prefix: '',
+      mode: 'list',
+    };
   }
 
   /**
