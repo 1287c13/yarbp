@@ -65,7 +65,10 @@ export const TASK_TAG_MAP = Object.freeze({
   'бизнес-правило':      'businessRuleTask',
   'вызов':               'callActivity',
 });
-export const DEFAULT_TASK_TAG = 'manualTask';
+// Тип по умолчанию — задача пользователя: в описании процесса шаг без `.тип`
+// выполняет человек в системе (форма, согласование), а не «ручная» работа на
+// бумаге. `ручная`/`задача` остаются явными значениями `.тип`.
+export const DEFAULT_TASK_TAG = 'userTask';
 
 export const GATEWAY_TAG_MAP = Object.freeze({
   'эксклюзивный': 'exclusiveGateway',

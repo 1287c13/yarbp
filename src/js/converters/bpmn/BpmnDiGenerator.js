@@ -214,8 +214,6 @@ export function recalculateDi(model) {
 
   stackProcesses(model);
 
-  snapEndEventsToRightEdge(model);
-
   for (const process of model.processes) {
     applyGroupBounds(process);
   }
@@ -574,56 +572,6 @@ function shiftProcessBy(process, dx, dy) {
         a.waypoints = a.waypoints.map(([x, y2]) => [x + dx, y2 + dy]);
       }
     }
-  }
-}
-
-
-function snapEndEventsToRightEdge(model) {
-  for (const process of model.processes) {
-    if (!process.bounds) continue;
-
-    const poolRight = process.bounds.x + process.bounds.width;
-    const targetRight = poolRight - LAYOUT.endEventRightMargin;
-
-    for (const node of process.flowNodes) {
-      if (node.tag !== 'endEvent') continue;
-      if (!node.bounds) continue;
-
-      const b = node.bounds;
-      if (!Number.isFinite(b.x) || !Number.isFinite(b.width)) continue;
-
-      const dx = targetRight - (b.x + b.width);
-      if (!Number.isFinite(dx) || dx === 0) continue;
-
-      b.x += dx;
-      shiftIncomingFlows(process, node.id, dx);
-    }
-  }
-}
-
-function shiftIncomingFlows(process, targetId, dx) {
-  const shiftFlow = (flow) => {
-    if (flow.targetRef !== targetId) return;
-    if (!flow.waypoints || !flow.waypoints.length) return;
-
-    const last = flow.waypoints.length - 1;
-    const [lx, ly] = flow.waypoints[last];
-    if (!Number.isFinite(lx)) return;
-
-    flow.waypoints[last] = [lx + dx, ly];
-
-    // Подпись потока живёт в промежутке перед целью — едет вместе с ней,
-    // иначе «нет» остаётся у старого места, а стрелка уходит далеко вправо.
-    const prev = flow.waypoints[last - 1];
-    if (flow.labelPos && flow.labelPos.width && prev &&
-        Math.abs(prev[1] - ly) < 0.5) {
-      flow.labelPos.x += dx;
-    }
-  };
-
-  for (const flow of process.sequenceFlows) shiftFlow(flow);
-  for (const node of collectAllNodes(process.flowNodes)) {
-    for (const flow of node.sequenceFlows || []) shiftFlow(flow);
   }
 }
 

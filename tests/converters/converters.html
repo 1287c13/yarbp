@@ -1697,16 +1697,16 @@
       '      ветка = да',
       '        задача = Идти',
       '          событие = Таймер .тип таймер',
+      '        событие .расположение конец',
       '      ветка = нет',
       '        событие = Стоп .расположение конец',
-      '    событие .расположение конец',
     ].join('\n');
     const branchConverter = new YarbpMermaidConverter(buildAST(branchSource).ast);
     const branch = branchConverter.convert();
 
     check('Mermaid: подпись ветки на стрелке',
       /Gateway_1 -->\|"да"\| Activity_1/.test(branch) &&
-      /Gateway_1 -->\|"нет"\| EndEvent_1/.test(branch),
+      /Gateway_1 -->\|"нет"\| EndEvent_2/.test(branch),
       branch.split('\n').filter(line => line.includes('-->')).join(' / '));
     check('Mermaid: boundary-событие пунктиром от задачи',
       /Activity_1 -\.->\|"boundary"\| BoundaryEvent_1/.test(branch),

@@ -4,8 +4,14 @@ import { LAYOUT } from './layoutConfig.js';
 import { sizeFor } from '../shared/bpmnModel/definitions.js';
 import {
   findAssocOwner, annotationSize,
-  edgeLabelSize, gatewayLabelSize, simplifyWaypoints,
+  edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
 } from './layoutUtils.js';
+
+/** Теги событий, у которых подпись стоит под кружком и является контентом. */
+const LABELED_EVENT_TAGS = new Set([
+  'startEvent', 'endEvent', 'intermediateCatchEvent', 'intermediateThrowEvent',
+]);
+
 
 /**
  * Пересечение прямоугольников с ненулевой площадью (касание — не пересечение).
@@ -91,6 +97,17 @@ export class BpmnLayoutGenerator {
     this.calcGridSizes(process);
 
     this.calcElemsCoords(this.repr, this.grid);
+    // Подписи фигур ставятся ДО раздвижки дорожек: рамка подписи — часть контента,
+    // а дорожки раздвигаются по контенту. После сдвига рядов подписи переставляются.
+    this.attachNodeLabels(this.repr);
+    // Дорожки раздвигаются после первой посадки: их зазор считается по факту, а
+    // не по сумме рядов сетки. Проход повторяется, потому что сдвиг дорожки сам
+    // меняет замер — одного пересчёта не хватает.
+    for (let pass = 0; pass < 4; pass++) {
+      if (!this.padLaneRows(process)) break;
+      this.calcElemsCoords(this.repr, this.grid);
+      this.attachNodeLabels(this.repr);
+    }
     for (const sp of this.subprocesses) {
       this.calcElemsCoords(sp.repr, sp.grid, sp.id);
       const parent = this.elemParams.get(sp.id);
@@ -123,6 +140,20 @@ export class BpmnLayoutGenerator {
     this.attachNodeLabels(this.repr);
     for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
 
+    // Подпись события должна стоять по центру под кружком. Если слева мешает
+    // соседняя фигура, двигается не подпись, а правый столбец — как у плашек
+    // потоков (`spreadForFlowLabels`).
+    for (let pass = 0; pass < 2; pass++) {
+      if (!this.spreadForEventLabels(this.repr, null)) break;
+      this.attachNodeLabels(this.repr);
+    }
+    for (const sp of this.subprocesses) {
+      for (let pass = 0; pass < 2; pass++) {
+        if (!this.spreadForEventLabels(sp.repr, sp.id)) break;
+        this.attachNodeLabels(sp.repr);
+      }
+    }
+
     this.calcEdges(this.repr);
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
@@ -152,9 +183,15 @@ export class BpmnLayoutGenerator {
     const DATA_GAP = LAYOUT.dataObjectAbove;
     const TA_GAP = LAYOUT.textAnnotationAbove;
 
+    // Объекты данных одной задачи стоят в ряд (см. `applyArtifactBounds`), поэтому
+    // полоса резерва у них одна: раньше каждый объект добавлял свои 80 px, и над
+    // задачей оставалась пустая полоса высотой в лишний объект — «сверху много».
+    const dataOwners = new Set();
     for (const ref of process.dataObjectRefs) {
       const owner = findAssocOwner(process, ref.id);
       if (!owner) continue;
+      if (dataOwners.has(owner.id)) continue;
+      dataOwners.add(owner.id);
       const cur = this.artifactsAboveTask.get(owner.id) || 0;
       this.artifactsAboveTask.set(owner.id, cur + DATA_H + DATA_GAP);
     }
@@ -529,7 +566,7 @@ export class BpmnLayoutGenerator {
       const labelsH = Math.max(0, need - LAYOUT.visualIndent);
       if (labelsH <= 0 || (p.labelsH || 0) >= labelsH) continue;
       p.labelsH = labelsH;
-      p.h = (p.realH || 0) + (p.artifactsH || 0) + labelsH;
+      p.h = (p.realH || 0) + (p.artifactsH || 0) + (p.labelsBelow || 0) + labelsH;
       changed = true;
     }
 
@@ -555,6 +592,7 @@ export class BpmnLayoutGenerator {
 
     const size = sizeFor(elem.tag);
     const artifactsH = this.artifactsAboveTask.get(elem.id) || 0;
+    const labelsBelow = this.eventLabelReserve(elem);
 
     const realH = subprocessHeight || size.height;
 
@@ -563,13 +601,29 @@ export class BpmnLayoutGenerator {
       c: ((elem.col || 1) - 1) * this.numOfBrunches + (elem.branch || 1),
       r: ((lane || 1) - 1) * this.numOfBrunches + (elem.branch || 1),
       w: subprocessWidth || size.width,
-      h: realH + artifactsH,
+      h: realH + artifactsH + labelsBelow,
       realH,
       artifactsH,
       labelsH: 0,
+      labelsBelow,
       p: processId || null,
       node: elem.node,
     };
+  }
+
+
+  /**
+   * Резерв под подписью события.
+   *
+   * Подпись события рисуется под кружком и в габарит фигуры не входит. Пока она
+   * не считалась контентом, «Заявка отклонена» садилась на линию-разделитель
+   * дорожки, а нижняя подпись уезжала за нижнюю границу пула. Резерв входит в
+   * высоту клетки ряда, поэтому место под текст появляется по построению.
+   */
+  eventLabelReserve(elem) {
+    if (!elem.name) return 0;
+    if (!LABELED_EVENT_TAGS.has(elem.tag)) return 0;
+    return eventLabelSize(elem.name).height + LAYOUT.eventLabelGap;
   }
 
   updateGrid(grid, paramsList) {
@@ -603,9 +657,27 @@ export class BpmnLayoutGenerator {
     return this.laneIndexById.get(node.laneId) || 1;
   }
 
-  /** Сколько места нужно над фигурой: артефакты и подписи внутри ряда. */
-  reserveAbove(params) {
-    return (params.artifactsH || 0) + (params.labelsH || 0);
+  /**
+   * Верх контента фигуры: артефакты над ней и её собственная подпись (шлюза или
+   * события). Рамка подписи — такой же контент, как фигура: по ней считаются и
+   * полосы дорожек, и отступы.
+   */
+  contentTop(params) {
+    // Полоса под подписи потоков (`labelsH`) сюда НЕ входит: она принадлежит ряду
+    // целиком, а не каждой фигуре, и прибавка к каждой фигуре поднимала верх
+    // дорожки на высоту чужой плашки.
+    let top = params.y - (params.p ? 0 : (params.artifactsH || 0));
+    const label = params.node && params.node.labelPos;
+    if (label && label.width) top = Math.min(top, label.y);
+    return top;
+  }
+
+  /** Низ контента фигуры: сама фигура и подпись под ней. */
+  contentBottom(params) {
+    const realH = params.realH || params.h || 0;
+    const label = params.node && params.node.labelPos;
+    if (label && label.width) return Math.max(params.y + realH, label.y + label.height);
+    return params.y + realH + (params.labelsBelow || 0);
   }
 
   attachBoundaryParams(repr) {
@@ -647,6 +719,57 @@ export class BpmnLayoutGenerator {
         height: size.height,
       };
     }
+
+    for (const [id, elem] of repr) {
+      if (!LABELED_EVENT_TAGS.has(elem.tag)) continue;
+      if (!elem.name) continue;      // безымянному событию подпись не нужна
+      const p = this.elemParams.get(id);
+      if (!p) continue;
+      elem.node.labelPos = this.placeEventLabel(id, elem, p);
+    }
+  }
+
+
+  /**
+   * Рамка подписи события: по центру под кружком, но без наезда на соседей.
+   *
+   * Позицию выбирает не просмотрщик, а раскладка: без `dc:Bounds` bpmn.io ставит
+   * текст по-своему, и «Заявка отклонена» ложилась на линию дорожки. Подпись
+   * шире кружка (36 px), поэтому её центрирование поджимается по свободному
+   * промежутку ряда — до соседа слева и до соседа справа.
+   */
+  placeEventLabel(id, elem, p) {
+    const size = eventLabelSize(elem.name);
+
+    // Границы — по соседям в том же ряду. Если соседа с какой-то стороны нет,
+    // границы там нет тоже: подпись остаётся по центру под кружком, а пул/дорожка
+    // растягиваются под неё (рамка подписи входит в габарит контента).
+    let left  = -Infinity;
+    let right = Infinity;
+    for (const other of this.elemParams.values()) {
+      if (!other.id || other.id === id) continue;
+      if (other.spec || other.x === undefined) continue;
+      if (other.r !== p.r) continue;
+      if ((other.p || null) !== (p.p || null)) continue;
+      const otherRight = other.x + (other.w || 0);
+      if (otherRight <= p.x + 0.5) {
+        left = Math.max(left, otherRight + LAYOUT.visualIndent);
+      }
+      if (other.x >= p.x + p.w - 0.5) {
+        right = Math.min(right, other.x - LAYOUT.visualIndent);
+      }
+    }
+
+    let x = p.x + p.w / 2 - size.width / 2;
+    if (x + size.width > right) x = right - size.width;
+    if (x < left) x = left;
+
+    return {
+      x,
+      y: p.y + (p.realH || p.h) + LAYOUT.eventLabelGap,
+      width: size.width,
+      height: size.height,
+    };
   }
 
 
@@ -668,6 +791,10 @@ export class BpmnLayoutGenerator {
     // Выравниваем по центру общей полосы ряда: горизонтальная стрелка остаётся
     // горизонтальной при любой разнице высот фигур.
     const rowRealH = new Map();
+    // Резерв под подписями событий: фигуры ряда стоят на общей линии, а подпись
+    // висит под ней. Вычитаем резерв из центра полосы, иначе текст уходит в
+    // нижнюю клетку — на линию-разделитель дорожки.
+    const rowBelowH = new Map();
     for (const [id, elem] of repr) {
       if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
       if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
@@ -677,6 +804,8 @@ export class BpmnLayoutGenerator {
       if ((rowParams.p || null) !== (processId || null)) continue;
       const realH = rowParams.realH || rowParams.h;
       rowRealH.set(rowParams.r, Math.max(rowRealH.get(rowParams.r) || 0, realH));
+      rowBelowH.set(rowParams.r, Math.max(rowBelowH.get(rowParams.r) || 0,
+                                           rowParams.labelsBelow || 0));
     }
 
     for (const [id, elem] of repr) {
@@ -694,10 +823,11 @@ export class BpmnLayoutGenerator {
 
       const taskH = params.realH || params.h;
       const rowH  = Math.max(rowRealH.get(params.r) || 0, taskH);
+      const belowH = rowBelowH.get(params.r) || 0;
 
-      // центр полосы ряда: снизу клетки остаётся visualIndent, сверху — резерв
-      // под артефакты и такие же visualIndent
-      const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - rowH / 2;
+      // центр полосы ряда: снизу клетки остаётся visualIndent и резерв под
+      // подписью события, сверху — резерв под артефакты и такие же visualIndent
+      const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - belowH - rowH / 2;
 
       params.x = accumulatedWidth + (cellWidth - params.w) / 2 + subprocessShiftLeft;
       params.y = rowCenter - taskH / 2 + subprocessShiftTop;
@@ -906,6 +1036,56 @@ export class BpmnLayoutGenerator {
       }
     }
   }
+
+  /**
+   * Раздвигает столбцы под подписи событий.
+   *
+   * Подпись события шире кружка и по стандарту стоит по центру под ним. Если
+   * слева от неё уже стоит фигура, сдвигается весь столбец события и всё, что
+   * правее: подпись остаётся центрированной, а схема становится шире ровно
+   * настолько, чтобы текст не наезжал на соседа.
+   */
+  spreadForEventLabels(repr, processId) {
+    const owner = processId || null;
+    let shifted = false;
+
+    for (const [id, elem] of repr) {
+      if (!LABELED_EVENT_TAGS.has(elem.tag)) continue;
+      if (!elem.name) continue;
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined) continue;
+      if ((p.p || null) !== owner) continue;
+
+      const size = eventLabelSize(elem.name);
+      const centered = p.x + p.w / 2 - size.width / 2;
+
+      let leftBound = -Infinity;
+      for (const other of this.elemParams.values()) {
+        if (!other.id || other.id === id) continue;
+        if (other.spec || other.x === undefined) continue;
+        if (other.r !== p.r) continue;
+        if ((other.p || null) !== owner) continue;
+        const otherRight = other.x + (other.w || 0);
+        if (otherRight <= p.x + 0.5) {
+          leftBound = Math.max(leftBound, otherRight + LAYOUT.visualIndent);
+        }
+      }
+
+      const dx = leftBound - centered;
+      if (!(dx > 0.5)) continue;
+
+      for (const other of this.elemParams.values()) {
+        if (!other.id || other.x === undefined) continue;
+        if ((other.p || null) !== owner) continue;
+        if ((other.c || 0) < (p.c || 0)) continue;
+        other.x += dx;
+      }
+      shifted = true;
+    }
+
+    return shifted;
+  }
+
 
   getNodeHandleCoords(nodeId, handleType) {
     const p = this.elemParams.get(nodeId);
@@ -1180,20 +1360,94 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * Доводит зазор между дорожками до `2 * contentPadding`.
+   *
+   * Строки соседних дорожек разделены всего `2 * visualIndent` (36 px), а отступ
+   * контента от рамки пула — `contentPadding` (36 px) с каждой стороны: внутри
+   * дорожки выходило 18 сверху и 18 снизу, у пула — 36. Теперь между содержимым
+   * соседних дорожек ровно `2 * contentPadding`, и линия-разделитель стоит в
+   * `contentPadding` от контента и сверху, и снизу — четыре отступа дорожки
+   * равны. Место добавляется ряду, в котором дорожка начинается, поэтому фигуры
+   * не меняют взаимного расположения: дорожка просто съезжает вниз.
+   */
+  padLaneRows(process) {
+    const lanesCount = process.lanes.length;
+    if (lanesCount < 2) return false;
+
+    const spans = [];
+    for (const lane of process.lanes) {
+      let top = null;
+      let bottom = null;
+      for (const p of this.elemParams.values()) {
+        const node = p.node;
+        if (!node || node.laneId !== lane.id) continue;
+        if (p.y === undefined) continue;
+        const t = this.contentTop(p);
+        const b = this.contentBottom(p);
+        top = top === null ? t : Math.min(top, t);
+        bottom = bottom === null ? b : Math.max(bottom, b);
+      }
+      spans.push({ top, bottom });
+    }
+
+    const B = this.numOfBrunches || 1;
+    let changed = false;
+    let extra = 0;
+
+    for (let i = 1; i < lanesCount; i++) {
+      const upper = spans[i - 1];
+      const lower = spans[i];
+      if (upper.bottom === null || lower.top === null) continue;
+
+      const gap = (lower.top + extra) - upper.bottom;
+      const need = 2 * LAYOUT.contentPadding - gap;
+      if (need <= 0.5) continue;
+
+      const rowIndex = i * B;             // ряд (дорожка i+1, ветка 1)
+      if (rowIndex >= this.grid.rows.length) continue;
+
+      this.grid.rows[rowIndex] += need;
+      extra += need;
+      changed = true;
+    }
+
+    return changed;
+  }
+
+
   updatePool(process) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of this.elemParams.values()) {
       if (!p.id) continue;
       if (p.x === undefined || p.y === undefined) continue;
       if (p.spec) continue;
-      const h = p.realH || p.h;
-      // Резерв под артефакты и подписи над фигурой — часть её габарита. Без
-      // него пул обрезал комментарий и плашку подписи сверху.
-      const above = p.p ? 0 : this.reserveAbove(p);
+      // Низ фигуры — вместе с резервом под подписью события: подпись это контент,
+      // иначе у нижнего события текст остаётся за границей пула.
+      const h = (p.realH || p.h) + (p.labelsBelow || 0);
+      // Резерв под артефакты над фигурой — часть её габарита. Без него пул
+      // обрезал комментарий и объект данных сверху.
+      const above = p.p ? 0 : (p.artifactsH || 0);
       minX = Math.min(minX, p.x);
       minY = Math.min(minY, p.y - above);
       maxX = Math.max(maxX, p.x + (p.w || 0));
       maxY = Math.max(maxY, p.y + h);
+    }
+
+    // Рамки подписей фигур — тоже контент: подпись события шире кружка, подпись
+    // шлюза выше ромба. Раньше в габарит входили только фигуры, и текст торчал
+    // за пулом и за дорожкой.
+    const includeLabel = (node) => {
+      const label = node && node.labelPos;
+      if (!label || !label.width) return;
+      minX = Math.min(minX, label.x);
+      minY = Math.min(minY, label.y);
+      maxX = Math.max(maxX, label.x + label.width);
+      maxY = Math.max(maxY, label.y + label.height);
+    };
+    for (const [, elem] of this.repr) includeLabel(elem.node);
+    for (const sp of this.subprocesses) {
+      for (const [, elem] of sp.repr) includeLabel(elem.node);
     }
 
     // Плашки подписей потоков тоже занимают место: подпись под трассой иначе
@@ -1211,7 +1465,7 @@ export class BpmnLayoutGenerator {
       minX = 0; minY = 0; maxX = 0; maxY = 0;
     }
 
-    const padding = LAYOUT.visualIndent * 2;
+    const padding = LAYOUT.contentPadding;
 
     const shiftX = -minX + padding;
     const shiftY = -minY + padding;
@@ -1266,14 +1520,14 @@ export class BpmnLayoutGenerator {
           const node = p.node;
           if (!node || node.laneId !== lane.id) continue;
           if (p.y === undefined) continue;
-          const h = p.realH || p.h || 0;
-          // Верх полосы считается вместе с артефактом и подписью: объект данных
-          // и комментарий стоят над задачей, и по прежней формуле они
-          // оказывались в полосе соседней дорожки — «Накладная» висела над
-          // чужой строкой.
-          const above = p.p ? 0 : this.reserveAbove(p);
-          top = top === null ? p.y - above : Math.min(top, p.y - above);
-          bottom = bottom === null ? p.y + h : Math.max(bottom, p.y + h);
+          // Верх и низ полосы — по контенту дорожки: фигура, артефакт над ней и
+          // рамка подписи. Объект данных и комментарий стоят над задачей, подпись
+          // события — под кружком; всё это контент, иначе он оказывается в полосе
+          // соседней дорожки или на линии-разделителе.
+          const t = this.contentTop(p);
+          const b = this.contentBottom(p);
+          top = top === null ? t : Math.min(top, t);
+          bottom = bottom === null ? b : Math.max(bottom, b);
         }
         return { top, bottom };
       });

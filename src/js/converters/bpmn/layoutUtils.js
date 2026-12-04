@@ -220,6 +220,24 @@ export function gatewayLabelSize(text) {
 }
 
 
+/**
+ * Размер подписи события.
+ *
+ * bpmn.io ставит подпись события ПОД кружком, вне его габарита, поэтому рамка
+ * подписи считается заранее и уходит в `dc:Bounds` — иначе позицию выбирает
+ * просмотрщик и текст ложится на линию-разделитель дорожки. Ширина без
+ * внутренних полей: подпись события полей не получает (как и подпись задачи).
+ */
+export function eventLabelSize(text) {
+  return textBlockSize(text, {
+    lineHeight: LAYOUT.labelLineHeight,
+    paddingX:   0,
+    paddingY:   0,
+    maxWidth:   LAYOUT.eventLabelMaxWidth,
+  });
+}
+
+
 
 /**
  * Сторона артефакта, на которой bpmn.io рисует его подпись.

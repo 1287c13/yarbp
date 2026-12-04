@@ -1,6 +1,13 @@
 export const LAYOUT = Object.freeze({
   visualIndent:        18.0,
 
+  // Единый отступ контента от рамки пула и дорожки: слева, справа, сверху и
+  // снизу — одно и то же число. Отдельной константой, а не `visualIndent * 2`
+  // по месту: раньше отступ пула считался одной формулой, дорожки нарезались по
+  // фактическим координатам узлов, а прижатие end-событий вообще сдвигало фигуры
+  // к правой границе — и четыре отступа получались разными.
+  contentPadding:      36.0,
+
   poolElemShift:       30.0,
   gatewayGap:          25.0,
 
@@ -30,8 +37,6 @@ export const LAYOUT = Object.freeze({
   textAnnotationPaddingX: 10,
   textAnnotationPaddingY: 8,
 
-  endEventRightMargin: 12.5,
-
   subProcessPaddingTop:    10,
   subProcessPaddingBottom: 20,
   subProcessPaddingLeft:   10,
@@ -39,6 +44,12 @@ export const LAYOUT = Object.freeze({
 
   edgeLabelOffsetX: 14,
   edgeLabelOffsetY: 8,
+
+  // Подпись события рисуется ПОД кружком (так её ставит bpmn.io по умолчанию).
+  // Она — часть контента: резерв под неё входит в высоту ряда, габарит дорожки и
+  // пула, иначе текст «Заявка отклонена» ложится на линию-разделитель дорожки.
+  eventLabelGap:      6,
+  eventLabelMaxWidth: 140,
 
   // Подписи потоков: длинный текст переносим, а не растягиваем схему вширь.
   // `edgeLabelMaxWidth` — предел плашки, `edgeLabelGap` — зазор до линии,

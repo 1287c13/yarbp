@@ -300,6 +300,13 @@ LABEL_CHAR_WIDTH = 6.8
 LABEL_MIN_MARGIN = 8
 LABEL_LINE_HEIGHT = 15
 
+# Отступ контента от рамки пула и дорожки — одна константа (layoutConfig.js
+# `contentPadding`). Полоса имени пула (`poolElemShift`) — часть рамки, а не
+# отступ: слева контент отстоит на `CONTENT_PADDING` от полосы имени.
+CONTENT_PADDING = 36
+POOL_HEADER_WIDTH = 30
+PADDING_TOLERANCE = 2.0
+
 
 def label_problems(xml):
     """Подписи, которые не влезают в свою фигуру даже с переносом.
@@ -410,7 +417,10 @@ def check_layout():
     failed = check_edge_labels(paths)
     if failed:
         return failed
-    return check_pools(paths)
+    failed = check_pools(paths)
+    if failed:
+        return failed
+    return check_padding(paths)
 
 
 def check_labels(paths):
@@ -800,6 +810,200 @@ def pool_problems(xml):
             if not inside(rect, pool, tolerance=0.5):
                 problems.append('%s %s выходит за пул %s' % (tag, element_id, process_id))
     return problems
+
+
+def shape_labels(root):
+    """{id фигуры: (x, y, w, h)} — рамки `BPMNLabel` фигур (подписи событий, шлюзов)."""
+    result = {}
+    for shape in root.iter(DI_NS + 'BPMNShape'):
+        element_id = shape.get('bpmnElement')
+        bounds = shape.find(DI_NS + 'BPMNLabel/' + DC_NS + 'Bounds')
+        if not element_id or bounds is None:
+            continue
+        result[element_id] = (float(bounds.get('x', 0) or 0),
+                              float(bounds.get('y', 0) or 0),
+                              float(bounds.get('width', 0) or 0),
+                              float(bounds.get('height', 0) or 0))
+    return result
+
+
+def edge_labels(root):
+    """{id потока: (x, y, w, h)} — рамки `BPMNLabel` потоков."""
+    result = {}
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        element_id = edge.get('bpmnElement')
+        bounds = edge.find(DI_NS + 'BPMNLabel/' + DC_NS + 'Bounds')
+        if not element_id or bounds is None:
+            continue
+        result[element_id] = (float(bounds.get('x', 0) or 0),
+                              float(bounds.get('y', 0) or 0),
+                              float(bounds.get('width', 0) or 0),
+                              float(bounds.get('height', 0) or 0))
+    return result
+
+
+def lane_refs(root):
+    """{id узла: id дорожки} по `flowNodeRef`."""
+    result = {}
+    for lane in root.iter(MODEL_NS + 'lane'):
+        for ref in lane.findall(MODEL_NS + 'flowNodeRef'):
+            if ref.text:
+                result[ref.text] = lane.get('id')
+    return result
+
+
+def artifact_owners(root):
+    """{id артефакта: id узла-владельца} — `association` и association данных."""
+    result = {}
+    for assoc in root.iter(MODEL_NS + 'association'):
+        source, target = assoc.get('sourceRef'), assoc.get('targetRef')
+        if source and target:
+            result[target] = source
+            result[source] = target
+
+    for parent in root.iter():
+        for assoc in list(parent):
+            if assoc.tag == MODEL_NS + 'dataOutputAssociation':
+                ref = assoc.findtext(MODEL_NS + 'targetRef')
+            elif assoc.tag == MODEL_NS + 'dataInputAssociation':
+                ref = assoc.findtext(MODEL_NS + 'sourceRef')
+            else:
+                continue
+            if ref and parent.get('id'):
+                result[ref] = parent.get('id')
+    return result
+
+
+def padding_problems(xml):
+    """Отступы контента: [описание].
+
+    Контент — фигуры, их подписи (`BPMNLabel` фигуры) и артефакты, привязанные к
+    узлу: комментарий и объекты данных стоят НАД задачей, подпись события — ПОД
+    кружком. Пока рамка подписи не считалась контентом, «Заявка отклонена»
+    ложилась на линию-разделитель дорожки, а низ пула обрезал текст.
+
+    Проверяется единый отступ (`layoutConfig.js: contentPadding`):
+    * в дорожке — сверху и снизу ровно `CONTENT_PADDING`;
+    * в пуле — со всех четырёх сторон не меньше `CONTENT_PADDING`;
+    * подпись фигуры не выходит за свою дорожку.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+    labels = shape_labels(root)
+    flow_labels = edge_labels(root)
+    owner_lane = lane_refs(root)
+    owners = artifact_owners(root)
+
+    problems = []
+
+    lanes = dict((element_id, rect) for element_id, rect in rects.items()
+                 if (elements.get(element_id) or ('', ''))[0] == 'lane')
+
+    content = dict((lane_id, []) for lane_id in lanes)
+    for element_id, rect in rects.items():
+        tag = (elements.get(element_id) or ('', ''))[0]
+        if tag in ('participant', 'lane', 'dataStoreReference', 'group'):
+            continue
+        lane_id = owner_lane.get(element_id)
+        if lane_id is None and tag in ('textAnnotation', 'dataObjectReference'):
+            lane_id = owner_lane.get(owners.get(element_id) or '')
+        if lane_id not in content:
+            continue
+        content[lane_id].append(rect)
+
+        label = labels.get(element_id)
+        if label is None:
+            continue
+        content[lane_id].append(label)
+        if not inside(label, lanes[lane_id], tolerance=0.5):
+            problems.append('подпись %s выходит за дорожку %s' %
+                            (describe(element_id, elements), lane_id))
+
+    for lane_id, items in content.items():
+        if not items:
+            continue
+        x, y, width, height = lanes[lane_id]
+        gaps = (('сверху', min(item[1] for item in items) - y),
+                ('снизу', (y + height) - max(item[1] + item[3] for item in items)))
+        for name, value in gaps:
+            if abs(value - CONTENT_PADDING) > PADDING_TOLERANCE:
+                problems.append('дорожка %s: отступ %s %.1f, ожидалось %.0f' %
+                                (lane_id, name, value, CONTENT_PADDING))
+
+    process_of = {}
+    for process in root.iter(MODEL_NS + 'process'):
+        for child in process.iter():
+            if child.get('id'):
+                process_of[child.get('id')] = process.get('id')
+
+    per_process = {}
+    for element_id, rect in rects.items():
+        tag = (elements.get(element_id) or ('', ''))[0]
+        if tag in ('participant', 'lane', 'dataStoreReference', 'group'):
+            continue
+        process_id = process_of.get(element_id)
+        if process_id is None and tag in ('textAnnotation', 'dataObjectReference'):
+            process_id = process_of.get(owners.get(element_id) or '')
+        if process_id is None:
+            continue
+        per_process.setdefault(process_id, []).append(rect)
+        if element_id in labels:
+            per_process[process_id].append(labels[element_id])
+
+    # Подписи потоков тоже контент: плашка, вылезшая за пул, растягивает рамку.
+    for element_id, rect in flow_labels.items():
+        process_id = process_of.get(element_id)
+        if process_id is not None:
+            per_process.setdefault(process_id, []).append(rect)
+
+    for process_id, pool in participant_rects(root, rects).items():
+        items = per_process.get(process_id) or []
+        if not items:
+            continue
+        x, y, width, height = pool
+        gaps = (('слева', min(item[0] for item in items) - (x + POOL_HEADER_WIDTH)),
+                ('справа', (x + width) - max(item[0] + item[2] for item in items)),
+                ('сверху', min(item[1] for item in items) - y),
+                ('снизу', (y + height) - max(item[1] + item[3] for item in items)))
+        for name, value in gaps:
+            if value < CONTENT_PADDING - PADDING_TOLERANCE:
+                problems.append('пул %s: отступ %s %.1f меньше %.0f' %
+                                (process_id, name, value, CONTENT_PADDING))
+
+    return problems
+
+
+def check_padding(paths):
+    """Отступы контента должны быть равны, а подписи — внутри своей дорожки."""
+    print('')
+    print('8. отступы контента BPMN равны (пул и дорожки)')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = padding_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: отступы не равны (%d):' % (name, len(problems)))
+            for reason in problems[:5]:
+                print('        %s' % reason)
+        else:
+            print('  ok   %s: отступы равны, подписи внутри дорожек' % name)
+
+    if failed:
+        print('  FAIL есть схемы с неравными отступами')
+        return 1
+    return 0
 
 
 def check_pools(paths):
