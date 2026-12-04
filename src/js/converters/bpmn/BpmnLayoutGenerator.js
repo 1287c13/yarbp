@@ -92,7 +92,13 @@ export class BpmnLayoutGenerator {
     for (const sp of this.subprocesses) this.addStructureAttrs(sp.repr);
 
     this.calcGridStructure(this.repr);
-    for (const sp of this.subprocesses) this.calcGridStructure(sp.repr);
+    // Конец процесса живёт в правом столбце сетки (см. `alignEndEventsToRight`).
+    // Столбцы правим до расчёта размеров: иначе координаты уже посчитаны.
+    this.alignEndEventsToRight(this.repr);
+    for (const sp of this.subprocesses) {
+      this.calcGridStructure(sp.repr);
+      this.alignEndEventsToRight(sp.repr);
+    }
 
     this.calcGridSizes(process);
 
@@ -468,6 +474,38 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * Конец процесса — в последнем столбце сетки.
+   *
+   * В BPMN конечное событие рисуют у правого края схемы: иначе поток
+   * останавливается там, где закончилась его ветка, а правый край пула пустует
+   * («Заявка отклонена» стояла в середине, хотя это конец процесса). Двигаем не
+   * координату после раскладки — так делал удалённый `snapEndEventsToRightEdge`,
+   * который подменял последнюю точку входящего потока и оставлял середину трассы
+   * от старой геометрии, — а логический столбец: событие встаёт в последний
+   * столбец своего контейнера, и стрелка считается уже под него. Дорожка и ряд
+   * события не меняются, поэтому подписи и отступы остаются на месте.
+   */
+  alignEndEventsToRight(repr) {
+    let maxCol = 0;
+    for (const [, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.col === undefined) continue;
+      maxCol = Math.max(maxCol, elem.col);
+    }
+    if (maxCol < 2) return;
+
+    for (const [, elem] of repr) {
+      if (elem.tag !== 'endEvent') continue;
+      if (elem.col === undefined) continue;
+      // Исходящих у конечного события быть не должно; если разметка дала поток,
+      // это не конец процесса, и в правый столбец его ставить нельзя.
+      if (elem.outgoing && elem.outgoing.length) continue;
+      elem.col = maxCol;
+    }
+  }
+
+
   calcGridSizes(process) {
     const filtered = [...this.repr.values()].filter(
       x => x.tag !== 'sequenceFlow' && x.tag !== 'laneSet');
@@ -595,12 +633,17 @@ export class BpmnLayoutGenerator {
     const labelsBelow = this.eventLabelReserve(elem);
 
     const realH = subprocessHeight || size.height;
+    const w = subprocessWidth || size.width;
 
     return {
       id: elem.id,
       c: ((elem.col || 1) - 1) * this.numOfBrunches + (elem.branch || 1),
       r: ((lane || 1) - 1) * this.numOfBrunches + (elem.branch || 1),
-      w: subprocessWidth || size.width,
+      w,
+      // Ширина клетки — с учётом рамки подписи (см. `labelWidth`): подпись
+      // события шире кружка, подпись шлюза шире ромба, и без этого запаса текст
+      // повисает над соседним столбцом — на вертикальной стрелке соседней ветки.
+      cellW: Math.max(w, this.labelWidth(elem)),
       h: realH + artifactsH + labelsBelow,
       realH,
       artifactsH,
@@ -609,6 +652,23 @@ export class BpmnLayoutGenerator {
       p: processId || null,
       node: elem.node,
     };
+  }
+
+
+  /**
+   * Ширина рамки подписи фигуры (0 — подпись не рисуется).
+   *
+   * Подпись события стоит под кружком, подпись шлюза — над ромбом: и то и другое
+   * шире самой фигуры. Рамка подписи — контент, поэтому её ширина входит в ширину
+   * клетки ряда (`cellW`), а не только в габарит пула.
+   */
+  labelWidth(elem) {
+    if (!elem.name) return 0;
+    // По тегу, а не по `isGatewayId`: на этом шаге `elemParams` ещё не заполнен
+    // (ширина клетки нужна как раз для его расчёта).
+    if (String(elem.tag).includes('Gateway')) return gatewayLabelSize(elem.name).width;
+    if (LABELED_EVENT_TAGS.has(elem.tag)) return eventLabelSize(elem.name).width;
+    return 0;
   }
 
 
@@ -643,7 +703,10 @@ export class BpmnLayoutGenerator {
 
     for (let i = 0; i < grid.cols.length; i++) {
       const inCol = paramsList.filter(y => y.c === i + 1);
-      grid.cols[i] = inCol.length ? Math.max(...inCol.map(x => x.w)) + 2 * LAYOUT.visualIndent : 0;
+      // Ширина столбца — по ширине клетки (фигура или её подпись, что шире).
+      grid.cols[i] = inCol.length
+        ? Math.max(...inCol.map(x => Math.max(x.w, x.cellW || 0))) + 2 * LAYOUT.visualIndent
+        : 0;
     }
     for (let i = 0; i < grid.rows.length; i++) {
       const inRow = paramsList.filter(y => y.r === i + 1);
@@ -791,10 +854,6 @@ export class BpmnLayoutGenerator {
     // Выравниваем по центру общей полосы ряда: горизонтальная стрелка остаётся
     // горизонтальной при любой разнице высот фигур.
     const rowRealH = new Map();
-    // Резерв под подписями событий: фигуры ряда стоят на общей линии, а подпись
-    // висит под ней. Вычитаем резерв из центра полосы, иначе текст уходит в
-    // нижнюю клетку — на линию-разделитель дорожки.
-    const rowBelowH = new Map();
     for (const [id, elem] of repr) {
       if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
       if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
@@ -804,8 +863,6 @@ export class BpmnLayoutGenerator {
       if ((rowParams.p || null) !== (processId || null)) continue;
       const realH = rowParams.realH || rowParams.h;
       rowRealH.set(rowParams.r, Math.max(rowRealH.get(rowParams.r) || 0, realH));
-      rowBelowH.set(rowParams.r, Math.max(rowBelowH.get(rowParams.r) || 0,
-                                           rowParams.labelsBelow || 0));
     }
 
     for (const [id, elem] of repr) {
@@ -823,11 +880,13 @@ export class BpmnLayoutGenerator {
 
       const taskH = params.realH || params.h;
       const rowH  = Math.max(rowRealH.get(params.r) || 0, taskH);
-      const belowH = rowBelowH.get(params.r) || 0;
 
-      // центр полосы ряда: снизу клетки остаётся visualIndent и резерв под
-      // подписью события, сверху — резерв под артефакты и такие же visualIndent
-      const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - belowH - rowH / 2;
+      // центр полосы ряда: фигура прижата к низу клетки и отстоит от него на
+      // `visualIndent`, сверху остаётся резерв под артефакты и подписи ряда.
+      // Резерв под подписью события (`labelsBelow`) фигуру НЕ поднимает: подпись
+      // висит под ней и остаётся контентом, а поднятая фигура оставляла под
+      // собой пустую полосу — зазор между дорожками вырастал на её высоту.
+      const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - rowH / 2;
 
       params.x = accumulatedWidth + (cellWidth - params.w) / 2 + subprocessShiftLeft;
       params.y = rowCenter - taskH / 2 + subprocessShiftTop;
@@ -866,7 +925,15 @@ export class BpmnLayoutGenerator {
       const sourceIsGateway = this.isGatewayId(sourceParams.id);
       const targetHasBoundary = this.boundaryOwners.has(targetParams.id);
 
-      if (isRightShift && isDownShift
+      // Закрывающий шлюз (слияние): первая, «верхняя» ветка входит в ЛЕВЫЙ джойнт
+      // ромба, остальные — в нижний. Раньше первая ветка тоже входила в грань
+      // (сверху или снизу), и на картинке слияние читалось наоборот: будто
+      // верхняя ветка — такая же боковая, как нижние.
+      const isFirstIntoGateway = isRightShift && this.isFirstIncomingBranch(targetParams.id, id);
+
+      if (isFirstIntoGateway) {
+        arrowType = 'rlj';
+      } else if (isRightShift && isDownShift
           && (sourceIsGateway || targetHasBoundary)
           && !this.isUpperBranchOfGateway(sourceParams.id, id)) {
         arrowType = 'bl';
@@ -891,11 +958,19 @@ export class BpmnLayoutGenerator {
       const lastWaypoint  = this.getNodeHandleCoords(targetParams.id, arrowType[1]);
 
       let waypoints;
-      if (arrowType === 'bl' || arrowType === 'tl') {
-        waypoints = [firstWaypoint, [firstWaypoint[0], lastWaypoint[1]], lastWaypoint];
-      } else if (arrowType === 'rlv') {
-        // вправо до правой грани, вверх по этой же вертикали, затем влево-вправо в левую грань цели: вертикаль проходит в…
-        waypoints = [firstWaypoint, [firstWaypoint[0], lastWaypoint[1]], lastWaypoint];
+      const routeSkip = new Set([sourceParams.id, targetParams.id]);
+      const routeOwner = sourceParams.p || null;
+
+      if (arrowType === 'rlj') {
+        // Вправо в коридор за столбцом источника, вертикаль, затем влево-вправо
+        // в левый джойнт ромба: линия не режет ни фигуры, ни сам ромб.
+        waypoints = this.corridorRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
+      } else if (arrowType === 'bl' || arrowType === 'tl' || arrowType === 'rlv') {
+        // Вправо до правой грани, вертикаль по коридору между столбцами, затем
+        // влево-вправо в левую грань цели. Вертикаль по грани источника
+        // (прежний маршрут) перечёркивала подписи фигур того же столбца:
+        // «Оплата» под ловящим событием оказывалась под стрелкой соседа.
+        waypoints = this.corridorRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
       } else if (arrowType === 'rb' || arrowType === 'rt') {
         waypoints = [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
       } else if (arrowType === 'bb') {
@@ -916,6 +991,68 @@ export class BpmnLayoutGenerator {
 
       this.setEdgeParams(id, waypoints, elem);
     }
+  }
+
+
+  /**
+   * Трасса «вправо → вертикаль → вправо» в левую грань цели.
+   *
+   * Вертикаль ставится в один из трёх коридоров: сразу за столбцом источника,
+   * прямо перед целью или посередине. Берётся первый, который не режет фигуры,
+   * их подписи и рамки подпроцессов: «сразу за источником» годится для соседних
+   * столбцов, «перед целью» — когда между ними лежит подпроцесс (`Flow_14` в
+   * `bpmn_layout_hard` иначе шёл сквозь рамку «Проектирование»).
+   */
+  corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds) {
+    const indent = 2 * LAYOUT.visualIndent;
+    const span = lastWaypoint[0] - firstWaypoint[0];
+
+    // Кандидаты — только там, где остаётся место на подход к цели: коридор
+    // вплотную к её грани давал вход сверху в левую грань (стрелка «ставит
+    // точку» в середину грани) и лишнюю точку трассы.
+    const corridors = [];
+    if (span >= 2 * indent) {
+      corridors.push(firstWaypoint[0] + indent);
+      corridors.push(lastWaypoint[0] - indent);
+    }
+    corridors.push((firstWaypoint[0] + lastWaypoint[0]) / 2);
+
+    const free = corridors.find(x => x > firstWaypoint[0] + 0.5
+      && x < lastWaypoint[0] - 0.5
+      && !this.verticalBlocked(x, firstWaypoint[1], lastWaypoint[1], owner, skipIds));
+
+    const x = free === undefined
+      ? Math.min(firstWaypoint[0] + indent, (firstWaypoint[0] + lastWaypoint[0]) / 2)
+      : free;
+    return [firstWaypoint, [x, firstWaypoint[1]], [x, lastWaypoint[1]], lastWaypoint];
+  }
+
+
+  /** Мешает ли что-нибудь вертикальному отрезку `x` от `y1` до `y2`. */
+  verticalBlocked(x, y1, y2, owner, skipIds) {
+    const top = Math.min(y1, y2);
+    const bottom = Math.max(y1, y2);
+
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.spec || p.x === undefined || p.y === undefined) continue;
+      if (skipIds && skipIds.has(p.id)) continue;
+      if ((p.p || null) !== (owner || null)) continue;
+
+      const height = (p.realH || p.h || 0) + (p.artifactsH || 0);
+      const top1 = p.y - (p.artifactsH || 0);
+      const crossesShape = x > p.x + 0.5 && x < p.x + (p.w || 0) - 0.5
+        && top < top1 + height - 0.5 && bottom > top1 + 0.5;
+      if (crossesShape) return true;
+
+      const label = p.node && p.node.labelPos;
+      if (label && label.width) {
+        const crossesLabel = x > label.x + 0.5 && x < label.x + label.width - 0.5
+          && top < label.y + label.height - 0.5 && bottom > label.y + 0.5;
+        if (crossesLabel) return true;
+      }
+    }
+
+    return false;
   }
 
 
@@ -987,9 +1124,13 @@ export class BpmnLayoutGenerator {
     const result = [];
     for (const p of this.elemParams.values()) {
       if (!p.id || p.x === undefined || p.y === undefined) continue;
-      if (p.p) continue;      // содержимое подпроцесса живёт в своих координатах
       if (p.spec) continue;   // дорожки и laneSet
-      const above = this.artifactsAboveTask.get(p.id) || 0;
+      // Рамка подпроцесса — контейнер, а не препятствие: его содержимое живёт в
+      // тех же координатах и проверяется отдельными прямоугольниками. Пока
+      // рамка считалась препятствием, подпись потока внутри подпроцесса не
+      // находила свободного места и падала в последний вариант — поверх ромба.
+      if (p.node && p.node.tag === 'subProcess') continue;
+      const above = p.artifactsH || 0;
       result.push({
         x: p.x, y: p.y - above,
         width: p.w || 0,
@@ -1121,6 +1262,42 @@ export class BpmnLayoutGenerator {
       const minBranch = Math.min(...withBranch.map(x => x.branch));
       const upper = withBranch.find(x => x.branch === minBranch);
       return upper ? upper.flowId : null;
+    };
+
+    let res = tryIn(this.repr);
+    if (res) return res === flowId;
+    for (const sp of this.subprocesses) {
+      res = tryIn(sp.repr);
+      if (res) return res === flowId;
+    }
+    return false;
+  }
+
+
+  /**
+   * Первая (верхняя) ветка среди ВХОДЯЩИХ потоков закрывающего шлюза.
+   *
+   * У открывающего шлюза ветки нумеруются по исходящим потокам
+   * (`isUpperBranchOfGateway`), у закрывающего их нет — там ветки различаются по
+   * номеру ветки ИСТОЧНИКА: первая ветка (`.да`) получает меньший номер, чем
+   * остальные. Если номера не проставлены, «первой» считаем первую в списке
+   * входящих: порядок в модели совпадает с порядком разметки.
+   */
+  isFirstIncomingBranch(gatewayId, flowId) {
+    const tryIn = (repr) => {
+      const gateway = repr.get(gatewayId);
+      if (!gateway) return null;
+      const inFlows = (gateway.incoming || []).map(fid => repr.get(fid)).filter(Boolean);
+      if (inFlows.length < 2) return null;      // не слияние
+      const numbered = inFlows.map(f => {
+        const source = repr.get(f.sourceRef);
+        return {
+          flowId: f.id,
+          branch: (source && source.branch !== undefined) ? source.branch : Infinity,
+        };
+      });
+      const minBranch = Math.min(...numbered.map(x => x.branch));
+      return minBranch === Infinity ? inFlows[0].id : numbered.find(x => x.branch === minBranch).flowId;
     };
 
     let res = tryIn(this.repr);
@@ -1361,15 +1538,16 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Доводит зазор между дорожками до `2 * contentPadding`.
+   * Доводит зазор между содержимым соседних дорожек до `2 * contentPadding`.
    *
-   * Строки соседних дорожек разделены всего `2 * visualIndent` (36 px), а отступ
-   * контента от рамки пула — `contentPadding` (36 px) с каждой стороны: внутри
-   * дорожки выходило 18 сверху и 18 снизу, у пула — 36. Теперь между содержимым
-   * соседних дорожек ровно `2 * contentPadding`, и линия-разделитель стоит в
-   * `contentPadding` от контента и сверху, и снизу — четыре отступа дорожки
-   * равны. Место добавляется ряду, в котором дорожка начинается, поэтому фигуры
-   * не меняют взаимного расположения: дорожка просто съезжает вниз.
+   * Линия-разделитель стоит посередине зазора, поэтому от контента каждой из двух
+   * дорожек до неё ровно `contentPadding` — тот же отступ, что и от рамки пула.
+   * Двойка здесь не «удвоение отступа», а два отступа соседних дорожек: пока
+   * зазор был `4 * contentPadding`, между содержимым дорожек получалось вдвое
+   * больше, чем от пула до контента.
+   *
+   * Место добавляется ряду, в котором дорожка начинается, поэтому фигуры не
+   * меняют взаимного расположения: дорожка просто съезжает вниз.
    */
   padLaneRows(process) {
     const lanesCount = process.lanes.length;
@@ -1392,6 +1570,7 @@ export class BpmnLayoutGenerator {
     }
 
     const B = this.numOfBrunches || 1;
+    const target = 2 * LAYOUT.contentPadding;
     let changed = false;
     let extra = 0;
 
@@ -1401,18 +1580,42 @@ export class BpmnLayoutGenerator {
       if (upper.bottom === null || lower.top === null) continue;
 
       const gap = (lower.top + extra) - upper.bottom;
-      const need = 2 * LAYOUT.contentPadding - gap;
-      if (need <= 0.5) continue;
+      const need = target - gap;
+      if (Math.abs(need) <= 0.5) continue;
 
       const rowIndex = i * B;             // ряд (дорожка i+1, ветка 1)
       if (rowIndex >= this.grid.rows.length) continue;
 
-      this.grid.rows[rowIndex] += need;
-      extra += need;
+      const rowH = this.grid.rows[rowIndex];
+      if (need > 0) {
+        this.grid.rows[rowIndex] = rowH + need;
+        extra += need;
+        changed = true;
+        continue;
+      }
+
+      // Зазор шире цели: ряд поджимается, но не ниже собственного контента —
+      // иначе фигуры ряда вылезут за свою клетку (и за свою дорожку).
+      const shrink = Math.min(-need, Math.max(0, rowH - this.rowContentHeight(rowIndex + 1)));
+      if (shrink <= 0.5) continue;
+
+      this.grid.rows[rowIndex] = rowH - shrink;
+      extra -= shrink;
       changed = true;
     }
 
     return changed;
+  }
+
+
+  /** Минимальная высота ряда: его контент плюс поля клетки. */
+  rowContentHeight(row) {
+    let maxH = 0;
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.r !== row) continue;
+      maxH = Math.max(maxH, p.h || 0);
+    }
+    return maxH + 2 * LAYOUT.visualIndent;
   }
 
 

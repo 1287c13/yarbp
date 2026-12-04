@@ -46,6 +46,10 @@ GOLDEN_DIR = os.path.join(HERE, 'golden')
 DI_NS = '{http://www.omg.org/spec/BPMN/20100524/DI}'
 DC_NS = '{http://www.omg.org/spec/DD/20100524/DC}'
 MODEL_NS = '{http://www.omg.org/spec/BPMN/20100524/MODEL}'
+# Точки трассы лежат в namespace DD/DI (`<di:waypoint>`), а не в BPMN/DI:
+# пока здесь стоял DI_NS, `edge_problems` не находил ни одной точки и проверка
+# ортогональности молчала.
+DDDI_NS = '{http://www.omg.org/spec/DD/20100524/DI}'
 
 # Не проверяем на наложения: граничное событие по стандарту стоит на рамке
 # задачи, дорожки лежат поверх узлов по своему смыслу.
@@ -300,10 +304,11 @@ LABEL_CHAR_WIDTH = 6.8
 LABEL_MIN_MARGIN = 8
 LABEL_LINE_HEIGHT = 15
 
-# Отступ контента от рамки пула и дорожки — одна константа (layoutConfig.js
-# `contentPadding`). Полоса имени пула (`poolElemShift`) — часть рамки, а не
-# отступ: слева контент отстоит на `CONTENT_PADDING` от полосы имени.
-CONTENT_PADDING = 36
+# Отступ контента от рамки пула и от линии-разделителя дорожки — одна
+# константа (layoutConfig.js `contentPadding`). Полоса имени пула
+# (`poolElemShift`) — часть рамки, а не отступ: слева контент отстоит на
+# `CONTENT_PADDING` от полосы имени.
+CONTENT_PADDING = 18
 POOL_HEADER_WIDTH = 30
 PADDING_TOLERANCE = 2.0
 
@@ -420,7 +425,10 @@ def check_layout():
     failed = check_pools(paths)
     if failed:
         return failed
-    return check_padding(paths)
+    failed = check_padding(paths)
+    if failed:
+        return failed
+    return check_label_crossings(paths)
 
 
 def check_labels(paths):
@@ -478,7 +486,7 @@ def edge_problems(xml):
         if not edge_id or edge_id in message_flows:
             continue
         points = [(float(point.get('x', 0) or 0), float(point.get('y', 0) or 0))
-                  for point in edge.iter(DI_NS + 'waypoint')]
+                  for point in edge.iter(DDDI_NS + 'waypoint')]
         for index in range(len(points) - 1):
             (x1, y1), (x2, y2) = points[index], points[index + 1]
             if abs(x1 - x2) > 0.5 and abs(y1 - y2) > 0.5:
@@ -1002,6 +1010,80 @@ def check_padding(paths):
 
     if failed:
         print('  FAIL есть схемы с неравными отступами')
+        return 1
+    return 0
+
+
+def crossed_label_problems(xml):
+    """Подписи фигур, перечёркнутые линией потока: [(описание, id потока)].
+
+    Подпись события стоит под кружком, подпись шлюза — над ромбом, и обе шире
+    фигуры. Пока ширина подписи не входила в ширину клетки, «Заявка отклонена»
+    свисала в соседний столбец прямо на вертикальный отрезок ветки «да»: текст
+    читался перечёркнутым. Проверка ловит именно это — любой сегмент потока не
+    должен проходить по рамке подписи.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    labels = shape_labels(root)
+
+    segments = []
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        edge_id = edge.get('bpmnElement') or '?'
+        points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
+                  for p in edge.iter(DDDI_NS + 'waypoint')]
+        for index in range(len(points) - 1):
+            segments.append((edge_id, points[index], points[index + 1]))
+
+    problems = []
+    for element_id, label in labels.items():
+        if label[2] <= 0 or label[3] <= 0:
+            continue
+        # Внутренность рамки подписи: касание края стрелкой дефектом не считаем
+        # (линия потока идёт по границе фигуры и подписи вплотную), а проход
+        # внутри рамки — считаем.
+        inner = (label[0] + 1.0, label[1] + 1.0, label[2] - 2.0, label[3] - 2.0)
+        if inner[2] <= 0 or inner[3] <= 0:
+            continue
+        for edge_id, (x1, y1), (x2, y2) in segments:
+            # Сегмент — тонкий прямоугольник в 1 px: у вертикального отрезка
+            # нулевая ширина, и без толщины пересечение не считается.
+            thin = (min(x1, x2) - 0.5, min(y1, y2) - 0.5,
+                    abs(x2 - x1) + 1.0, abs(y2 - y1) + 1.0)
+            if overlap_area(inner, thin) > 0.5:
+                problems.append((describe(element_id, elements), edge_id))
+                break
+    return problems
+
+
+def check_label_crossings(paths):
+    """Подписи фигур не должны быть перечёркнуты потоками."""
+    print('')
+    print('9. подписи фигур BPMN не перечёркнуты стрелками')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = crossed_label_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: подписи перечёркнуты (%d):' % (name, len(problems)))
+            for reason, edge_id in problems[:5]:
+                print('        %s — поток %s' % (reason, edge_id))
+        else:
+            print('  ok   %s: подписи не перечёркнуты' % name)
+
+    if failed:
+        print('  FAIL есть подписи, через которые проходит стрелка')
         return 1
     return 0
 
