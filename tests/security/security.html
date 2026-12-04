@@ -76,7 +76,7 @@
   /* ------------------------------------------------------------------ */
   const irWithTag = {
     type: 'форма',
-    'заголовокФормы': 'Форма ' + PAYLOAD,
+    'заголовок-формы': 'Форма ' + PAYLOAD,
     children: [{ type: 'поле', 'ид': 'f1', 'имя': 'Подпись ' + PAYLOAD, 'вид': 'надпись' }]
   };
   const page = buildFormPage(irWithTag);
@@ -301,8 +301,8 @@
     const hostileOpId = 'op" onmouseover="window.__xss=4';
     hostileOp['ид'] = hostileOpId;
     hostileOp['имя'] = 'Операция ' + PAYLOAD;
-    hostileOp['имяКнопки'] = 'Кнопка ' + PAYLOAD;
-    hostileOp['заголовокФормы'] = 'Экран ' + PAYLOAD;
+    hostileOp['имя-кнопки'] = 'Кнопка ' + PAYLOAD;
+    hostileOp['заголовок-формы'] = 'Экран ' + PAYLOAD;
 
     const hostileGrid = ir.children[1].children[1];
     hostileGrid['сетка'] = 'grid-template-columns: 1fr;" onmouseover="window.__xss=5';
@@ -345,12 +345,12 @@
 
       const opTitle = doc && doc.querySelector('.op-title');
       check('D-18: заголовок операции показан текстом',
-        !!opTitle && opTitle.textContent === hostileOp['заголовокФормы'],
+        !!opTitle && opTitle.textContent === hostileOp['заголовок-формы'],
         opTitle ? '*' + opTitle.textContent + '*' : 'нет заголовка');
 
       const opButton = doc && doc.querySelector('.operation-btn');
       check('D-18: имя кнопки показано текстом',
-        !!opButton && opButton.textContent.trim() === hostileOp['имяКнопки'],
+        !!opButton && opButton.textContent.trim() === hostileOp['имя-кнопки'],
         opButton ? '*' + opButton.textContent.trim() + '*' : 'нет кнопки');
 
       const opOption = doc && doc.querySelector('#action-input option');

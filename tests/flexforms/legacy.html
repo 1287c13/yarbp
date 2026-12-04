@@ -164,10 +164,11 @@ const SLASH_TEXT = [
   '      поле:надпись = Доставка / Самовывоз',
 ].join('\n');
 
-/* Подпись формы — та же, что пишет снимок (runtime: formIdentity). */
+/* Подпись формы — та же, что пишет снимок (runtime: formIdentity): «ид» корня
+   (он же тип клиента) и заголовок. */
 function identity(ir) {
-  const type = Array.isArray(ir['типКлиента']) ? ir['типКлиента'][0] : ir['типКлиента'];
-  return String(ir['заголовокФормы'] || '') + '|' + String(type || '');
+  const id = Array.isArray(ir['ид']) ? ir['ид'][0] : ir['ид'];
+  return String(ir['заголовок-формы'] || '') + '|' + String(id || '');
 }
 
 function operationsOf(ir) {
@@ -283,30 +284,30 @@ async function run() {
   const exampleIr = irFrom(example.content);
   const foreign = await mount(exampleIr, {
     form: 'Совсем другая форма|Справочник.Что-то',
-    fields: { 'a1_f1': '000-000-000-000', 'a2_f1': '000-000-000-001' },
-    uids: { 'a1_f1': '000-000-000-000' },
+    fields: { 'f1': '000-000-000-000' },
+    uids: { 'f1': '000-000-000-000' },
     index: 0,
   });
-  const foreignBarcode = foreign.doc ? foreign.doc.getElementById('a1_f1') : null;
+  const foreignBarcode = foreign.doc ? foreign.doc.getElementById('f1') : null;
   expect('снимок другой формы не заполняет штрихкод',
     !!foreignBarcode && foreignBarcode.value === '',
-    foreignBarcode ? JSON.stringify(foreignBarcode.value) : 'нет поля a1_f1');
+    foreignBarcode ? JSON.stringify(foreignBarcode.value) : 'нет поля f1');
   foreign.close();
 
   /* 8. Снимок той же формы, но с чужими id: применяются только известные. */
   const partial = await mount(exampleIr, {
     form: identity(exampleIr),
-    fields: { 'fld-0': '000-000-000-000', 'a1_f1': '4600000000001' },
+    fields: { 'fld-0': '000-000-000-000', 'f1': '4600000000001' },
     uids: {},
     index: 0,
   });
-  const partialBarcode = partial.doc ? partial.doc.getElementById('a1_f1') : null;
+  const partialBarcode = partial.doc ? partial.doc.getElementById('f1') : null;
   const leaked = partial.doc
     ? Array.from(partial.doc.querySelectorAll('input')).filter(el => el.value === '000-000-000-000')
     : [];
   expect('снимок своей формы применяется к известному «ид»',
     !!partialBarcode && partialBarcode.value === '4600000000001',
-    partialBarcode ? JSON.stringify(partialBarcode.value) : 'нет поля a1_f1');
+    partialBarcode ? JSON.stringify(partialBarcode.value) : 'нет поля f1');
   expect('снимок с чужим id (fld-0) не подставляется в поля',
     leaked.length === 0,
     JSON.stringify(leaked.map(el => el.id)));
@@ -323,6 +324,84 @@ async function run() {
   expect('пример «Форма ТСД»: страница без JS-ошибок', cleanPage.errors.length === 0,
     cleanPage.errors.join('; '));
   cleanPage.close();
+
+  /* 10. Конфиг старой выгрузки 1С: `приемник` — строка `ид`, а
+     `значения-приемников-по-умолчанию` нет вовсе. Сканер обязан дёрнуть хук и
+     разложить ответ, а не упасть на `undefined[0]` / `forEach` строки.
+     Регрессия с приёмки: на потере фокуса вместо хука —
+     `TypeError: Cannot read properties of undefined (reading '0')`. */
+  const oldIr = irFrom(LEGACY);
+  const oldScanner = fieldsIn(oldIr).find(node => node['ид'] === 'a1_f1');
+  if (oldScanner) {
+    oldScanner['приемник'] = 'a1_f2';
+    delete oldScanner['значения-приемников-по-умолчанию'];
+  }
+  const oldPage = await mount(oldIr, null);
+  const calls = [];
+  if (oldPage.win) {
+    oldPage.win.fetch = async (url, init) => {
+      calls.push(JSON.parse(init.body));
+      const message = { requested_fields: [{ 'id': 'a1_f2', 'name': 'Товар X', 'uid': 'u-1' }],
+        'name': 'Товар X', 'uid': 'u-1' };
+      return { ok: true, status: 200, json: async () => ({ message: message }) };
+    };
+  }
+  const oldBarcode = oldPage.doc ? oldPage.doc.getElementById('a1_f1') : null;
+  let oldError = '';
+  if (oldBarcode && oldPage.win) {
+    oldBarcode.value = '4600000000001';
+    try { await oldPage.win.handleOnchange(oldBarcode); }
+    catch (e) { oldError = String(e && e.message || e); }
+  }
+  expect('старый конфиг 1С: handleOnchange не бросает исключение', !oldError, oldError);
+  expect('старый конфиг 1С: хук дёрнулся с приёмником-строкой',
+    calls.length === 1 && calls[0].requested_fields.join(',') === 'a1_f2',
+    JSON.stringify(calls));
+  const oldReceiver = oldPage.doc ? oldPage.doc.getElementById('a1_f2') : null;
+  expect('старый конфиг 1С: ответ хука разложен в приёмник',
+    !!oldReceiver && oldReceiver.value === 'Товар X',
+    oldReceiver ? JSON.stringify(oldReceiver.value) : 'нет поля a1_f2');
+  expect('старый конфиг 1С: страница без JS-ошибок', oldPage.errors.length === 0,
+    oldPage.errors.join('; '));
+  oldPage.close();
+
+  /* 11. Приёмочный сценарий песочницы (`?example=tsd-form`): скан в поле
+     «Штрихкод» примера «Форма ТСД» → хук → приёмники. В отличие от шага 10
+     здесь идёт настоящий путь браузера: событие `change` на документе, а не
+     прямой вызов handleOnchange. Именно этот кадр стека (`change` →
+     handleOnchange → getFieldsForRequest) и падал на проде. */
+  const examplePage = await mount(exampleIr, null);
+  const exampleCalls = [];
+  if (examplePage.win) {
+    examplePage.win.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      exampleCalls.push(body);
+      const requested = body.requested_fields.map(id => ({
+        'id': id, 'name': 'Значение ' + id, 'uid': 'u-' + id,
+      }));
+      return { ok: true, status: 200, json: async () => ({ message: {
+        requested_fields: requested, 'name': 'Товар X', 'uid': 'u-1' } }) };
+    };
+  }
+  const exampleBarcode = examplePage.doc ? examplePage.doc.getElementById('f1') : null;
+  if (exampleBarcode && examplePage.win) {
+    exampleBarcode.value = '4600000000017';
+    exampleBarcode.dispatchEvent(new examplePage.win.Event('change', { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 600));
+  }
+  expect('пример «Форма ТСД»: событие change в «Штрихкод» дёргает хук',
+    exampleCalls.length === 1 && exampleCalls[0].requested_fields.join(',') === 'f2,f3',
+    JSON.stringify(exampleCalls));
+  const exampleValues = ['f2', 'f3', 'f4'].map(id => {
+    const field = examplePage.doc ? examplePage.doc.getElementById(id) : null;
+    return id + '=' + (field ? field.value : '<нет поля>');
+  });
+  expect('пример «Форма ТСД»: ответ хука разложен по приёмникам, значение по умолчанию — из конфига',
+    exampleValues.join('|') === 'f2=Значение f2|f3=Значение f3|f4=1',
+    JSON.stringify(exampleValues));
+  expect('пример «Форма ТСД»: скан в штрихкод без JS-ошибок',
+    examplePage.errors.length === 0, examplePage.errors.join('; '));
+  examplePage.close();
 
   localStorage.removeItem(PERSIST_KEY);
 }

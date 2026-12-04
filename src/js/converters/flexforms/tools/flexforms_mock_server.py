@@ -10,7 +10,7 @@
 * GET  <любой префикс>/ping      — health для индикатора сети.
 
 Метод определяется по ПОСЛЕДНЕМУ сегменту пути, а не по зашитому префиксу:
-`rt_morato_bot/hs/dp` в примере — просто адрес конкретной публикации 1С.
+`flexforms-tsd-cash` в примере — просто адрес конкретной публикации 1С.
 Поэтому форма может задать `.сервис http://host/api/v2` и относительные
 `.хук /link`, `.урл /processing`; мок ответит на `/api/v2/link` и
 `/api/v2/processing`. Короткие `/link`, `/processing`, `/ping`, `/health`
@@ -61,7 +61,7 @@ def field_value(field_id, product):
     """Значение поля приёмника по его id из requested_fields.
 
     В примере формы:
-      a1_f2 — товар, a1_f3 — характеристика, a1_f4 — количество.
+      f2 — товар, f3 — характеристика, f4 — количество.
     Для произвольных id возвращаем товар, чтобы демонстрационный хук не падал.
     """
     name, characteristic = product
@@ -106,7 +106,7 @@ def hook_response(payload):
         fields.append({
             'id': field_id,
             'name': field_value(field_id, product),
-            'uid': barcode + ('-' + field_id if field_id not in ('a1_f2',) else ''),
+            'uid': barcode + ('-' + field_id if field_id not in ('f2',) else ''),
         })
 
     message = {
@@ -176,9 +176,13 @@ class MockHandler(BaseHTTPRequestHandler):
 
     def _cors_headers(self):
         # Страница формы может быть открыта из file:// или с другого порта.
+        # X-Api-Key и Idempotency-Key — не «простые» заголовки: без них браузер
+        # отклонит preflight, и отправка упадёт ДО запроса к серверу.
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Allow-Headers',
+                         'Content-Type, X-Api-Key, Idempotency-Key')
+        self.send_header('Access-Control-Max-Age', '600')
 
     def _send_json(self, status, payload):
         body_text = json.dumps(payload, ensure_ascii=False, indent=2)
@@ -220,7 +224,7 @@ class MockHandler(BaseHTTPRequestHandler):
     def _method_name(self, path):
         """Имя метода — последняя секция пути, без привязки к префиксу.
 
-        `/rt_morato_bot/hs/dp/link/` и `/api/v2/link` дают `link`;
+        `/flexforms-tsd-cash/link/` и `/api/v2/link` дают `link`;
         `/custom/processing` — `processing`. Именно так форма собирает URL
         из `.сервис` и относительного `.хук`/`.урл`.
         """

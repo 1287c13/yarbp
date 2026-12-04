@@ -719,7 +719,7 @@
   const importedForm = (importAst.children || []).find(node => node.key === 'форма');
   check('L-1: парсер импортирует объект через FileManager',
     !!importedForm && importedForm.origin?.fileName === 'Форма ТСД' &&
-    (importedForm.children || []).some(child => child.key === 'подписки'),
+    (importedForm.children || []).some(child => child.key === 'заголовок-формы'),
     importedForm ? JSON.stringify(importedForm.origin) : 'нет формы');
 
   /* D-22: полный сброс не должен воскрешать данные через pagehide. */

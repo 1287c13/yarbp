@@ -313,22 +313,28 @@ export function applySugarTyping(ast, options = {}) {
 
   // `ancestors` — ключи предков от корня к родителю текущего узла. Стек один
   // на обход (push/pop), чтобы не аллоцировать цепочку на каждый узел.
+  // `arrayItem` — узел лежит элементом массива (`..приемник f2 f3 f4`).
   const ancestors = [];
-  const visit = node => {
+  const visit = (node, arrayItem) => {
     if (!node || typeof node !== 'object' || synthetic.has(node)) return;
 
     if (node.nodeType === MEANING && isSugarNode(node)) {
       const spec = matchSpec(node, ancestors);
-      if (spec) applySpec(node, spec);
+      // Значение элемента массива — ДАННЫЕ, а не подпись: общее правило
+      // `! разбор-сахара имя` его не разворачивает (иначе `..приемник f2`
+      // стало бы `{приемник: [{имя: 'f2'}]}`). Явное правило — путь, имя узла
+      // или `()` для самого документа — по-прежнему сильнее общего.
+      if (spec && !(arrayItem && spec === fallback)) applySpec(node, spec);
     }
 
     const children = node.children;
     if (!Array.isArray(children)) return;
 
+    const childIsArrayItem = node.valueType === 'ARRAY';
     ancestors.push(nodeKey(node));
     for (const child of children) {
       if (!child || typeof child !== 'object') continue;
-      visit(child);
+      visit(child, childIsArrayItem);
     }
     ancestors.pop();
   };
@@ -336,7 +342,7 @@ export function applySugarTyping(ast, options = {}) {
   const topNodes = Array.isArray(ast.children) ? ast.children : [ast];
   for (const node of topNodes) {
     if (!node || typeof node !== 'object') continue;
-    visit(node);
+    visit(node, ast.valueType === 'ARRAY');
   }
 
   return ast;
