@@ -962,15 +962,18 @@ export class BpmnLayoutGenerator {
       const routeOwner = sourceParams.p || null;
 
       if (arrowType === 'rlj') {
-        // Слияние: от правой грани источника в левый джойнт ромба — горизонталь,
-        // затем вертикаль по левому краю ромба. Раньше поток входил в грань
-        // (сверху или снизу), и слияние читалось наоборот.
-        waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, true, routeOwner, routeSkip);
+        // Слияние: первая ветка входит в левый джойнт ромба, то есть СБОКУ, —
+        // подход обязан быть горизонтальным (см. `jointRoute`).
+        waypoints = this.jointRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
       } else if (arrowType === 'bl' || arrowType === 'tl' || arrowType === 'rlv') {
         // Вертикаль от грани источника, затем горизонталь в грань цели.
         waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, false, routeOwner, routeSkip);
       } else if (arrowType === 'rb' || arrowType === 'rt') {
-        waypoints = [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
+        // Горизонталь от правой грани, затем вертикаль в горизонтальную грань
+        // цели (`faceEntryRoute` — вход по центру, а если по осевой линии висит
+        // подпись соседа, то со свободного края грани).
+        waypoints = this.faceEntryRoute(firstWaypoint, lastWaypoint, targetParams,
+                                        routeOwner, routeSkip);
       } else if (arrowType === 'bb') {
         const lowerRow = Math.max(sourceParams.r, targetParams.r);
         const elemsOfRow = [...this.elemParams.values()].filter(x => x.r === lowerRow && x.id);
@@ -996,10 +999,12 @@ export class BpmnLayoutGenerator {
    * Двухзвенная трасса «уголком»: один излом, никаких промежуточных коридоров.
    *
    * Это правило исходного алгоритма — вертикаль от грани источника и горизонталь
-   * в грань цели (`bl`/`tl`/`rlv`), либо горизонталь от правой грани и вертикаль
-   * в левый джойнт ромба (`rlj`). Стрелка читается ровно тем боком, каким должна:
-   * «вниз-влево», «вниз-вправо», «вправо-вниз». Маршрут «вправо → вертикаль →
-   * вправо» ставил лишний излом и разворачивал стрелку не туда.
+   * в грань цели (`bl`/`tl`/`rlv`). Стрелка читается ровно тем боком, каким
+   * должна: «вниз-влево», «вниз-вправо», «вправо-вниз». Маршрут «вправо →
+   * вертикаль → вправо» ставил лишний излом и разворачивал стрелку не туда.
+   *
+   * Слияние (`rlj`) сюда не относится: там вход в левый джойнт ромба, и подход
+   * к нему считается по-своему — см. `jointRoute`.
    *
    * `corridorRoute` — только страховка: если прямая трасса перечёркивает подпись
    * фигуры, уголок сдвигается в промежуток между столбцами.
@@ -1012,6 +1017,78 @@ export class BpmnLayoutGenerator {
     return this.labelBlocked(straight, owner, skipIds)
       ? this.corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds)
       : straight;
+  }
+
+
+  /**
+   * Уголок «горизонталь от правой грани → вертикаль в горизонтальную грань цели»
+   * (`rt`/`rb`).
+   *
+   * Вход по центру грани — предпочтительный, но подпись соседнего события шире
+   * кружка и висит ровно на осевой линии колонки: вертикаль потока перечёркивала
+   * текст («Заявка отклонена с длинной формулировкой» под стрелкой «да»). Если
+   * центр занят подписью, вход сдвигается на свободный край той же грани —
+   * стрелка остаётся из одного излома и по-прежнему входит в грань сверху или
+   * снизу, а не сбоку.
+   */
+  faceEntryRoute(firstWaypoint, lastWaypoint, targetParams, owner, skipIds) {
+    const inset = LAYOUT.visualIndent;
+    const candidates = [
+      lastWaypoint[0],                         // центр грани
+      targetParams.x + targetParams.w - inset, // правый край
+      targetParams.x + inset,                  // левый край
+    ];
+
+    const routes = candidates.map(x => [
+      firstWaypoint,
+      [x, firstWaypoint[1]],
+      [x, lastWaypoint[1]],
+    ]);
+
+    return routes.find(route => !this.labelBlocked(route, owner, skipIds)) || routes[0];
+  }
+
+
+  /**
+   * Вход в левый джойнт закрывающего шлюза (`rlj`).
+   *
+   * Первая (верхняя) ветка слияния входит в ромб СБОКУ — в левую вершину, — и
+   * подход к ней обязан быть горизонтальным. Пока источник стоит в одной дорожке
+   * с шлюзом, это одна горизонталь. Но узел ветки часто смещён вверх или вниз
+   * (своя роль → своя дорожка): тогда двузвенная трасса «горизонталь →
+   * вертикаль» приходила в вершину СНИЗУ или СВЕРХУ — вертикаль шла вдоль левого
+   * края ромба и упиралась в джойнт, а стрелка читалась как вход в грань, то есть
+   * как боковая ветка, которой она не является.
+   *
+   * Это отдельный случай — три звена: вправо, вертикаль в свободном коридоре
+   * между столбцами, вправо в вершину. Других веток слияния правило не касается:
+   * они входят в верхнюю или нижнюю грань (`rb`/`bl`) и остаются двузвенными.
+   *
+   * Если источника и шлюза разделяет меньше двух отступов, места на коридор нет:
+   * третий отрезок выродился бы в точку, и трасса остаётся двузвенной.
+   */
+  jointRoute(firstWaypoint, lastWaypoint, owner, skipIds) {
+    if (Math.abs(firstWaypoint[1] - lastWaypoint[1]) < 0.5) {
+      return [firstWaypoint, lastWaypoint];
+    }
+
+    const indent = 2 * LAYOUT.visualIndent;
+    const span = lastWaypoint[0] - firstWaypoint[0];
+    if (span < 2 * indent) {
+      return [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
+    }
+
+    // Коридор — ближе к цели: последний отрезок получается коротким «штырьком»
+    // в вершину, а длинная вертикаль стоит между фигурами. Коридор «сразу за
+    // источником» уводил бы вертикаль вплотную к нему и растягивал нижнюю
+    // горизонталь на весь промежуток до ромба.
+    const x = this.freeCorridor([
+      lastWaypoint[0] - indent,
+      (firstWaypoint[0] + lastWaypoint[0]) / 2,
+      firstWaypoint[0] + indent,
+    ], firstWaypoint, lastWaypoint, owner, skipIds);
+
+    return [firstWaypoint, [x, firstWaypoint[1]], [x, lastWaypoint[1]], lastWaypoint];
   }
 
 
@@ -1078,14 +1155,29 @@ export class BpmnLayoutGenerator {
     }
     corridors.push((firstWaypoint[0] + lastWaypoint[0]) / 2);
 
-    const free = corridors.find(x => x > firstWaypoint[0] + 0.5
-      && x < lastWaypoint[0] - 0.5
-      && !this.verticalBlocked(x, firstWaypoint[1], lastWaypoint[1], owner, skipIds));
-
-    const x = free === undefined
-      ? Math.min(firstWaypoint[0] + indent, (firstWaypoint[0] + lastWaypoint[0]) / 2)
-      : free;
+    const x = this.freeCorridor(corridors, firstWaypoint, lastWaypoint, owner, skipIds);
     return [firstWaypoint, [x, firstWaypoint[1]], [x, lastWaypoint[1]], lastWaypoint];
+  }
+
+
+  /**
+   * Первый свободный коридор из списка кандидатов.
+   *
+   * Коридор обязан стоять между фигурами (не вплотную к ним), поэтому кандидаты
+   * фильтруются по диапазону, а затем проверяются на пересечение с фигурами,
+   * их подписями и рамками подпроцессов (`verticalBlocked`). Если свободных нет,
+   * берётся ближайший к источнику — трасса остаётся ортогональной в любом случае.
+   */
+  freeCorridor(candidates, firstWaypoint, lastWaypoint, owner, skipIds) {
+    const indent = 2 * LAYOUT.visualIndent;
+    const inRange = candidates.filter(x => x > firstWaypoint[0] + 0.5
+      && x < lastWaypoint[0] - 0.5);
+
+    const free = inRange.find(x => !this.verticalBlocked(x, firstWaypoint[1],
+      lastWaypoint[1], owner, skipIds));
+    if (free !== undefined) return free;
+
+    return Math.min(firstWaypoint[0] + indent, (firstWaypoint[0] + lastWaypoint[0]) / 2);
   }
 
 

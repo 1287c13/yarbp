@@ -16,6 +16,7 @@
     "bpmn_layout_hard",
     "bpmn_purchase_request",
     "bpmn_flow_labels",
-    "bpmn_join"
+    "bpmn_join",
+    "bpmn_join_shifted"
   ]
 }
