@@ -70,7 +70,7 @@ OpenAPI больше не входит в папку «Примеры» реда
 | `bpmn_branches_artifacts` | ветки, `.тип сервис`, `повторение цикл`, комментарий, данные, база данных |
 | `bpmn_subprocess` | подпроцесс с внутренней цепочкой, `тип пользователь`, `повторение последовательно` |
 | `bpmn_features` | спека B-3/B-4: события с определениями, ловящее/бросающее, boundary с `прерывающее нет`, инклюзивный шлюз, `условие` и `по-умолчанию` |
-| `bpmn_types` | покрытие спецификации: `task`/`manualTask`, `complexGateway` с явным `.ид`, таймер с `timeDuration`/`timeCycle`, сообщение/сигнал с объявлениями, `cancelEventDefinition`, `isForCompensation`, `callActivity` с `.вызывает`, message flow между пулами |
+| `bpmn_types` | покрытие спецификации: `task`/`manualTask`, `complexGateway` с явным `.ид`, таймер с `timeDuration`/`timeCycle`/`timeDate`, сообщение/сигнал/ошибка/эскалация с объявлениями, условное событие, ссылочное событие по имени, `cancelEventDefinition`, `isForCompensation`, `callActivity` с `.вызывает`, message flow между пулами |
 | `bpmn_layout_hard` | раскладка: явные `.ид` шлюзов, слияние шлюз→шлюз, вложенные подпроцессы, fan-out в четыре ветки — проверяет, что `isGatewayId` не зависит от строки id |
 
 `cases/bpmn_readme_example.yarbp` — пример из readme **как есть**. Он в снимки

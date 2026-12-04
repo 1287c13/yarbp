@@ -174,7 +174,7 @@
   координаты DI»), безопасный `bb`, размер `complexGateway`, регресс-кейс
   `cases/bpmn_layout_hard.yarbp` (явные `.ид` шлюзов, слияние шлюз→шлюз,
   подпроцесс в подпроцессе, fan-out в четыре ветки);
-- тесты: `tests/converters` — 256 проверок (было 236), кейсы `cases/bpmn_types.yarbp`
+- тесты: `tests/converters` — 259 проверок (было 236), кейсы `cases/bpmn_types.yarbp`
   и `cases/bpmn_layout_hard.yarbp` в golden, `tests/autocomplete` — +5 проверок
   на панель подсказок.
 

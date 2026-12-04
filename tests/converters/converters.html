@@ -395,6 +395,9 @@
     '  событие = Письмо снова .сообщение Письмо клиента',
     '  событие = Сбой .ошибка Сбой оплаты',
     '  событие = Стоп .сигнал Стоп-сигнал',
+    '  событие = Дедлайн .срок "2026-01-01T09:00:00Z"',
+    '  событие = Руководителю .эскалация Просрочка',
+    '  событие = К разделу .тип ссылка',
     '  событие = Конец .расположение конец .тип отмена'
   ].join('\n');
 
@@ -410,6 +413,8 @@
     typesXml.includes('<bpmn:timeDuration') && typesXml.includes('PT5M'));
   check('bpmn: таймер получил повтор',
     typesXml.includes('<bpmn:timeCycle') && typesXml.includes('R/PT1H'));
+  check('bpmn: таймер получил дату',
+    typesXml.includes('<bpmn:timeDate') && typesXml.includes('2026-01-01T09:00:00Z'));
   check('bpmn: условное событие получило condition',
     typesXml.includes('<bpmn:conditionalEventDefinition>') &&
     typesXml.includes('<bpmn:condition ') && typesXml.includes('сумма'));
@@ -420,6 +425,12 @@
     typesXml.includes('<bpmn:error ') && typesXml.includes('errorRef='));
   check('bpmn: сигнал объявлен и связан',
     typesXml.includes('<bpmn:signal ') && typesXml.includes('signalRef='));
+  check('bpmn: эскалация объявлена и связана',
+    typesXml.includes('<bpmn:escalation ') && typesXml.includes('escalationRef='));
+  // Ссылочное событие связывается по ИМЕНИ: пара «источник → цель» — это два
+  // linkEventDefinition с одинаковым name, а не ссылка по id.
+  check('bpmn: ссылочное событие носит имя для связки',
+    typesXml.includes('<bpmn:linkEventDefinition name="К разделу" />'));
   check('bpmn: задача-компенсатор помечена',
     typesXml.includes('isForCompensation="true"'));
   check('bpmn: «.тип отмена» — cancelEventDefinition',
