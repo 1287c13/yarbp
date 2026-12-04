@@ -312,6 +312,10 @@ CONTENT_PADDING = 18
 POOL_HEADER_WIDTH = 30
 PADDING_TOLERANCE = 2.0
 
+# Допуск на совпадение точки трассы с центром грани: координаты в DI — дробные,
+# а трасса округляется до десятых.
+ANCHOR_TOLERANCE = 0.51
+
 
 def label_problems(xml):
     """Подписи, которые не влезают в свою фигуру даже с переносом.
@@ -428,7 +432,10 @@ def check_layout():
     failed = check_padding(paths)
     if failed:
         return failed
-    return check_label_crossings(paths)
+    failed = check_label_crossings(paths)
+    if failed:
+        return failed
+    return check_flow_anchors(paths)
 
 
 def check_labels(paths):
@@ -1116,6 +1123,94 @@ def check_pools(paths):
 
     if failed:
         print('  FAIL есть процессы без пула или фигуры вне пула')
+        return 1
+    return 0
+
+
+def face_centres(rect):
+    """Центры четырёх граней фигуры: [('левую', (x, y)), …]."""
+    x, y, width, height = rect
+    return [('левую', (x, y + height / 2.0)),
+            ('правую', (x + width, y + height / 2.0)),
+            ('верхнюю', (x + width / 2.0, y)),
+            ('нижнюю', (x + width / 2.0, y + height))]
+
+
+def anchor_problems(xml):
+    """Точки входа/выхода потоков, не совпадающие с центром грани фигуры.
+
+    Обе точки трассы — центр грани: выход из источника и вход в цель. Раскладка
+    обязана расставить клетки так, чтобы прямой маршрут приходил в центр;
+    «поправить» стрелку сдвигом вдоль грани нельзя — сдвинутая стрелка читается
+    как вход в угол блока («да» входила в 18 px от правого угла «Оформить заказ
+    поставщику», D20). Приспосабливаться должна форма трассы (коридор между
+    столбцами), а не анкер.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+    ends = flow_ends(root)
+
+    problems = []
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        flow_id = edge.get('bpmnElement') or '?'
+        if flow_id not in ends:
+            continue      # association / message flow: правило про грани не про них
+
+        points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
+                  for p in edge.iter(DDDI_NS + 'waypoint')]
+        if not points:
+            problems.append('%s: у трассы нет точек' % flow_id)
+            continue
+
+        checks = (('исход', points[0], (ends[flow_id] or ('', ''))[0]),
+                  ('вход', points[-1], (ends[flow_id] or ('', ''))[1]))
+        for kind, point, element_id in checks:
+            rect = rects.get(element_id)
+            if rect is None:
+                continue
+            if any(abs(point[0] - cx) <= ANCHOR_TOLERANCE
+                   and abs(point[1] - cy) <= ANCHOR_TOLERANCE
+                   for _, (cx, cy) in face_centres(rect)):
+                continue
+            problems.append('%s (%s) %s: %.1f,%.1f у %s' % (
+                flow_id, kind,
+                describe(element_id, elements),
+                point[0], point[1],
+                '%.1f,%.1f,%.1fx%.1f' % rect))
+    return problems
+
+
+def check_flow_anchors(paths):
+    """Потоки начинаются и заканчиваются в центрах граней."""
+    print('')
+    print('10. точки потоков BPMN — центры граней фигур')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = anchor_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: потоков не по центру грани (%d):' % (name, len(problems)))
+            for reason in problems[:5]:
+                print('        %s' % reason)
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: все точки на центрах граней' % name)
+
+    if failed:
+        print('  FAIL есть потоки, входящие/выходящие мимо центра грани')
         return 1
     return 0
 

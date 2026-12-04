@@ -129,6 +129,9 @@ export class BpmnLayoutGenerator {
 
     this.optimizeLayout();
 
+    // X фигуры задаёт её клетка (`calcElemsCoords` → центр клетки). Пасс ниже
+    // сводит подколонки ветвей одной логической колонки к общему левому краю
+    // содержимого клетки — фигуры вместе с её подписью (D20).
     this.realignByLogicalColumns(this.repr);
     for (const sp of this.subprocesses) this.realignByLogicalColumns(sp.repr);
 
@@ -160,10 +163,14 @@ export class BpmnLayoutGenerator {
       }
     }
 
+    // Рамка подпроцесса подгоняется ДО расчёта трасс. Пока `syncSubprocessContents`
+    // стоял после `calcEdges`, поток, выходящий из рамки, начинался на её старом
+    // правом краю: `fitSubprocessFrame` растягивал рамку, а точка истока оставалась
+    // на 32.5 px левее грани (`bpmn_layout_hard`, Flow_16).
+    this.syncSubprocessContents();
+
     this.calcEdges(this.repr);
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
-
-    this.syncSubprocessContents();
 
     this.updatePool(process);
 
@@ -969,9 +976,9 @@ export class BpmnLayoutGenerator {
         // Вертикаль от грани источника, затем горизонталь в грань цели.
         waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, false, routeOwner, routeSkip);
       } else if (arrowType === 'rb' || arrowType === 'rt') {
-        // Горизонталь от правой грани, затем вертикаль в горизонтальную грань
-        // цели (`faceEntryRoute` — вход по центру, а если по осевой линии висит
-        // подпись соседа, то со свободного края грани).
+        // Горизонталь от правой грани, затем вертикаль в центр горизонтальной
+        // грани цели (`faceEntryRoute`: анкер — центр грани, при занятой осевой
+        // линии меняется форма трассы, а не точка входа).
         waypoints = this.faceEntryRoute(firstWaypoint, lastWaypoint, targetParams,
                                         routeOwner, routeSkip);
       } else if (arrowType === 'bb') {
@@ -1021,31 +1028,22 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Уголок «горизонталь от правой грани → вертикаль в горизонтальную грань цели»
-   * (`rt`/`rb`).
+   * Уголок «горизонталь от правой грани → вертикаль в центр верхней (нижней) грани»
+   * цели (`rt`/`rb`).
    *
-   * Вход по центру грани — предпочтительный, но подпись соседнего события шире
-   * кружка и висит ровно на осевой линии колонки: вертикаль потока перечёркивала
-   * текст («Заявка отклонена с длинной формулировкой» под стрелкой «да»). Если
-   * центр занят подписью, вход сдвигается на свободный край той же грани —
-   * стрелка остаётся из одного излома и по-прежнему входит в грань сверху или
-   * снизу, а не сбоку.
+   * Точка входа — центр грани, и она не двигается никогда: сдвинутая вдоль грани
+   * стрелка читается как вход в угол блока («да» входила в 18 px от правого
+   * угла «Оформить заказ поставщику»). Если осевая линия колонки занята подписью
+   * соседнего события, меняется не анкер, а **форма трассы**: вертикаль уходит в
+   * свободный коридор между столбцами, и поток входит в левую грань цели по её
+   * центру (`corridorRoute` — три звена, тот же приём, что в `jointRoute`).
    */
   faceEntryRoute(firstWaypoint, lastWaypoint, targetParams, owner, skipIds) {
-    const inset = LAYOUT.visualIndent;
-    const candidates = [
-      lastWaypoint[0],                         // центр грани
-      targetParams.x + targetParams.w - inset, // правый край
-      targetParams.x + inset,                  // левый край
-    ];
+    const straight = [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
+    if (!this.labelBlocked(straight, owner, skipIds)) return straight;
 
-    const routes = candidates.map(x => [
-      firstWaypoint,
-      [x, firstWaypoint[1]],
-      [x, lastWaypoint[1]],
-    ]);
-
-    return routes.find(route => !this.labelBlocked(route, owner, skipIds)) || routes[0];
+    const sideEntry = this.getNodeHandleCoords(targetParams.id, 'l');
+    return this.corridorRoute(firstWaypoint, sideEntry, owner, skipIds);
   }
 
 
@@ -1064,18 +1062,14 @@ export class BpmnLayoutGenerator {
    * между столбцами, вправо в вершину. Других веток слияния правило не касается:
    * они входят в верхнюю или нижнюю грань (`rb`/`bl`) и остаются двузвенными.
    *
-   * Если источника и шлюза разделяет меньше двух отступов, места на коридор нет:
-   * третий отрезок выродился бы в точку, и трасса остаётся двузвенной.
+   * Коридор ищется всегда, когда есть смещение по вертикали: «места на коридор
+   * нет» больше не повод входить в вершину снизу — вертикаль вдоль левого края
+   * ромба читается как вход в грань. Свободное место ищет `freeCorridor` по
+   * фактическим препятствиям, а не по фиксированным отступам.
    */
   jointRoute(firstWaypoint, lastWaypoint, owner, skipIds) {
     if (Math.abs(firstWaypoint[1] - lastWaypoint[1]) < 0.5) {
       return [firstWaypoint, lastWaypoint];
-    }
-
-    const indent = 2 * LAYOUT.visualIndent;
-    const span = lastWaypoint[0] - firstWaypoint[0];
-    if (span < 2 * indent) {
-      return [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
     }
 
     // Коридор — ближе к цели: последний отрезок получается коротким «штырьком»
@@ -1083,9 +1077,9 @@ export class BpmnLayoutGenerator {
     // источником» уводил бы вертикаль вплотную к нему и растягивал нижнюю
     // горизонталь на весь промежуток до ромба.
     const x = this.freeCorridor([
-      lastWaypoint[0] - indent,
+      lastWaypoint[0] - 2 * LAYOUT.visualIndent,
       (firstWaypoint[0] + lastWaypoint[0]) / 2,
-      firstWaypoint[0] + indent,
+      firstWaypoint[0] + 2 * LAYOUT.visualIndent,
     ], firstWaypoint, lastWaypoint, owner, skipIds);
 
     return [firstWaypoint, [x, firstWaypoint[1]], [x, lastWaypoint[1]], lastWaypoint];
@@ -1163,13 +1157,21 @@ export class BpmnLayoutGenerator {
   /**
    * Первый свободный коридор из списка кандидатов.
    *
-   * Коридор обязан стоять между фигурами (не вплотную к ним), поэтому кандидаты
-   * фильтруются по диапазону, а затем проверяются на пересечение с фигурами,
-   * их подписями и рамками подпроцессов (`verticalBlocked`). Если свободных нет,
-   * берётся ближайший к источнику — трасса остаётся ортогональной в любом случае.
+   * Кандидаты «по правилу» (за источником → середина → перед целью) задают
+   * приоритетное место вертикали. Если все они заняты фигурами и подписями,
+   * коридор ищется по фактической геометрии (`freeCorridorsByGeometry`):
+   * промежуток между столбцами делят границы препятствий, и вертикаль встаёт в
+   * середину свободного участка. Трасса остаётся ортогональной, а точки входа и
+   * выхода в фигуры не двигаются — приспосабливается только форма трассы.
    */
   freeCorridor(candidates, firstWaypoint, lastWaypoint, owner, skipIds) {
     const indent = 2 * LAYOUT.visualIndent;
+
+    // Середина свободного промежутка — самый устойчивый вариант: вертикаль не
+    // прижимается ни к фигуре, ни к подписи.
+    const derived = this.freeCorridorsByGeometry(firstWaypoint, lastWaypoint, owner, skipIds);
+    if (derived.length) return derived[derived.length - 1];   // ближайший к цели
+
     const inRange = candidates.filter(x => x > firstWaypoint[0] + 0.5
       && x < lastWaypoint[0] - 0.5);
 
@@ -1178,6 +1180,58 @@ export class BpmnLayoutGenerator {
     if (free !== undefined) return free;
 
     return Math.min(firstWaypoint[0] + indent, (firstWaypoint[0] + lastWaypoint[0]) / 2);
+  }
+
+
+  /**
+   * Свободные коридоры по фактическим препятствиям.
+   *
+   * Прямоугольники фигур, их подписей и артефактов, попавшие в полосу перехода,
+   * режут промежуток между источником и целью на свободные участки. Возвращаются
+   * середины участков шириной не меньше `visualIndent`, по возрастанию X.
+   *
+   * Это и есть «сначала размеры, потом стрелки»: раскладка уже расставила клетки,
+   * подписи и отступы, поэтому маршрут выбирает свободное место, а не сдвигает
+   * точки входа в фигуры.
+   */
+  freeCorridorsByGeometry(firstWaypoint, lastWaypoint, owner, skipIds) {
+    const left = firstWaypoint[0] + 0.5;
+    const right = lastWaypoint[0] - 0.5;
+    const top = Math.min(firstWaypoint[1], lastWaypoint[1]);
+    const bottom = Math.max(firstWaypoint[1], lastWaypoint[1]);
+
+    const edges = [left, right];
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.spec || p.x === undefined || p.y === undefined) continue;
+      if (skipIds && skipIds.has(p.id)) continue;
+      if ((p.p || null) !== (owner || null)) continue;
+
+      const height = (p.realH || p.h || 0) + (p.artifactsH || 0);
+      const boxes = [{
+        x: p.x, width: p.w || 0,
+        y: p.y - (p.artifactsH || 0), height,
+      }];
+      const label = p.node && p.node.labelPos;
+      if (label && label.width) boxes.push(label);
+
+      for (const box of boxes) {
+        if (box.y + box.height < top + 0.5 || box.y > bottom - 0.5) continue;
+        edges.push(box.x, box.x + box.width);
+      }
+    }
+
+    edges.sort((a, b) => a - b);
+
+    const corridors = [];
+    for (let i = 0; i + 1 < edges.length; i++) {
+      if (edges[i + 1] - edges[i] < LAYOUT.visualIndent) continue;
+      const x = (edges[i] + edges[i + 1]) / 2;
+      if (x <= left || x >= right) continue;
+      if (corridors.includes(x)) continue;
+      if (this.verticalBlocked(x, firstWaypoint[1], lastWaypoint[1], owner, skipIds)) continue;
+      corridors.push(x);
+    }
+    return corridors.sort((a, b) => a - b);
   }
 
 
@@ -1217,7 +1271,7 @@ export class BpmnLayoutGenerator {
    */
   setEdgeParams(id, waypoints, elem) {
     const route = simplifyWaypoints(orthogonalize(waypoints));
-    const labelBox = this.placeFlowLabel(elem, route);
+    const labelBox = this.placeFlowLabel(id, elem, route);
     this.edgesParams.set(id, {
       waypoints: route,
       label: labelBox
@@ -1232,16 +1286,21 @@ export class BpmnLayoutGenerator {
    * Место плашки подписи потока.
    *
    * Кандидаты в порядке предпочтения: над горизонтальным сегментом по центру
-   * промежутка между фигурами (там плашка ничего не задевает), под трассой,
-   * над трассой и, в крайнем случае, у начала стрелки. Берём первый вариант,
-   * который не налезает ни на фигуры, ни на резерв артефактов над ними.
+   * промежутка между фигурами, под ним, те же два варианта у начала сегмента,
+   * затем под трассой, над трассой и, в крайнем случае, у начала стрелки. Берётся
+   * первый, который не налезает ни на фигуры, ни на резерв артефактов, ни на
+   * вертикальный отрезок чужого потока: плашка, перечёркнутая стрелкой соседней
+   * ветки, читается как ошибка модели (в «Закупке по заявке» подпись «нет»
+   * оказывалась ровно под вертикалью «да», когда та ушла в коридор).
    */
-  placeFlowLabel(elem, waypoints) {
+  placeFlowLabel(id, elem, waypoints) {
     if (!elem.name) return null;
 
     const size = edgeLabelSize(elem.name);
+    const gap = LAYOUT.edgeLabelGap;
     const box = (x, y) => ({ x, y, width: size.width, height: size.height });
-    const candidates = [];
+    const centred = [];
+    const atStart = [];
 
     for (let i = 0; i + 1 < waypoints.length; i++) {
       const [x1, y1] = waypoints[i];
@@ -1250,25 +1309,55 @@ export class BpmnLayoutGenerator {
       const left = Math.min(x1, x2);
       const right = Math.max(x1, x2);
       if (right - left + 0.5 < size.width) continue;      // плашка не влезает
-      candidates.push(box((left + right) / 2 - size.width / 2,
-                          y1 - LAYOUT.edgeLabelGap - size.height));
+
+      const centreX = (left + right) / 2 - size.width / 2;
+      centred.push(box(centreX, y1 - gap - size.height));
+      centred.push(box(centreX, y1 + gap));
+      atStart.push(box(left + LAYOUT.edgeLabelGapX, y1 - gap - size.height));
+      atStart.push(box(left + LAYOUT.edgeLabelGapX, y1 + gap));
     }
 
     const xs = waypoints.map(point => point[0]);
     const ys = waypoints.map(point => point[1]);
     const middleX = (Math.min(...xs) + Math.max(...xs)) / 2;
 
-    candidates.push(box(middleX - size.width / 2, Math.max(...ys) + LAYOUT.edgeLabelGap));
-    candidates.push(box(middleX - size.width / 2,
-                        Math.min(...ys) - LAYOUT.edgeLabelGap - size.height));
-    candidates.push(box(waypoints[0][0] + LAYOUT.edgeLabelOffsetX,
-                        waypoints[0][1] + LAYOUT.edgeLabelOffsetY));
+    const candidates = centred.concat(atStart, [
+      box(middleX - size.width / 2, Math.max(...ys) + gap),
+      box(middleX - size.width / 2, Math.min(...ys) - gap - size.height),
+      box(waypoints[0][0] + LAYOUT.edgeLabelOffsetX,
+          waypoints[0][1] + LAYOUT.edgeLabelOffsetY),
+    ]);
 
-    const occupied = this.occupiedRects();
+    const occupied = this.occupiedRects().concat(this.strokeRects(id));
     for (const candidate of candidates) {
       if (!occupied.some(rect => overlaps(candidate, rect))) return candidate;
     }
     return candidates[0];
+  }
+
+
+  /**
+   * Тонкие прямоугольники вертикальных отрезков уже разложенных потоков.
+   *
+   * Плашка подписи не должна вставать на чужую вертикаль. Горизонтальные отрезки
+   * сюда не входят: плашка садится над своей линией, а линия соседа в том же ряду
+   * идёт по той же Y — проверка запретила бы любую подпись в ряду.
+   */
+  strokeRects(skipId) {
+    const result = [];
+    for (const [flowId, edge] of this.edgesParams) {
+      if (flowId === skipId) continue;
+      const points = (edge && edge.waypoints) || [];
+      for (let i = 0; i + 1 < points.length; i++) {
+        const [x1, y1] = points[i];
+        const [x2, y2] = points[i + 1];
+        if (Math.abs(x1 - x2) > 0.5) continue;
+        result.push({
+          x: x1 - 0.5, y: Math.min(y1, y2), width: 1, height: Math.abs(y2 - y1),
+        });
+      }
+    }
+    return result;
   }
 
 
@@ -1622,6 +1711,26 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * Одна логическая колонка — одна визуальная колонка: у подколонок ветвей общий
+   * левый край **содержимого клетки**.
+   *
+   * Сетка нумерует подколонки ветвей отдельно (`c = (col-1)*B + branch`), поэтому
+   * ширина подколонки у каждой ветки своя и «столбец» расползается лесенкой
+   * (`bpmn_fanout`: задача уезжала на 134 px, `bpmn_layout_hard`: горизонталь
+   * 827 px). Пасс сводит их обратно.
+   *
+   * Содержимое клетки — фигура **и её подпись**: `cellW = max(w, labelWidth)`
+   * (D17). Пока пасс выравнивал по `min(x)` самих фигур, узкий кружок события
+   * прижимался к левому краю широкой задачи, и подпись события (109 px) свисала
+   * на 36 px в межколоночный коридор, по которому идёт вертикаль соседней ветки —
+   * а раскладка потом «поправляла» стрелку. Выравнивание по содержимому ставит
+   * подпись ровно в свою клетку: она больше не выходит ни в коридор, ни за пул.
+   *
+   * Центр колонки для этого не годится: если в колонке стоит подпроцесс-рамка
+   * (1080 px), центрирование уводит остальные ветки на пол-рамки вправо
+   * (`bpmn_layout_hard`: пул шире на 360 px).
+   */
   realignByLogicalColumns(repr) {
     const byCol = new Map();
 
@@ -1641,18 +1750,24 @@ export class BpmnLayoutGenerator {
     for (const [, elems] of byCol) {
       if (elems.length < 2) continue;
 
-      const xs = elems.map(e => e.x);
-      const targetX = Math.min(...xs);
+      const contentLeft = e => e.x - ((e.cellW || e.w || 0) - (e.w || 0)) / 2;
+      const target = Math.min(...elems.map(contentLeft));
 
       for (const e of elems) {
-        const dx = targetX - e.x;
-        if (dx === 0) continue;
+        const dx = target - contentLeft(e);
+        if (Math.abs(dx) < 0.5) continue;
         e.x += dx;
       }
     }
   }
 
 
+  /**
+   * Колонки раздвигаются, если левый край следующей ближе `prevRight + 2*indent`.
+   *
+   * Двигается вся группа фигур колонки целиком, поэтому относительное положение
+   * внутри колонки не меняется — общий левый край содержимого сохраняется.
+   */
   resolveColumnOverlaps(repr) {
     const byCol = new Map();
 
