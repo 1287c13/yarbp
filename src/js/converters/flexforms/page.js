@@ -34,6 +34,11 @@ import {
    отсюда же, чтобы не зависеть от сгенерированного модуля напрямую. */
 export { FLEX_FORMS_PHONE };
 
+/* Виды записей массива `обработчики` (контракт конфига). Держим здесь, а не в
+   конвертере: замечания к конфигу проверяют уже собранный IR. */
+const HANDLER_TYPE_CACHE = 'формирование-кэша';
+const HANDLER_TYPE_MESSAGE = 'обработка-сообщения';
+
 /** Nonce на одну сборку: CSP разрешает только скрипты, помеченные им. */
 function createFlexFormsNonce() {
   const bytes = new Uint8Array(16);
@@ -174,41 +179,51 @@ export function formConfigError(ir) {
 /**
  * Мягкие замечания к конфигу. Пустой массив — замечаний нет.
  *
- * В отличие от `formConfigError` выгрузку не блокируют: старые формы без
- * `типКлиента` и с пустыми обработчиками должны по-прежнему сохраняться
- * (расширение 1С применит такой конфиг). Список — то, что на приёмке читают
- * глазами: `kpp/docs/11-tsd-config.md`, §4.
+ * В отличие от `formConfigError` выгрузку не блокируют: форму без `ид` или с
+ * пустым `код` обработчика расширение 1С всё равно применит. Список — то, что
+ * на приёмке читают глазами: `kpp/docs/11-tsd-config.md`, §4.
  */
 export function formConfigWarnings(ir) {
   const warnings = [];
   if (!ir || typeof ir !== 'object' || Array.isArray(ir)) return warnings;
 
-  const clientType = typeof ir['типКлиента'] === 'string' ? ir['типКлиента'].trim() : '';
+  const clientType = typeof ir['ид'] === 'string' ? ir['ид'].trim() : '';
   if (!clientType) {
-    warnings.push('Нет «типКлиента»: 1С опубликует форму под типом по умолчанию, ' +
-      'а общая страница входа не будет знать, какую форму открывать после ключа.');
+    warnings.push('Нет «ид» у формы (`форма#подбор-товара`): 1С опубликует её под ' +
+      'типом по умолчанию, а страница входа не будет знать, какую форму открывать после ключа.');
   }
 
   const handlers = ir['обработчики'];
-  if (handlers && typeof handlers === 'object' && !Array.isArray(handlers)) {
-    ['формированиеКэша', 'сообщения'].forEach(section => {
-      const rows = Array.isArray(handlers[section]) ? handlers[section] : [];
-      rows.forEach((row, index) => {
-        const code = row && typeof row === 'object' ? row['код'] : undefined;
-        if (typeof code !== 'string' || !code.trim()) {
-          warnings.push('Обработчик ' + section + '[' + index + ']: пустой «код» — ' +
-            'конфиг применится, но обработчик ничего не сделает.');
+  if (Array.isArray(handlers)) {
+    handlers.forEach((row, index) => {
+      if (!row || typeof row !== 'object') {
+        warnings.push('Обработчик [' + index + ']: запись не объект — ожидается ' +
+          'словарь с «тип-обработчика».');
+        return;
+      }
+      const kind = row['тип-обработчика'];
+      if (kind !== HANDLER_TYPE_CACHE && kind !== HANDLER_TYPE_MESSAGE) {
+        warnings.push('Обработчик [' + index + ']: «тип-обработчика» = «' + String(kind) + '», ' +
+          'ожидается «' + HANDLER_TYPE_CACHE + '» или «' + HANDLER_TYPE_MESSAGE + '».');
+      }
+      const code = row['код'];
+      if (typeof code !== 'string' || !code.trim()) {
+        warnings.push('Обработчик [' + index + ']: пустой «код» — конфиг применится, ' +
+          'но обработчик ничего не сделает.');
+      }
+      if (kind === HANDLER_TYPE_CACHE) {
+        const source = row['объект-источник'];
+        if (typeof source !== 'string' || source.indexOf('.') === -1) {
+          warnings.push('Обработчик [' + index + ']: «объект-источник» без вида объекта ' +
+            '(ожидается «Справочник.Имя», «Документ.Имя») — подписку обновления кэша не поставить.');
         }
-      });
-    });
-  }
-
-  const subscriptions = ir['подписки'];
-  if (Array.isArray(subscriptions)) {
-    subscriptions.forEach(value => {
-      if (typeof value !== 'string' || value.indexOf('.') === -1) {
-        warnings.push('подписки: «' + String(value) + '» без вида объекта ' +
-          '(ожидается «Справочник.Имя», «Документ.Имя»).');
+      }
+      if (kind === HANDLER_TYPE_MESSAGE) {
+        const message = row['тип-сообщения'];
+        if (typeof message !== 'string' || !message.trim()) {
+          warnings.push('Обработчик [' + index + ']: нет «тип-сообщения» — 1С не поймёт, ' +
+            'какие сообщения отдавать этому коду.');
+        }
       }
     });
   }
@@ -336,8 +351,8 @@ export const FLEX_FORMS_PREVIEW_CSS = [
  * @param {string} [extension] `json` — конфиг формы
  */
 export function formFileName(ir, extension = 'json') {
-  const title = ir && typeof ir === 'object' && ir['заголовокФормы']
-    ? String(ir['заголовокФормы'])
+  const title = ir && typeof ir === 'object' && ir['заголовок-формы']
+    ? String(ir['заголовок-формы'])
     : 'flex-forms';
   const safe = title
     .replace(/[\\/:*?"<>|\s]+/g, '-')

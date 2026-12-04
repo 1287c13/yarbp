@@ -28,22 +28,28 @@ export class YarbpFlexFormsConverter {
    * в нижнем регистре (`bsl`). Ключ пишется только для фрагментов кода.
    */
   static LANGUAGE_KEY = 'язык';
-  // Объектные узлы, которые остаются СВОЙСТВОМ родителя, а не его ребёнком.
+  // Объектные узлы, которые остаются СВОЙСТВОМ родителя, а не его ребёнком
+  // (`:обработчики` — устаревшая форма словарём, см. `_handlersArray`).
   static OBJECT_PROPS = new Set(['обработчики']);
+  static HANDLERS_KEY = 'обработчики';          // массив обработчиков формы
+  static HANDLER_TYPE_KEY = 'тип-обработчика';  // вид записи обработчика
+  // Виды записей обработчика и ключ подобъекта у каждого.
+  static HANDLER_TYPE_CACHE = 'формирование-кэша';
+  static HANDLER_TYPE_MESSAGE = 'обработка-сообщения';
   static KIND_KEY = 'вид';           // вид поля (суффикс ключа `поле:<вид>`)
   // Вид поля, который в целевом формате пишется НЕ в «вид», а в «тип» (с заглавной буквы): `поле:штрихкод` →…
   static KIND_TO_TYPE = Object.freeze({ 'штрихкод': 'Штрихкод' });
   // Свойства, значение которых в целевом формате — МАССИВ (даже из одного элемента).
   static ARRAY_PROP_KEYS = Object.freeze([
-    'приемник', 'значенияПриемниковПоУмолчанию', 'именаВИсточнике',
-    'измерения', 'ресурсы', 'шапка', 'типы', 'именаВПриемнике',
-    'проверятьЗаполнение',
+    'приемник', 'значения-приемников-по-умолчанию', 'имена-в-источнике',
+    'измерения', 'ресурсы', 'шапка', 'типы', 'имена-в-приемнике',
+    'проверять-заполнение',
   ]);
   static CHILDREN_KEY = 'children';  // ключ детей в целевом формате
   static VALUE_KEY = 'value';        // значение массивного узла разметки
   static NAME_KEY = 'имя';           // имя узла по умолчанию (вход и выход)
   static ID_KEY = 'ид';              // идентификатор узла по умолчанию
-  static BUTTON_NAME_KEY = 'имяКнопки'; // подпись кнопки операции (2-е свойство)
+  static BUTTON_NAME_KEY = 'имя-кнопки'; // подпись кнопки операции (2-е свойство)
   static TYPE_PROP_KEY = 'тип';      // «тип» поля (данные/вид) — не путать с `type`
   static OPTIONS_KEY = 'опции';      // массивный узел опций поля-«выбор»
   static TABLE_KEY = 'таблица';      // узел таблицы
@@ -111,21 +117,21 @@ export class YarbpFlexFormsConverter {
       if (Array.isArray(node.children)) node.children = node.children.map(visit);
 
       if (node.type === 'операция') {
-        if (node['имяКнопки'] === undefined) node['имяКнопки'] = node['имя'] || '';
+        if (node['имя-кнопки'] === undefined) node['имя-кнопки'] = node['имя'] || '';
         // В движке эти два флага проверяются через truthy, поэтому строковое «нет» означает то же, что и «да».
-        if (node['очиститьФорму'] === undefined) node['очиститьФорму'] = YarbpFlexFormsConverter.YES;
-        else if (node['очиститьФорму'] === YarbpFlexFormsConverter.NO) node['очиститьФорму'] = false;
-        if (node['заголовокФормы'] === undefined) node['заголовокФормы'] = '';
+        if (node['очистить-форму'] === undefined) node['очистить-форму'] = YarbpFlexFormsConverter.YES;
+        else if (node['очистить-форму'] === YarbpFlexFormsConverter.NO) node['очистить-форму'] = false;
+        if (node['заголовок-формы'] === undefined) node['заголовок-формы'] = '';
         // «Перезагрузить» по умолчанию НЕ пишется: рантайм сам сбрасывает данные после действия с непустым `урл`, а ключ нужен…
         if (node['перезагрузить'] === YarbpFlexFormsConverter.NO) node['перезагрузить'] = false;
         // Табло «Позиций / Кол-во / Статус». По умолчанию включено (true в IR),
-        // явное `.отображатьСтатистику нет` — false. Показывается всё равно
+        // явное `.отображать-статистику нет` — false. Показывается всё равно
         // только у действий с внешним приёмником (непустой `урл`).
-        if (node['отображатьСтатистику'] === undefined) node['отображатьСтатистику'] = true;
-        else if (node['отображатьСтатистику'] === YarbpFlexFormsConverter.NO) {
-          node['отображатьСтатистику'] = false;
-        } else if (node['отображатьСтатистику'] === YarbpFlexFormsConverter.YES) {
-          node['отображатьСтатистику'] = true;
+        if (node['отображать-статистику'] === undefined) node['отображать-статистику'] = true;
+        else if (node['отображать-статистику'] === YarbpFlexFormsConverter.NO) {
+          node['отображать-статистику'] = false;
+        } else if (node['отображать-статистику'] === YarbpFlexFormsConverter.YES) {
+          node['отображать-статистику'] = true;
         }
         return this._finishNode(node, { typeKey: YarbpFlexFormsConverter.OPERATION_TYPE });
       }
@@ -133,11 +139,11 @@ export class YarbpFlexFormsConverter {
       if (node.type === 'поле') {
         const scanner = node['тип'] === 'Штрихкод' || node['вид'] === 'штрихкод';
         if (scanner) {
-          if (node['кнопкаОчистки'] === undefined) node['кнопкаОчистки'] = YarbpFlexFormsConverter.YES;
+          if (node['кнопка-очистки'] === undefined) node['кнопка-очистки'] = YarbpFlexFormsConverter.YES;
           if (node['автофокус'] === undefined) node['автофокус'] = YarbpFlexFormsConverter.YES;
-          if (node['режимСканирования'] === undefined) node['режимСканирования'] = 'суммироватьДоПереноса';
-          if (node['значенияПриемниковПоУмолчанию'] === undefined && node['приемник'] !== undefined) {
-            node['значенияПриемниковПоУмолчанию'] = this._asArray(node['приемник']).map(id => {
+          if (node['режим-сканирования'] === undefined) node['режим-сканирования'] = 'суммироватьДоПереноса';
+          if (node['значения-приемников-по-умолчанию'] === undefined && node['приемник'] !== undefined) {
+            node['значения-приемников-по-умолчанию'] = this._asArray(node['приемник']).map(id => {
               const receiver = fields.get(String(id));
               return receiver && this._isNumericField(receiver)
                 ? '1'
@@ -152,7 +158,68 @@ export class YarbpFlexFormsConverter {
       return node;
     };
 
-    return visit(root);
+    const result = visit(root);
+    if (result && typeof result === 'object' && !Array.isArray(result)) {
+      const handlers = result[YarbpFlexFormsConverter.HANDLERS_KEY];
+      if (handlers !== undefined) {
+        result[YarbpFlexFormsConverter.HANDLERS_KEY] = this._handlersArray(handlers);
+      }
+    }
+    return result;
+  }
+
+  /*
+    Обработчики формы в IR — всегда МАССИВ записей с `тип-обработчика`:
+
+        "обработчики": [
+          { "тип-обработчика": "формирование-кэша",
+            "объект-источник": "Справочник.Номенклатура", "код": "…", "язык": "bsl" },
+          { "тип-обработчика": "обработка-сообщения",
+            "тип-сообщения": "подбор-товара", "код": "…", "язык": "bsl" }
+        ]
+
+    Старая форма (`:обработчики` словарём `формированиеКэша` / `сообщения`)
+    приезжает сюда же и переводится в массив: у контракта одна форма, и 1С
+    читает одну. Файлы, сохранённые до перехода, не теряют свои обработчики.
+  */
+  _handlersArray(handlers) {
+    if (Array.isArray(handlers)) return handlers;
+    if (!handlers || typeof handlers !== 'object') return handlers;
+
+    const sections = [
+      {
+        type: YarbpFlexFormsConverter.HANDLER_TYPE_CACHE,
+        keys: ['формирование-кэша', 'формированиеКэша'],
+        subject: 'объект-источник',
+        legacySubject: 'имя-типа',
+      },
+      {
+        type: YarbpFlexFormsConverter.HANDLER_TYPE_MESSAGE,
+        keys: ['сообщения'],
+        subject: 'тип-сообщения',
+        legacySubject: null,
+      },
+    ];
+
+    const rows = [];
+    sections.forEach(section => {
+      const list = section.keys
+        .map(key => handlers[key])
+        .filter(value => value !== undefined)[0];
+      this._asArray(list).forEach(row => {
+        if (!row || typeof row !== 'object') return;
+        const record = { [YarbpFlexFormsConverter.HANDLER_TYPE_KEY]: section.type };
+        const subject = row[section.subject] !== undefined
+          ? row[section.subject]
+          : (section.legacySubject ? row[section.legacySubject] : undefined);
+        if (subject !== undefined) record[section.subject] = subject;
+        ['код', YarbpFlexFormsConverter.LANGUAGE_KEY].forEach(key => {
+          if (row[key] !== undefined) record[key] = row[key];
+        });
+        rows.push(record);
+      });
+    });
+    return rows;
   }
 
   _isNumericField(field) {
@@ -178,7 +245,7 @@ export class YarbpFlexFormsConverter {
 
 
   _convertNode(node) {
-    const key = this._cleanKey(node.key);
+    const key = this._keyName(node.key);
     const prefix = node.prefix || '';
     const hasKey = key !== '';
 
@@ -206,7 +273,11 @@ export class YarbpFlexFormsConverter {
     const typeKey = at === -1 ? key : key.slice(0, at);
     const suffix = at === -1 ? null : key.slice(at + 1);
     const declared = node.type === undefined || node.type === null ? null : node.type;
-    const kind = declared !== null ? declared : suffix;
+    // Вид приходит либо вторым токеном ключа (`поле:штрихкод`), либо полем AST
+    // `type`. Оба — авторский текст, поэтому регистр приводим к кебабу: рантайм
+    // сравнивает вид строчными (`'выбор'`), а `Штрихкод` в `KIND_TO_TYPE` — нет.
+    const rawKind = declared !== null ? String(declared) : suffix;
+    const kind = rawKind === null ? null : this._kebabKey(rawKind);
     const id = node.id === undefined || node.id === null || node.id === ''
       ? null
       : String(node.id);
@@ -282,9 +353,13 @@ export class YarbpFlexFormsConverter {
     node[YarbpFlexFormsConverter.TYPE_KEY] = head.type;
     if (head.kind) node[YarbpFlexFormsConverter.KIND_KEY] = head.kind;
 
+    // `ид` корня — тип клиента: отдельного `тип-клиента` в контракте больше нет
+    // (`форма#подбор-товара`). По нему 1С публикует форму, а кэш-сервис и
+    // страница входа выбирают, что открывать после ключа.
+    this._applyHeadId(node, head);
+
     this._resolveName(node, plan.nameProp, head);
     this._mergeArrayProps(node, plan.rest);
-    this._applyHeadId(node, head);
 
     const styles = this._stylesNode(plan);
     const children = styles ? [styles] : [];
@@ -390,7 +465,7 @@ export class YarbpFlexFormsConverter {
 
     const columns = this._tableColumns(astNode);
     if (columns.length) {
-      ['измерения', 'ресурсы', 'шапка', 'именаВПриемнике', 'типы'].forEach(key => {
+      ['измерения', 'ресурсы', 'шапка', 'имена-в-приемнике', 'типы'].forEach(key => {
         delete table[key];
       });
 
@@ -401,7 +476,7 @@ export class YarbpFlexFormsConverter {
         .filter(column => !column.dimension)
         .map(column => column.label);
       table['шапка'] = columns.map(column => column.label);
-      table['именаВПриемнике'] = columns.map(column => column.receiverName);
+      table['имена-в-приемнике'] = columns.map(column => column.receiverName);
       table['типы'] = columns.map(column => column.type);
     } else {
       this._mergeOwnChildren(table, (plan.childNodes || []).slice());
@@ -417,13 +492,10 @@ export class YarbpFlexFormsConverter {
       .map(child => {
         const props = {};
         (child.children || []).forEach(item => {
-          if (this._isMeaningNode(item)) props[this._cleanKey(item.key)] = item;
+          if (this._isMeaningNode(item)) props[this._keyName(item.key)] = item;
         });
 
-        const receiver = props['приемник'];
-        const type = receiver && receiver.type ? String(receiver.type) : '';
-        const receiverValue = receiver ? String(this._scalar(receiver)).trim() : '';
-        const receiverName = receiverValue.replace(/^=\s*/, '');
+        const { type, name: receiverName } = this._receiverParts(props['приемник']);
         const label = props['имя'] ? String(this._scalar(props['имя'])) : receiverName;
         const explicitDimension = props['измерение']
           ? this._scalar(props['измерение']) === YarbpFlexFormsConverter.YES
@@ -439,6 +511,58 @@ export class YarbpFlexFormsConverter {
         };
       })
       .filter(column => column.label || column.receiverName || column.type);
+  }
+
+  /*
+    Приёмник колонки — тип и имя колонки в приёмнике. Записей две:
+
+        .приемник:Справочник.Номенклатура Номенклатура
+        .приемник:Число(15,3) = Количество
+
+    Первая — имя идёт следом за типом через пробел, вторая — значением свойства
+    через `=`. Лексер режет `ключ:тип` по последнему двоеточию, поэтому в первой
+    записи имя приезжает ХВОСТОМ строки типа: тип и имя разделяем сами, иначе
+    в `типы` таблицы попадёт `Справочник.Номенклатура Номенклатура`.
+  */
+  _receiverParts(receiver) {
+    if (!receiver) return { type: '', name: '' };
+    const type = receiver.type === undefined || receiver.type === null
+      ? ''
+      : String(receiver.type).trim();
+    const own = this._receiverValue(receiver).trim().replace(/^=\s*/, '');
+    if (own) return { type: type, name: own };
+    return this._splitReceiverType(type);
+  }
+
+  // Хвост строки типа — имя колонки: последний пробел ВНЕ скобок, чтобы тип с
+  // пробелом внутри (`Число(15, 3) Количество`) не развалился на части.
+  _splitReceiverType(type) {
+    const text = String(type || '');
+    let depth = 0;
+    for (let index = text.length - 1; index >= 0; index -= 1) {
+      const char = text[index];
+      if (char === ')') depth += 1;
+      else if (char === '(') depth -= 1;
+      else if (depth === 0 && /\s/.test(char)) {
+        const head = text.slice(0, index).trim();
+        const tail = text.slice(index + 1).trim();
+        if (head && tail) return { type: head, name: tail };
+        break;
+      }
+    }
+    return { type: text.trim(), name: '' };
+  }
+
+  // Имя в приёмнике значением: `.приемник:Тип = Номенклатура`. Если общее правило
+  // `! разбор-сахара имя` развернуло это значение в собственное свойство
+  // приёмника, имя лежит в его `.имя` — читаем его вторым заходом.
+  _receiverValue(receiver) {
+    const own = this._scalar(receiver);
+    if (own !== undefined && own !== null && String(own) !== '') return String(own);
+    const children = Array.isArray(receiver.children) ? receiver.children : [];
+    const nameNode = children.find(child => this._isMeaningNode(child) &&
+      this._keyName(child.key) === YarbpFlexFormsConverter.NAME_KEY);
+    return nameNode ? String(this._scalar(nameNode)) : '';
   }
 
   _isColumnNode(node) {
@@ -496,7 +620,7 @@ export class YarbpFlexFormsConverter {
     return out;
   }
 
-  // Делит свойства узла на «массивы-свойства» (keyed: `..проверятьЗаполнение`, `..приемник`, `..шапка`, …) и прочие,…
+  // Делит свойства узла на «массивы-свойства» (keyed: `..проверять-заполнение`, `..приемник`, `..шапка`, …) и прочие,…
   _pickKeyedProps(node) {
     const planned = {};
     const keyed = [];
@@ -529,20 +653,20 @@ export class YarbpFlexFormsConverter {
       this._asArray(node[YarbpFlexFormsConverter.CHILDREN_KEY]));
   }
 
-  // Канонический порядок свойств узла из схемы языка (`fpmlEditorGlobals.syntaxTree`).
+  // Канонический порядок свойств узла — кебаб-кейс (стайл-гайд ЯРБП).
   static SCHEMA_ORDER = Object.freeze({
     'поле': [
-      'вид', 'ид', 'имя', 'тип', 'кнопкаОчистки', 'автофокус', 'приемник',
-      'хук', 'значенияПриемниковПоУмолчанию', 'именаВИсточнике', 'поискПо',
-      'объектДляПоиска', 'вызывать', 'режимСканирования',
+      'вид', 'ид', 'имя', 'тип', 'кнопка-очистки', 'автофокус', 'приемник',
+      'хук', 'значения-приемников-по-умолчанию', 'имена-в-источнике', 'поиск-по',
+      'объект-для-поиска', 'вызывать', 'режим-сканирования',
     ],
     'операция': [
-      'имя', 'имяКнопки', 'очиститьФорму', 'приемник', 'заголовокФормы', 'ид',
-      'проверятьЗаполнение', 'урл', 'перезагрузить', 'отображатьСтатистику',
+      'имя', 'имя-кнопки', 'очистить-форму', 'приемник', 'заголовок-формы', 'ид',
+      'проверять-заполнение', 'урл', 'перезагрузить', 'отображать-статистику',
     ],
     'таблица': [
       'ид', 'имя', 'редактируемая', 'измерения', 'ресурсы', 'шапка',
-      'именаВПриемнике', 'типы',
+      'имена-в-приемнике', 'типы',
     ],
     'стили': ['обводка', 'поля', 'фон', 'фокус', 'кнопка', 'текст'],
   });
@@ -550,7 +674,7 @@ export class YarbpFlexFormsConverter {
   // Свойство схемы, ПОСЛЕ которого рантайм ждёт «тип» сканер-поля: синтезированный «тип» (`поле:штрихкод`) встаёт сразу…
   static SCANNER_TYPE_AFTER = 'хук';
 
-  // Порядок свойств операции в целевом формате (эмпирический, из образца): type, имя, имяКнопки, <массивы-свойства>, ид,…
+  // Порядок свойств операции в целевом формате (эмпирический, из образца): type, имя, имя-кнопки, <массивы-свойства>, ид,…
   _orderOperation(node, rest, keyed) {
     const out = {};
     const put = (key, value) => {
@@ -655,7 +779,7 @@ export class YarbpFlexFormsConverter {
       this._planNameProp(plan, prop.value);
       return;
     }
-    // «Команда»-значение подписи кнопки: в разметке строчными (`.имяКнопки отправить`), в целевом формате — заголовком…
+    // «Команда»-значение подписи кнопки: в разметке строчными (`.имя-кнопки отправить`), в целевом формате — заголовком…
     if (prop.name === YarbpFlexFormsConverter.BUTTON_NAME_KEY) {
       const value = this._command(prop.value);
       this._addProp(plan.rest, prop.name, value);
@@ -818,7 +942,7 @@ export class YarbpFlexFormsConverter {
     nodes.forEach(child => {
       if (!this._isMeaningNode(child)) return;
 
-      const key = this._cleanKey(child.key);
+      const key = this._keyName(child.key);
       // Позиционный элемент массива (`:`) описывает не свойство, а строку:
       // его разбирает сам массив (_convertArrayNode), здесь он не нужен.
       if (key === YarbpFlexFormsConverter.ARRAY_ITEM_PREFIX) return;
@@ -864,14 +988,14 @@ export class YarbpFlexFormsConverter {
     }
     if (node.valueType === YarbpFlexFormsConverter.NULL) return '';
     const value = node.value === undefined ? '' : node.value;
-    // Числа в целевом формате тоже строки: `..значенияПриемниковПоУмолчанию 1` даёт элемент `"1"` (рантайм клеит массив…
+    // Числа в целевом формате тоже строки: `..значения-приемников-по-умолчанию 1` даёт элемент `"1"` (рантайм клеит массив…
     return typeof value === 'number' ? String(value) : value;
   }
 
   _value(node) {
     switch (node.valueType) {
       case YarbpFlexFormsConverter.OBJECT:
-        return this._buildNode(this._headOf(node, this._cleanKey(node.key)),
+        return this._buildNode(this._headOf(node, this._keyName(node.key)),
                                this._objectChildren(node), node);
       case YarbpFlexFormsConverter.ARRAY:
         return this._convertArrayNode(node);
@@ -898,6 +1022,28 @@ export class YarbpFlexFormsConverter {
   _cleanKey(key) {
     if (key === undefined || key === null) return '';
     return String(key).replace(/^[.:]+/, '');
+  }
+
+  /*
+    Ключи разметки и IR — кебаб-кейс (стайл-гайд ЯРБП): `заголовокФормы` →
+    `заголовок-формы`, `проверятьЗаполнение` → `проверять-заполнение`. Пишем
+    нормализацию на ВХОДЕ, а не на выходе: файлы, сохранённые до перехода на
+    кебаб, продолжают собираться в тот же IR, а у конвертера остаётся одна
+    форма выхода. Дефис ставится на границе строчной и заглавной буквы, а также
+    перед последней заглавной в серии (`HTTPServer` → `http-server`).
+  */
+  _kebabKey(name) {
+    const text = String(name === undefined || name === null ? '' : name).trim();
+    if (!text) return '';
+    return text
+      .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1-$2')
+      .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1-$2')
+      .toLowerCase();
+  }
+
+  // Ключ разметки → имя свойства IR: пунктуация префикса снята, регистр кебаб.
+  _keyName(key) {
+    return this._kebabKey(this._cleanKey(key));
   }
 }
 

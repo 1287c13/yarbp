@@ -116,49 +116,52 @@ try {
     irTable ? JSON.stringify({ шапка: irTable.шапка, измерения: irTable.измерения, ресурсы: irTable.ресурсы }) : 'нет таблицы');
   expect('IR: настройки штрихкода заполнены по умолчанию',
     !!irBarcode &&
-    irBarcode.значенияПриемниковПоУмолчанию.join('|') === '||1' &&
-    irBarcode.кнопкаОчистки === 'да' && irBarcode.автофокус === 'да' &&
-    irBarcode.режимСканирования === 'суммироватьДоПереноса',
+    irBarcode['значения-приемников-по-умолчанию'].join('|') === '||1' &&
+    irBarcode['кнопка-очистки'] === 'да' && irBarcode.автофокус === 'да' &&
+    irBarcode['режим-сканирования'] === 'суммироватьДоПереноса',
     irBarcode ? JSON.stringify({
-      значения: irBarcode.значенияПриемниковПоУмолчанию,
-      кнопкаОчистки: irBarcode.кнопкаОчистки,
+      значения: irBarcode['значения-приемников-по-умолчанию'],
+      кнопкаОчистки: irBarcode['кнопка-очистки'],
       автофокус: irBarcode.автофокус,
-      режимСканирования: irBarcode.режимСканирования,
+      режимСканирования: irBarcode['режим-сканирования'],
     }) : 'нет штрихкода');
   const irActions = irConfig.children.filter(child => child.type === 'операция');
   expect('IR: «перезагрузить» по умолчанию не пишется',
     irActions.length === 2 && irActions.every(action => !('перезагрузить' in action)),
     irActions.map(action => action.имя + '=' + String(action.перезагрузить)).join(', '));
   expect('IR: табло статистики включено по умолчанию (true)',
-    irActions.length === 2 && irActions.every(action => action.отображатьСтатистику === true),
-    irActions.map(action => action.имя + '=' + String(action.отображатьСтатистику)).join(', '));
+    irActions.length === 2 && irActions.every(action => action['отображать-статистику'] === true),
+    irActions.map(action => action.имя + '=' + String(action['отображать-статистику'])).join(', '));
 
   /* Контракт конфига для расширения 1С (`kpp/docs/11-tsd-config.md`):
-     `обработчики` — свойство корня (не узел children), а строки обработчиков
-     несут `код` и `язык`. Разъезд здесь ломает импорт конфига в 1С, а
-     builtin-ir.json ловит его побайтово — эти проверки объясняют, что именно. */
+     `обработчики` — массив записей с `тип-обработчика` (свойство корня, не узел
+     children), записи несут `код` и `язык`. Разъезд здесь ломает импорт конфига
+     в 1С, а builtin-ir.json ловит его побайтово — эти проверки объясняют, что
+     именно. */
   const irHandlers = irConfig.обработчики;
-  const irCacheRows = (irHandlers && irHandlers.формированиеКэша) || [];
-  const irMessageRows = (irHandlers && irHandlers.сообщения) || [];
-  expect('IR: «обработчики» — свойство корня, а не узел children',
-    !!irHandlers && typeof irHandlers === 'object' && !('type' in irHandlers) &&
+  const irCacheRows = (Array.isArray(irHandlers) ? irHandlers : [])
+    .filter(row => row && row['тип-обработчика'] === 'формирование-кэша');
+  const irMessageRows = (Array.isArray(irHandlers) ? irHandlers : [])
+    .filter(row => row && row['тип-обработчика'] === 'обработка-сообщения');
+  expect('IR: «обработчики» — массив записей в корне, а не узел children',
+    Array.isArray(irHandlers) && irHandlers.length === 2 &&
     !irNodes.some(node => node.type === 'обработчики'),
-    irHandlers ? JSON.stringify(Object.keys(irHandlers)) : 'нет обработчиков');
+    irHandlers ? JSON.stringify(irHandlers.map(row => row['тип-обработчика'])) : 'нет обработчиков');
   expect('IR: код обработчиков приезжает с языком bsl',
     irCacheRows.length === 1 && irMessageRows.length === 1 &&
     irCacheRows[0].язык === 'bsl' && irMessageRows[0].язык === 'bsl' &&
     String(irCacheRows[0].код || '').indexOf('КлючКэша') !== -1 &&
     String(irMessageRows[0].код || '').indexOf('ЗаказКлиента') !== -1 &&
-    irCacheRows[0].имяТипа === 'Справочник.Номенклатура' &&
-    irMessageRows[0].типСообщения === 'ПодборТовара',
+    irCacheRows[0]['объект-источник'] === 'Справочник.Номенклатура' &&
+    irMessageRows[0]['тип-сообщения'] === 'подбор-товара',
     JSON.stringify({ кэш: irCacheRows, сообщения: irMessageRows }).slice(0, 300));
-  expect('IR: ключи публикации формы на месте',
-    irConfig.типКлиента === 'ПодборТовара' && irConfig.версияКонфига === '1.0' &&
-    Array.isArray(irConfig['подписки']) && irConfig['подписки'].length === 2,
+  expect('IR: тип клиента берётся из «ид» формы, а не отдельным ключом',
+    irConfig['ид'] === 'подбор-товара' && irConfig['заголовок-формы'] === 'Отправка данных в 1С' &&
+    !('тип-клиента' in irConfig) && !('версия-конфига' in irConfig) && !('подписки' in irConfig),
     JSON.stringify({
-      типКлиента: irConfig.типКлиента,
-      версияКонфига: irConfig.версияКонфига,
-      подписки: irConfig['подписки'],
+      'ид': irConfig['ид'],
+      'заголовок-формы': irConfig['заголовок-формы'],
+      keys: Object.keys(irConfig),
     }));
 
   /* Аудит контракта: английские ключи корня — только структурные type/children.
@@ -185,21 +188,30 @@ try {
     formConfigError(brokenConfig).indexOf('children') !== -1 &&
     formConfigError(null).indexOf('не собрана') !== -1,
     formConfigError(brokenConfig) + ' / ' + formConfigError(null));
-  expect('выгрузка: старый конфиг без «типКлиента» не блокируется, но с замечанием',
+  expect('выгрузка: старый конфиг без «ид» не блокируется, но с замечанием',
     formConfigError(legacyConfig) === '' &&
-    legacyWarnings.some(text => text.indexOf('типКлиента') !== -1) &&
-    formConfigWarnings({ ...legacyConfig, 'подписки': ['Номенклатура'] })
-      .some(text => text.indexOf('подписки') !== -1),
+    legacyWarnings.some(text => text.indexOf('«ид»') !== -1),
     JSON.stringify(legacyWarnings));
   expect('выгрузка: пустой «код» обработчика — замечание, не ошибка',
     formConfigError({
-      type: 'форма', children: [], 'типКлиента': 'ПодборТовара',
-      'обработчики': { 'формированиеКэша': [{ 'имяТипа': 'Справочник.Номенклатура', 'код': '   ' }] },
+      type: 'форма', children: [], 'ид': 'подбор-товара',
+      'обработчики': [{ 'тип-обработчика': 'формирование-кэша',
+        'объект-источник': 'Справочник.Номенклатура', 'код': '   ' }],
     }) === '' &&
     formConfigWarnings({
-      type: 'форма', children: [], 'типКлиента': 'ПодборТовара',
-      'обработчики': { 'формированиеКэша': [{ 'имяТипа': 'Справочник.Номенклатура', 'код': '   ' }] },
+      type: 'форма', children: [], 'ид': 'подбор-товара',
+      'обработчики': [{ 'тип-обработчика': 'формирование-кэша',
+        'объект-источник': 'Справочник.Номенклатура', 'код': '   ' }],
     }).some(text => text.indexOf('пустой «код»') !== -1));
+  expect('выгрузка: неизвестный «тип-обработчика» — замечание, не ошибка',
+    formConfigWarnings({
+      type: 'форма', children: [], 'ид': 'подбор-товара',
+      'обработчики': [{ 'тип-обработчика': 'формированиеКэша', 'код': 'Код' }],
+    }).some(text => text.indexOf('тип-обработчика') !== -1) &&
+    formConfigWarnings({
+      type: 'форма', children: [], 'ид': 'подбор-товара',
+      'обработчики': [{ 'тип-обработчика': 'формирование-кэша', 'объект-источник': 'Номенклатура', 'код': 'Код' }],
+    }).some(text => text.indexOf('объект-источник') !== -1));
 
   const container = document.querySelector('#render-pane .ui-render-container');
   expect('контейнер предпросмотра создан', !!container);
@@ -320,12 +332,12 @@ try {
     : (iframe ? iframe.srcdoc : '');
   expect('iframe получил страницу формы', srcdoc.length > 100000, String(srcdoc.length));
   expect('в странице IR из разметки',
-    srcdoc.indexOf('"заголовокФормы": "Отправка данных в 1С"') !== -1);
+    srcdoc.indexOf('"заголовок-формы": "Отправка данных в 1С"') !== -1);
   expect('в странице обе операции',
     srcdoc.indexOf('"Подобрать товар"') !== -1 &&
     srcdoc.indexOf('"Отправить результат"') !== -1);
   expect('в странице адрес сервиса из шапки',
-    srcdoc.indexOf('"сервис": "http://127.0.0.1:8765/rt_m_bot/hs/dp"') !== -1);
+    srcdoc.indexOf('"сервис": "http://127.0.0.1:8765/flexforms-tsd-cash/"') !== -1);
   expect('в странице относительные хук и урл',
     srcdoc.indexOf('"хук": "/link"') !== -1 &&
     srcdoc.indexOf('"урл": "/processing"') !== -1);
@@ -344,7 +356,7 @@ try {
       select ? String(select.options.length) : 'нет #action-input');
     const innerTable = innerDoc.querySelector('table.ff-table');
     expect('движок: таблица-приёмник отрисована',
-      !!innerTable && innerTable.id === 'a2_t1' &&
+      !!innerTable && innerTable.id === 't1' &&
       innerTable.classList.contains('is-empty'),
       innerTable ? innerTable.id + ' / ' + innerTable.className : 'нет table.ff-table');
     const innerWin = innerDoc.defaultView;
@@ -380,34 +392,34 @@ try {
         ', a2: ' + cardsIn(1) + '/' + groupsInIr('a2'));
 
     /* Пустая таблица-приёмник: шапка блока (имя + счётчик строк) и подсказка
-       про сканер. a2_t1 — приёмник операции a1 (.приемник a2_t1). */
-    const a2Screen = track ? track.children[1] : null;
-    const a2Head = a2Screen ? a2Screen.querySelector('.tbl-head') : null;
-    const a2Empty = a2Screen ? a2Screen.querySelector('.empty') : null;
+       про сканер. t1 — приёмник операции a1 (`.приемник t1`). */
+    const sendScreen = track ? track.children[1] : null;
+    const sendHead = sendScreen ? sendScreen.querySelector('.tbl-head') : null;
+    const sendEmpty = sendScreen ? sendScreen.querySelector('.empty') : null;
     expect('таблица: шапка блока — имя и счётчик строк',
-      !!a2Head && /Товары в заказе/.test(a2Head.textContent) &&
-      !!a2Head.querySelector('.tbl-count') &&
-      a2Head.querySelector('.tbl-count').textContent === '0',
-      a2Head ? a2Head.textContent.replace(/\s+/g, ' ').trim() : 'нет .tbl-head');
+      !!sendHead && /Товары в заказе/.test(sendHead.textContent) &&
+      !!sendHead.querySelector('.tbl-count') &&
+      sendHead.querySelector('.tbl-count').textContent === '0',
+      sendHead ? sendHead.textContent.replace(/\s+/g, ' ').trim() : 'нет .tbl-head');
     expect('таблица-приёмник: подсказка «Отсканируйте товар» на месте',
-      !!a2Empty && a2Empty.textContent.indexOf('Отсканируйте товар') !== -1,
-      a2Empty ? a2Empty.textContent.trim() : 'нет .empty');
+      !!sendEmpty && sendEmpty.textContent.indexOf('Отсканируйте товар') !== -1,
+      sendEmpty ? sendEmpty.textContent.trim() : 'нет .empty');
 
-    /* Редактируемая таблица (a2_t1: .редактируемая да) — кнопка добавления
+    /* Редактируемая таблица (t1: .редактируемая да) — кнопка добавления
        строки. Строка обязана попасть в IR: отправка берёт строки оттуда. */
-    const a2Add = a2Screen ? a2Screen.querySelector('.row-add') : null;
+    const sendAdd = sendScreen ? sendScreen.querySelector('.row-add') : null;
     expect('редактируемая таблица: кнопка «Добавить строку» есть',
-      !!a2Add && a2Add.dataset.tableId === 'a2_t1' &&
-      a2Add.textContent.indexOf('Добавить строку') !== -1,
-      a2Add ? a2Add.dataset.tableId + ' / ' + a2Add.textContent.trim() : 'нет .row-add');
-    if (a2Add) a2Add.click();
+      !!sendAdd && sendAdd.dataset.tableId === 't1' &&
+      sendAdd.textContent.indexOf('Добавить строку') !== -1,
+      sendAdd ? sendAdd.dataset.tableId + ' / ' + sendAdd.textContent.trim() : 'нет .row-add');
+    if (sendAdd) sendAdd.click();
     expect('редактируемая таблица: строка добавлена в DOM и в IR',
-      innerRows('a2_t1') === 1 && rowsInIr('a2_t1') === 1,
-      'DOM=' + innerRows('a2_t1') + ', IR=' + rowsInIr('a2_t1'));
+      innerRows('t1') === 1 && rowsInIr('t1') === 1,
+      'DOM=' + innerRows('t1') + ', IR=' + rowsInIr('t1'));
     expect('редактируемая таблица: подсказка ушла, счётчик стал 1',
-      !a2Screen.querySelector('.empty') && !!a2Head &&
-      a2Head.querySelector('.tbl-count').textContent === '1',
-      a2Head ? 'счётчик=' + a2Head.querySelector('.tbl-count').textContent : 'нет .tbl-head');
+      !sendScreen.querySelector('.empty') && !!sendHead &&
+      sendHead.querySelector('.tbl-count').textContent === '1',
+      sendHead ? 'счётчик=' + sendHead.querySelector('.tbl-count').textContent : 'нет .tbl-head');
 
     /* Делегирование обработчиков (CSP запрещает inline-onclick). */
     const delegatedClearBtn = innerDoc.querySelector('.clear-btn');
@@ -437,7 +449,7 @@ try {
 
     /* Правка ячейки: contenteditable больше не живёт «сама по себе» — значение
        уезжает в IR (syncTableCell), иначе оно терялось при отправке. */
-    const firstCell = innerDoc.querySelector('#a2_t1 tbody tr td');
+    const firstCell = innerDoc.querySelector('#t1 tbody tr td');
     if (firstCell) {
       firstCell.textContent = 'Хлеб';
       firstCell.dispatchEvent(new innerWin.Event('input', { bubbles: true }));
@@ -447,7 +459,7 @@ try {
       let value = null;
       (ir.children || []).forEach(op => (op.children || []).forEach(grid =>
         (grid.children || []).forEach(el => {
-          if (el['ид'] === 'a2_t1' && el.children && el.children[0]) {
+          if (el['ид'] === 't1' && el.children && el.children[0]) {
             value = el.children[0].cells[0].value;
           }
         })));
@@ -461,21 +473,21 @@ try {
     const cleanIr = innerWin.readParams();
     (cleanIr.children || []).forEach(op => (op.children || []).forEach(grid =>
       (grid.children || []).forEach(el => {
-        if (el['ид'] === 'a2_t1' && el.type === 'таблица') el.children = [];
+        if (el['ид'] === 't1' && el.type === 'таблица') el.children = [];
       })));
     innerWin.writeParams(cleanIr);
     innerWin.refreshReceiverView();
     expect('редактируемая таблица: после очистки подсказка вернулась',
-      innerRows('a2_t1') === 0 && !!a2Screen.querySelector('.empty') &&
-      rowsInIr('a2_t1') === 0,
-      'строк=' + innerRows('a2_t1') + ', IR=' + rowsInIr('a2_t1'));
+      innerRows('t1') === 0 && !!sendScreen.querySelector('.empty') &&
+      rowsInIr('t1') === 0,
+      'строк=' + innerRows('t1') + ', IR=' + rowsInIr('t1'));
 
     expect('движок: заголовок формы в шапке',
       !!brand && brand.textContent === 'Отправка данных в 1С',
       brand ? brand.textContent : 'нет #brandText');
     const server = innerDoc.getElementById('brandServer');
     expect('движок: адрес сервера выведен в шапку',
-      !!server && server.textContent.indexOf('http://127.0.0.1:8765/rt_m_bot/hs/dp') !== -1,
+      !!server && server.textContent.indexOf('http://127.0.0.1:8765/flexforms-tsd-cash') !== -1,
       server ? server.textContent : 'нет #brandServer');
 
     /* 3a. Режим «клавиатура выключена» (scan — по умолчанию): поле readOnly и
@@ -483,7 +495,7 @@ try {
        этом не теряется: мост сканера (initScannerBridge) набирает символы
        клавиатурного клина в readonly-поле и по Enter шлёт 'change' — ровно то,
        что делает сканер на ТСД. */
-    const serviceBase = 'http://127.0.0.1:8765/rt_m_bot/hs/dp';
+    const serviceBase = 'http://127.0.0.1:8765/flexforms-tsd-cash';
     expect('адрес: относительный хук склеен с сервисом из шапки',
       typeof innerWin.resolveFormUrl === 'function' &&
       innerWin.resolveFormUrl('/link', serviceBase) === serviceBase + '/link',
@@ -657,14 +669,14 @@ try {
 
     /* Кладём строку в приёмник и жмём кнопку действия — как оператор. */
     const irNow = innerWin.readParams();
-    let a2Table = null;
+    let sendTable = null;
     irNow.children.filter(child => child.ид === 'a2').forEach(op =>
       (op.children || []).forEach(grid => (grid.children || []).forEach(el => {
-        if (el.type === 'таблица') { a2Table = el; }
+        if (el.type === 'таблица') { sendTable = el; }
       })));
-    if (a2Table) {
-      a2Table.children.push({
-        ид: 'a2_t1-smoke',
+    if (sendTable) {
+      sendTable.children.push({
+        ид: 't1-smoke',
         type: 'строка',
         cells: [{ 'value': 'Товар А' }, { 'value': '' }, { 'value': '3' }]
       });
@@ -672,8 +684,8 @@ try {
       innerWin.refreshReceiverView();
     }
     expect('табло: строка приёмника попала в сводку',
-      rowsOf('a2_t1') === 1 && summaryOf().indexOf('1') === 0,
-      'строк=' + rowsOf('a2_t1') + ', сводка=' + summaryOf());
+      rowsOf('t1') === 1 && summaryOf().indexOf('1') === 0,
+      'строк=' + rowsOf('t1') + ', сводка=' + summaryOf());
 
     innerWin.fetch = () => Promise.resolve({
       ok: true,
@@ -691,8 +703,8 @@ try {
     if (sendBtn) { sendBtn.click(); }
     await new Promise(resolve => setTimeout(resolve, 600));
 
-    expect('отправка: таблица очищена после успеха', rowsOf('a2_t1') === 0,
-      'строк=' + rowsOf('a2_t1'));
+    expect('отправка: таблица очищена после успеха', rowsOf('t1') === 0,
+      'строк=' + rowsOf('t1'));
     expect('отправка: табло сброшено после успеха', summaryOf().indexOf('0') === 0,
       'сводка=' + summaryOf());
     expect('отправка: форма вернулась на первый экран',
@@ -723,18 +735,18 @@ try {
        про сканер с другого экрана, и строка должна добавляться в IR. */
     const editableIr = {
       type: 'форма',
-      заголовокФормы: 'Правка таблицы',
+      'заголовок-формы': 'Правка таблицы',
       children: [
         { type: 'стили', кнопка: '#4ade80' },
         {
-          type: 'операция', 'ид': 'op1', имя: 'Правка', имяКнопки: 'Сохранить',
+          type: 'операция', 'ид': 'op1', имя: 'Правка', 'имя-кнопки': 'Сохранить',
           children: [{
             type: 'поля',
             children: [{
               type: 'таблица', 'ид': 't1', имя: 'Строки',
               'редактируемая': 'да',
               шапка: ['Товар', 'Кол-во'],
-              именаВПриемнике: ['Номенклатура', 'Количество'],
+              'имена-в-приемнике': ['Номенклатура', 'Количество'],
               типы: ['Строка', 'Число'],
               измерения: ['Товар'],
               ресурсы: ['Кол-во'],
@@ -888,7 +900,7 @@ try {
   expect('HTML — самостоятельная страница формы',
     /^\s*<!DOCTYPE html>/i.test(pageText) &&
     pageText.indexOf('data id="form-params"') !== -1 &&
-    pageText.indexOf('"заголовокФормы"') !== -1,
+    pageText.indexOf('"заголовок-формы"') !== -1,
     pageText ? String(pageText.length) + ' символов' : 'файла нет');
   expect('в HTML есть защита от устаревшего localStorage',
     pageText.indexOf('ffCurrent') !== -1 &&
@@ -929,8 +941,8 @@ try {
     flexFormsSuggestions.types['поле'].variants.some(v => v.label === 'надпись') &&
     flexFormsSuggestions.nodes['группа'].variants.some(v => v.label === 'поле') &&
     !flexFormsSuggestions.nodes['группа'].variants.some(v => v.label.includes(':')));
-  expect('подсказки: объектДляПоиска в свойствах поля',
-    flexFormsSuggestions.nodes['поле'].variants.some(v => v.label === '.объектДляПоиска'));
+  expect('подсказки: объект-для-поиска в свойствах поля',
+    flexFormsSuggestions.nodes['поле'].variants.some(v => v.label === '.объект-для-поиска'));
   expect('подсказки: таблица без устаревших массивов',
     flexFormsSuggestions.nodes['таблица'].variants.some(v => v.label === ':') &&
     !flexFormsSuggestions.nodes['таблица'].variants.some(v =>
@@ -942,8 +954,16 @@ try {
     flexFormsSuggestions.nodes[''].variants.some(v => v.label === '.приемник') &&
     flexFormsSuggestions.types['приемник'].variants.some(v => v.label === 'Число(15,3)'));
   expect('подсказки: вариант «суммировать в приемнике»',
-    flexFormsSuggestions.nodes['поле'].values['.режимСканирования'].variants
+    flexFormsSuggestions.nodes['поле'].values['.режим-сканирования'].variants
       .some(v => v.label === 'суммировать в приемнике'));
+  expect('подсказки: обработчики — массив записей с «тип-обработчика»',
+    flexFormsSuggestions.nodes['форма'].variants.some(v => v.label === '..обработчики') &&
+    flexFormsSuggestions.containers['обработчики'].variants
+      .some(v => v.label === '.тип-обработчика') &&
+    flexFormsSuggestions.containers['обработчики'].values['.тип-обработчика'].variants
+      .some(v => v.label === 'формирование-кэша') &&
+    flexFormsSuggestions.containers['обработчики'].values['.тип-обработчика'].variants
+      .some(v => v.label === 'обработка-сообщения'));
 
   /* Каждый вариант — один атомарный токен: `=` и тип в него не вклеены.
      Тип подсказывается отдельным слотом (`types`), `=` пишет пользователь. */

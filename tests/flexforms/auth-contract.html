@@ -103,9 +103,9 @@ async function main() {
 
   const win = await waitFor(() => {
     const w = frame.contentWindow;
-    return w && w.readAccessToken && w.document.getElementById('a1_f1') ? w : null;
+    return w && w.readAccessToken && w.document.getElementById('f1') ? w : null;
   });
-  if (!win) { expect('форма отрисовалась в iframe', false, 'нет #a1_f1'); return; }
+  if (!win) { expect('форма отрисовалась в iframe', false, 'нет #f1'); return; }
   expect('форма отрисовалась в iframe', true);
 
   expect('ключ из адреса прочитан', win.readAccessToken() === TOKEN,
@@ -123,7 +123,7 @@ async function main() {
     String(win.state.serviceUrl));
 
   const hookMessage = {
-    type: 'Штрихкод', field: 'Штрихкод', id: '4600000000017', requested_fields: ['a1_f2', 'a1_f3'],
+    type: 'Штрихкод', field: 'Штрихкод', id: '4600000000017', requested_fields: ['f2', 'f3'],
   };
   const hookReply = await win.handleHookRequest(GW + '/link', hookMessage);
   expect('хук ответил строкой товара',
@@ -131,8 +131,8 @@ async function main() {
     JSON.stringify(hookReply).slice(0, 160));
 
   /* 4. Отправка: два одинаковых тела и одно другое. */
-  const body = { fields: [{ id: 'a1_f1', value: '4600000000017', name: 'Штрихкод' }], table: [] };
-  const other = { fields: [{ id: 'a1_f1', value: '4600000000024', name: 'Штрихкод' }], table: [] };
+  const body = { fields: [{ id: 'f1', value: '4600000000017', name: 'Штрихкод' }], table: [] };
+  const other = { fields: [{ id: 'f1', value: '4600000000024', name: 'Штрихкод' }], table: [] };
   await win.sendMessage(body, GW + '/processing', 'a2');
   await win.sendMessage(body, GW + '/processing', 'a2');
   await win.sendMessage(other, GW + '/processing', 'a2');
@@ -156,7 +156,7 @@ async function main() {
   expect('хук: тело {type, field, id, requested_fields}',
     linkBody.type === 'Штрихкод' && linkBody.field === 'Штрихкод' &&
     linkBody.id === '4600000000017' && Array.isArray(linkBody.requested_fields) &&
-    linkBody.requested_fields.join('|') === 'a1_f2|a1_f3',
+    linkBody.requested_fields.join('|') === 'f2|f3',
     JSON.stringify(linkBody));
 
   expect('отправка: три запроса дошли', sends.length === 3, String(sends.length));
@@ -195,7 +195,10 @@ async function main() {
     authLocation ? authLocation.href : frame.contentWindow.location.href);
   if (authLocation) {
     const type = new URLSearchParams(authLocation.search).get('type');
-    expect('страница входа знает тип формы', type === 'ПодборТовара', String(type));
+    /* Тип клиента — «ид» корня формы (`форма#подбор-товара`), а не прежний
+       `.типКлиента` (`ПодборТовара`): страница входа получает тот же ключ,
+       которым форма опубликована в 1С. */
+    expect('страница входа знает тип формы', type === 'подбор-товара', String(type));
   }
   expect('негодный ключ снят из localStorage',
     frame.contentWindow.localStorage.getItem('ff_token') === null,

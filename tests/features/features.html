@@ -41,6 +41,7 @@ import { FileManager } from '../../src/js/modules/FileManager.js';
 import { toggleLineComments } from '../../src/js/modules/CommentToggler.js';
 import { YarbpFlavor } from '../../src/js/converters/registry.js';
 import { unionOutlines, framePath } from '../../src/js/classes/highlighters/FlavorFrames.js';
+  import { TOKEN_CARDS, TOKEN_PRESETS } from '../../src/js/modules/ColorScheme.js';
 
   const resultBox = document.getElementById('result');
   const lines = [];
@@ -686,6 +687,13 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       missing.length === 0,
       missing.map(([cls, variable, definition, color]) =>
         cls + '=' + (variable || color) + (definition ? '+' + definition : '')).join(', '));
+    // Ключевые слова 1С — жирные, как ключи объектов в разметке: в «спокойной»
+    // схеме они того же цвета, что и ключи документа, и без веса строка 1С
+    // читалась бы ровным полотном. Операторы вес не меняют — жирные знаки шумят.
+    check('подсветка BSL: ключевые слова жирные, операторы — нет',
+      /\.ide-code-body \.code-bsl-kw\s*\{[^}]*font-weight:\s*bold/i.test(cssText) &&
+      !/\.ide-code-body \.code-bsl-oper\s*\{[^}]*font-weight/i.test(cssText),
+      'ключевые слова 1С не выделены жирным');
     // Константы 1С — тоже роль палитры: в светлой теме они чёрные, как в
     // конфигураторе, в тёмной — светлые (иначе текста просто не видно).
     check('подсветка BSL: строки и числа — роль палитры в обеих темах',
@@ -730,6 +738,26 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       notStandard.length === 0,
       notStandard.map(([name, light, dark]) => name + '=' +
         colorOf(name, 'light') + '/' + colorOf(name, 'dark') + ', ждали ' + light + '/' + dark).join('; '));
+
+    // Первый пресет карточки — это и есть умолчания `editor.css` (так обещает
+    // и `ColorScheme.js`): иначе «Сбросить» и «умолчания» разошлись бы, а чип
+    // умолчаний перестал бы подсвечиваться включённым.
+    const presetDrift = [];
+    for (const card of TOKEN_CARDS) {
+      const first = (TOKEN_PRESETS[card.id] || [])[0];
+      if (!first) continue;
+      for (const role of card.roles) {
+        for (const half of ['light', 'dark']) {
+          const fromCss = colorOf('--s-' + role.id, half);
+          if (fromCss !== first.colors[half][role.id]) {
+            presetDrift.push(card.id + '/' + role.id + '/' + half + '=' + fromCss +
+              '≠' + first.colors[half][role.id]);
+          }
+        }
+      }
+    }
+    check('цвета: первый пресет карточки совпадает с умолчаниями обеих тем',
+      presetDrift.length === 0, presetDrift.join(', '));
 
     // Схема 1С — «светофор» конфигуратора, а не палитра документа: красные
     // ключевые слова, синие идентификаторы, зелёные комментарии, коричневый
@@ -960,10 +988,14 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
 
   try {
     const cssText = await (await fetch('../../src/css/editor.css')).text();
+    // Тёмная половина ссылки — приглушённая морская волна: прежний
+    // электрический циан `#66d9e8` светился ярче значений и был холоднее всей
+    // палитры, поэтому в CSS его быть не должно ни в умолчаниях, ни в коммент.
     check('ссылки: цвет и #id — из переменной палитры',
       /\.ide-code-ref,\s*\.ide-code-ref-source,\s*\.ide-code-macro,\s*\.ide-code-id\s*\{[^}]*color:\s*var\(--tok-ref\)/i.test(cssText) &&
       /--s-tok-ref-light:\s*#0b7285/i.test(cssText) &&
-      /--s-tok-ref-dark:\s*#66d9e8/i.test(cssText),
+      /--s-tok-ref-dark:\s*#8ec3ab/i.test(cssText) &&
+      !/#66d9e8/i.test(cssText),
       'нет цвета ссылок через --tok-ref в editor.css');
     // Ссылка — это ещё и подчёркивание: бирюзовый тон сам по себе не читался бы
     // как переход, особенно рядом с зелёным флейвором.
@@ -1317,15 +1349,55 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         !schemePopup.querySelector('[data-theme], [data-accent], [data-palette]'),
       schemePopup ? schemePopup.textContent.slice(0, 160) : 'нет попапа');
 
-    // Готовые схемы: три чипа у каждой карточки языка, у фона их нет.
+    // Готовые схемы: у разметки пять чипов (умолчания, контраст, пастель и две
+    // новых — «Сепия» и «Сталь»), у 1С и кода по три, у фона их нет.
     const presetCards = ['markup', 'bsl', 'code'].map(card =>
       schemePopup.querySelectorAll('[data-card="' + card + '"] .scheme-preset').length);
-    check('цвета: у каждого языка по три готовые схемы, у фона — ни одной',
-      presetCards.every(count => count === 3) &&
+    const markupPresetIds = ['yarbp', 'contrast', 'pastel', 'sepia', 'steel'];
+    check('цвета: у разметки пять схем, у 1С и кода — по три, у фона — ни одной',
+      presetCards[0] === 5 && presetCards[1] === 3 && presetCards[2] === 3 &&
         schemePopup.querySelectorAll('[data-card="editor"] .scheme-preset').length === 0 &&
-        schemePopup.querySelectorAll('.scheme-preset-dot').length === 27,
+        schemePopup.querySelectorAll('.scheme-preset-dot').length === 33 &&
+        markupPresetIds.every(id =>
+          !!schemePopup.querySelector('.scheme-preset[data-card="markup"][data-preset="' + id + '"]')),
       presetCards.join(',') + ' / точек ' +
         schemePopup.querySelectorAll('.scheme-preset-dot').length);
+
+    // Пресет — полный набор ролей карточки в обеих темах: пропущенная роль
+    // ставилась бы «наполовину», и чип никогда не подсветился бы включённым.
+    const incompletePresets = [];
+    for (const card of TOKEN_CARDS) {
+      for (const scheme of TOKEN_PRESETS[card.id] || []) {
+        for (const half of ['light', 'dark']) {
+          for (const role of card.roles) {
+            if (!/^#[0-9a-f]{6}$/.test(String((scheme.colors[half] || {})[role.id] || ''))) {
+              incompletePresets.push(scheme.id + '/' + half + '/' + role.id);
+            }
+          }
+        }
+      }
+    }
+    check('цвета: у каждой готовой схемы заполнены все роли обеих тем',
+      incompletePresets.length === 0, incompletePresets.join(', '));
+
+    // Схемы разметки не сводятся к одной копии: каждая отличается от остальных
+    // хотя бы одной ролью в каждой теме — иначе «выбор схемы» был бы обманом.
+    const markupRoles = TOKEN_CARDS.find(card => card.id === 'markup').roles;
+    const markupPresets = TOKEN_PRESETS.markup;
+    const sameScheme = [];
+    for (let i = 0; i < markupPresets.length; i++) {
+      for (let j = i + 1; j < markupPresets.length; j++) {
+        for (const half of ['light', 'dark']) {
+          const a = markupPresets[i].colors[half];
+          const b = markupPresets[j].colors[half];
+          if (markupRoles.every(role => a[role.id] === b[role.id])) {
+            sameScheme.push(markupPresets[i].id + '=' + markupPresets[j].id + '/' + half);
+          }
+        }
+      }
+    }
+    check('цвета: схемы разметки отличаются друг от друга в обеих темах',
+      sameScheme.length === 0, sameScheme.join(', '));
 
     if (schemeButton && schemePopup) {
       // Блок проверяет обе половины палитры, поэтому начинается со светлой темы.
@@ -2977,7 +3049,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
   const TSD_SOURCE = join(
     '! как форма-тсд',
     'форма',
-    '  .заголовокФормы Импортированная',
+    '  .заголовок-формы Импортированная',
     '  поле = Товар / a1_f1'
   );
 
@@ -2990,7 +3062,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
 
   check('L-1: объект импортирован из файла',
     !!importedForm &&
-    child(importedForm, 'заголовокФормы')?.value === 'Импортированная',
+    child(importedForm, 'заголовок-формы')?.value === 'Импортированная',
     importedForm ? JSON.stringify(plain(importedForm)) : 'нет объекта');
   check('L-1: origin заполнен, позиция — у директивы',
     importedForm?.origin?.fileName === 'tsd-form' &&

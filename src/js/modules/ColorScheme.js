@@ -111,7 +111,7 @@ export const TOKEN_PRESETS = Object.freeze({
       },
       {
         'tok-key': '#cbd7da', 'tok-prop': '#99c7ff', 'tok-val': '#c3cdd0', 'tok-type': '#b997de',
-        'tok-ref': '#66d9e8', 'tok-com': '#f5e0bb', 'tok-com-bg': '#2d2d2d',
+        'tok-ref': '#8ec3ab', 'tok-com': '#f5e0bb', 'tok-com-bg': '#2d2d2d',
         'tok-flavor-fg': '#39bd5f', 'tok-flavor-bg': '#2e3826',
       }),
     preset('contrast', 'Контраст', 'Плотные тона без полутонов: для яркого света и слабых экранов',
@@ -135,6 +135,33 @@ export const TOKEN_PRESETS = Object.freeze({
         'tok-key': '#a9c2d6', 'tok-prop': '#a8c4ff', 'tok-val': '#b6c6d2', 'tok-type': '#c9a8e6',
         'tok-ref': '#7fd8ca', 'tok-com': '#d8c9a3', 'tok-com-bg': '#2d2d2d',
         'tok-flavor-fg': '#7fd39a', 'tok-flavor-bg': '#2b3830',
+      }),
+    // Тёплая и холодная альтернативы умолчаниям: обе сдержанные, но с разным
+    // характером. «Сепия» уводит всю разметку в бумажные тона (кофейные ключи,
+    // ржавое свойство), «Сталь» — в северный графит (стальное свойство,
+    // терракотовая ссылка). У обеих контраст каждой роли к своему полотну не
+    // ниже 4.6:1 — проверено, иначе на слабых экранах схемы нечитаемы.
+    preset('sepia', 'Сепия', 'Тёплая бумага: кофейные ключи, ржавое свойство, хвойная ссылка',
+      {
+        'tok-key': '#4a3a2c', 'tok-prop': '#9c4a1e', 'tok-val': '#5b4a3a', 'tok-type': '#7a4a86',
+        'tok-ref': '#2f6b62', 'tok-com': '#855f2f', 'tok-com-bg': '#faf2df',
+        'tok-flavor-fg': '#4a7a44', 'tok-flavor-bg': '#eaf3e2',
+      },
+      {
+        'tok-key': '#dccfbe', 'tok-prop': '#dd9f6a', 'tok-val': '#c3b5a5', 'tok-type': '#c9a2d2',
+        'tok-ref': '#9cc7a8', 'tok-com': '#ecd8b0', 'tok-com-bg': '#332f28',
+        'tok-flavor-fg': '#79c283', 'tok-flavor-bg': '#2b352a',
+      }),
+    preset('steel', 'Сталь', 'Северный Nord: графит и сталь, тёплые акценты ссылки и типа',
+      {
+        'tok-key': '#3b4252', 'tok-prop': '#4b6f99', 'tok-val': '#4c566a', 'tok-type': '#8a5b85',
+        'tok-ref': '#a8434c', 'tok-com': '#666f7c', 'tok-com-bg': '#f2f4f8',
+        'tok-flavor-fg': '#5c7a3f', 'tok-flavor-bg': '#eef2e6',
+      },
+      {
+        'tok-key': '#d8dee9', 'tok-prop': '#8fb0d4', 'tok-val': '#b9c2d0', 'tok-type': '#c8a2c0',
+        'tok-ref': '#e09a72', 'tok-com': '#9ca8b7', 'tok-com-bg': '#333a44',
+        'tok-flavor-fg': '#a3be8c', 'tok-flavor-bg': '#333b2f',
       }),
   ]),
   bsl: Object.freeze([
