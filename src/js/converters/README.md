@@ -59,6 +59,7 @@ src/js/converters/
     BpmnLayoutGenerator.js
     layoutConfig.js
     layoutUtils.js
+    README.md
   openapi/
   json-schema/
   mermaid/
