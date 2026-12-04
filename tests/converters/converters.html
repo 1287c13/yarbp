@@ -375,6 +375,134 @@
     bpmnParsed.error ? String(bpmnParsed.error.textContent || '').slice(0, 120) : '');
 
   /* ------------------------------------------------------------------ */
+  /* 5.1 BPMN: покрытие спецификации                                     */
+  /*     Типы задач/шлюзов/событий и тела определений: таймер, условие,   */
+  /*     ссылки на объявленные message/error/signal, компенсация.         */
+  /* ------------------------------------------------------------------ */
+  const bpmnTypesDoc = [
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Старт .тип таймер .длительность PT5M',
+    '  задача = Ручная .тип ручная',
+    '  задача = Общая .тип задача',
+    '  задача = Компенсатор .компенсация да',
+    '  шлюз = Развилка .тип сложный',
+    '    ветка = Да .условие "x > 0"',
+    '      задача = Готово',
+    '  событие = Ждём .цикл R/PT1H',
+    '  событие = Сумма велика .условие "сумма > 100"',
+    '  событие = Письмо .сообщение Письмо клиента',
+    '  событие = Письмо снова .сообщение Письмо клиента',
+    '  событие = Сбой .ошибка Сбой оплаты',
+    '  событие = Стоп .сигнал Стоп-сигнал',
+    '  событие = Конец .расположение конец .тип отмена'
+  ].join('\n');
+
+  const typesXml = new YarbpBPMNConverter(buildAST(bpmnTypesDoc).ast).convert();
+
+  check('bpmn: разбирается XML-парсером без ошибки (новые типы)',
+    !parseXml(typesXml).error,
+    String(parseXml(typesXml).error?.textContent || '').slice(0, 120));
+  check('bpmn: «.тип ручная» — manualTask', typesXml.includes('<bpmn:manualTask '));
+  check('bpmn: «.тип задача» — обычная task', typesXml.includes('<bpmn:task '));
+  check('bpmn: «.тип сложный» — complexGateway', typesXml.includes('<bpmn:complexGateway'));
+  check('bpmn: таймер получил длительность',
+    typesXml.includes('<bpmn:timeDuration') && typesXml.includes('PT5M'));
+  check('bpmn: таймер получил повтор',
+    typesXml.includes('<bpmn:timeCycle') && typesXml.includes('R/PT1H'));
+  check('bpmn: условное событие получило condition',
+    typesXml.includes('<bpmn:conditionalEventDefinition>') &&
+    typesXml.includes('<bpmn:condition ') && typesXml.includes('сумма'));
+  check('bpmn: сообщение объявлено один раз и связано дважды',
+    (typesXml.match(/<bpmn:message /g) || []).length === 1 &&
+    (typesXml.match(/messageRef=/g) || []).length === 2);
+  check('bpmn: ошибка объявлена и связана',
+    typesXml.includes('<bpmn:error ') && typesXml.includes('errorRef='));
+  check('bpmn: сигнал объявлен и связан',
+    typesXml.includes('<bpmn:signal ') && typesXml.includes('signalRef='));
+  check('bpmn: задача-компенсатор помечена',
+    typesXml.includes('isForCompensation="true"'));
+  check('bpmn: «.тип отмена» — cancelEventDefinition',
+    typesXml.includes('<bpmn:cancelEventDefinition />'));
+
+  // Тихие понижения стали предупреждениями: в схеме «всё есть», а тип потерян.
+  const unknownTypeConv = new YarbpBPMNConverter(buildAST([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Начало',
+    '  задача = Доставить .тип телепорт'
+  ].join('\n')).ast);
+  unknownTypeConv.convert();
+  check('bpmn: неизвестный тип задачи — предупреждение',
+    unknownTypeConv.warnings.some(w => /неизвестный тип задачи/.test(w.message)),
+    JSON.stringify(unknownTypeConv.warnings));
+
+  const brokenFlowConv = new YarbpBPMNConverter(buildAST([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Начало',
+    '  задача = Отправить',
+    '    связь = куда-то'
+  ].join('\n')).ast);
+  brokenFlowConv.convert();
+  check('bpmn: битая связь — предупреждение',
+    brokenFlowConv.warnings.some(w => /не разобрана/.test(w.message)),
+    JSON.stringify(brokenFlowConv.warnings));
+
+  const mismatchConv = new YarbpBPMNConverter(buildAST([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Начало',
+    '  событие = Ошибка типа .тип таймер .сообщение Письмо'
+  ].join('\n')).ast);
+  mismatchConv.convert();
+  check('bpmn: ключ не от своего определения — предупреждение',
+    mismatchConv.warnings.some(w => /не относятся к определению/.test(w.message)),
+    JSON.stringify(mismatchConv.warnings));
+
+  /* ------------------------------------------------------------------ */
+  /* 5.2 BPMN: раскладка не зависит от вида «.ид»                        */
+  /*     isGatewayId раньше смотрел на строку идентификатора: шлюз с      */
+  /*     явным «.ид» перестаёт быть шлюзом для раскладки, и стрелки идут  */
+  /*     как к обычной задаче.                                            */
+  /* ------------------------------------------------------------------ */
+  const diGeometry = (xml) => {
+    const doc = parseXml(xml).doc;
+    const parts = [];
+    for (const shape of doc.getElementsByTagName('bpmndi:BPMNShape')) {
+      const bounds = shape.getElementsByTagName('dc:Bounds')[0];
+      parts.push('S ' + [bounds.getAttribute('x'), bounds.getAttribute('y'),
+        bounds.getAttribute('width'), bounds.getAttribute('height')].join(','));
+    }
+    for (const edge of doc.getElementsByTagName('bpmndi:BPMNEdge')) {
+      parts.push('E ' + [...edge.getElementsByTagName('di:waypoint')]
+        .map(point => point.getAttribute('x') + ',' + point.getAttribute('y'))
+        .join(' '));
+    }
+    return parts.sort().join(' | ');
+  };
+
+  const layoutDoc = (gatewayId) => [
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Начало',
+    '  шлюз = Развилка' + gatewayId,
+    '    ветка = Да .условие "x > 0"',
+    '      задача = Первая',
+    '    ветка = Нет',
+    '      задача = Вторая',
+    '  задача = После',
+    '  событие = Конец .расположение конец'
+  ].join('\n');
+
+  const plainLayout = new YarbpBPMNConverter(buildAST(layoutDoc('')).ast).convert();
+  const idLayout = new YarbpBPMNConverter(
+    buildAST(layoutDoc(' .ид Проверка')).ast).convert();
+  check('BPMN: явный «.ид» шлюза не меняет ни одной координаты',
+    diGeometry(plainLayout) === diGeometry(idLayout),
+    diGeometry(plainLayout) + ' ≠ ' + diGeometry(idLayout));
+
+  /* ------------------------------------------------------------------ */
   /* 6. Форма-ТСД: разметка встроенного примера → IR                     */
   /* ------------------------------------------------------------------ */
   const defaults = new FileManager('yarbp_converters_test')._getDefaultData();

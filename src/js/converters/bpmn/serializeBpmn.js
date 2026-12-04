@@ -28,6 +28,12 @@ export function serializeBpmn(definitions) {
     serializeCollaboration(definitions.collaboration, definitions, lines, 1);
   }
 
+  // Объявленные message/error/signal/escalation — до процессов: на них
+  // ссылаются определения событий (`messageRef` и т.п.).
+  for (const element of definitions.rootElements || []) {
+    serializeRootElement(element, lines, 1);
+  }
+
   for (const process of definitions.processes) {
     serializeProcess(process, definitions, lines, 1);
   }
@@ -40,6 +46,12 @@ export function serializeBpmn(definitions) {
 
   lines.push('</bpmn:definitions>');
   return lines.join('\n');
+}
+
+function serializeRootElement(element, lines, depth) {
+  const ind = INDENT.repeat(depth);
+  const name = element.name ? ` name="${escapeHtml(element.name)}"` : '';
+  lines.push(`${ind}<bpmn:${element.tag} id="${escapeHtml(element.id)}"${name} />`);
 }
 
 function serializeCategory(category, lines, depth) {
@@ -156,6 +168,7 @@ function serializeFlowNode(node, lines, depth) {
   if (node.cancelActivity === false) attrs.push('cancelActivity="false"');
   if (node.defaultFlowId) attrs.push(`default="${escapeHtml(node.defaultFlowId)}"`);
   if (node.calledElement) attrs.push(`calledElement="${escapeHtml(node.calledElement)}"`);
+  if (node.isForCompensation) attrs.push('isForCompensation="true"');
 
   const loopXml = loopCharacteristicsXml(node.loopCharacteristics);
   const hasInner = node.children && node.children.length;
@@ -183,7 +196,7 @@ function serializeFlowNode(node, lines, depth) {
   for (const id of node.outgoing) lines.push(`${ind}${INDENT}<bpmn:outgoing>${escapeHtml(id)}</bpmn:outgoing>`);
 
   if (node.eventDefinition) {
-    lines.push(`${ind}${INDENT}<bpmn:${node.eventDefinition} />`);
+    for (const line of eventDefinitionLines(node, ind + INDENT)) lines.push(line);
   }
 
   if (loopXml) {
@@ -224,6 +237,44 @@ function loopCharacteristicsXml(kind) {
   if (kind === 'multiInstanceSequential')   return '<bpmn:multiInstanceLoopCharacteristics isSequential="true" />';
   if (kind === 'standardLoop')              return '<bpmn:standardLoopCharacteristics />';
   return null;
+}
+
+// Определение события вместе с телом: таймер (`timeDuration`/`timeDate`/
+// `timeCycle`), условие (`conditional`), ссылка на объявленный
+// message/error/signal/escalation. Без тела остаётся самозакрытый тег, как был.
+function eventDefinitionLines(node, ind) {
+  const tag = `bpmn:${node.eventDefinition}`;
+  const body = node.eventDefinitionBody || {};
+  const attrs = [];
+  const children = [];
+
+  if (body.message)    attrs.push(`messageRef="${escapeHtml(body.message.id)}"`);
+  if (body.error)      attrs.push(`errorRef="${escapeHtml(body.error.id)}"`);
+  if (body.signal)     attrs.push(`signalRef="${escapeHtml(body.signal.id)}"`);
+  if (body.escalation) attrs.push(`escalationRef="${escapeHtml(body.escalation.id)}"`);
+
+  // Ссылочное событие связывается по имени: пара «источник → цель» — это два
+  // `<bpmn:linkEventDefinition name="…"/>` с одинаковым именем.
+  if (node.eventDefinition === 'linkEventDefinition' && node.name) {
+    attrs.push(`name="${escapeHtml(node.name)}"`);
+  }
+
+  if (body.duration)  children.push(['timeDuration', body.duration]);
+  if (body.date)      children.push(['timeDate', body.date]);
+  if (body.cycle)     children.push(['timeCycle', body.cycle]);
+  if (body.condition) children.push(['condition', body.condition]);
+
+  const attrsText = attrs.length ? ' ' + attrs.join(' ') : '';
+
+  if (!children.length) return [`${ind}<${tag}${attrsText} />`];
+
+  const out = [`${ind}<${tag}${attrsText}>`];
+  for (const [childTag, value] of children) {
+    out.push(`${ind}${INDENT}<bpmn:${childTag} xsi:type="bpmn:tFormalExpression">` +
+      escapeHtml(value) + `</bpmn:${childTag}>`);
+  }
+  out.push(`${ind}</${tag}>`);
+  return out;
 }
 
 // `ioSpecification` задачи: какие данные она принимает и отдаёт.

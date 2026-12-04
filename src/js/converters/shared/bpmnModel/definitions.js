@@ -38,7 +38,8 @@ export function sizeFor(tag, name) {
       tag === 'intermediateThrowEvent' || tag === 'intermediateCatchEvent' ||
       tag === 'boundaryEvent') return SIZES.event;
   if (tag === 'exclusiveGateway' || tag === 'parallelGateway' ||
-      tag === 'inclusiveGateway' || tag === 'eventBasedGateway') return SIZES.gateway;
+      tag === 'inclusiveGateway' || tag === 'eventBasedGateway' ||
+      tag === 'complexGateway') return SIZES.gateway;
   if (tag === 'subProcess') return SIZES.subProcess;
   if (tag === 'dataObjectReference') return SIZES.dataObjectRef;
   if (tag === 'dataStoreReference') return SIZES.dataStoreRef;
@@ -53,6 +54,8 @@ export function sizeFor(tag, name) {
 }
 
 export const TASK_TAG_MAP = Object.freeze({
+  'задача':              'task',
+  'ручная':              'manualTask',
   'сервис':              'serviceTask',
   'скрипт':              'scriptTask',
   'пользователь':        'userTask',
@@ -64,9 +67,13 @@ export const TASK_TAG_MAP = Object.freeze({
 export const DEFAULT_TASK_TAG = 'manualTask';
 
 export const GATEWAY_TAG_MAP = Object.freeze({
+  'эксклюзивный': 'exclusiveGateway',
+  'исключающий':  'exclusiveGateway',   // алиас: так шлюз зовут в обиходе
   'параллельный': 'parallelGateway',
-  'инклюзивный': 'inclusiveGateway',
-  'событийный':  'eventBasedGateway',
+  'инклюзивный':  'inclusiveGateway',
+  'включающий':   'inclusiveGateway',   // алиас
+  'событийный':   'eventBasedGateway',
+  'сложный':      'complexGateway',
 });
 export const DEFAULT_GATEWAY_TAG = 'exclusiveGateway';
 
@@ -80,7 +87,31 @@ export const EVENT_DEFINITION_MAP = Object.freeze({
   'условие':     'conditionalEventDefinition',
   'компенсация': 'compensateEventDefinition',
   'завершение':  'terminateEventDefinition',
+  'отмена':      'cancelEventDefinition',
   'ссылка':      'linkEventDefinition',
+});
+
+// Тело определения события: `событие = Ждём .тип таймер .длительность PT5M`.
+// Ключ сам подразумевает определение, если `.тип` не задан: короче писать, и
+// промахнуться мимо типа нельзя.
+export const EVENT_DETAIL_KEYS = Object.freeze({
+  'длительность': { kind: 'duration',  definition: 'timerEventDefinition' },
+  'срок':         { kind: 'date',      definition: 'timerEventDefinition' },
+  'цикл':         { kind: 'cycle',     definition: 'timerEventDefinition' },
+  'условие':      { kind: 'condition', definition: 'conditionalEventDefinition' },
+});
+
+// Ссылка события на объявленный root-элемент: `событие = … .сообщение Заказ`.
+// Одинаковое имя — один и тот же элемент в `definitions` (как `данные` по имени).
+export const EVENT_REF_KEYS = Object.freeze({
+  'сообщение': { kind: 'message',    definition: 'messageEventDefinition',
+                 attribute: 'messageRef',    rootTag: 'message',    prefix: 'Message' },
+  'ошибка':    { kind: 'error',      definition: 'errorEventDefinition',
+                 attribute: 'errorRef',      rootTag: 'error',      prefix: 'Error' },
+  'сигнал':    { kind: 'signal',     definition: 'signalEventDefinition',
+                 attribute: 'signalRef',     rootTag: 'signal',     prefix: 'Signal' },
+  'эскалация': { kind: 'escalation', definition: 'escalationEventDefinition',
+                 attribute: 'escalationRef', rootTag: 'escalation', prefix: 'Escalation' },
 });
 
 export const CATCH_EVENT_DEFINITIONS = Object.freeze(new Set([
@@ -134,6 +165,16 @@ export const ATTRIBUTE_KEYS = Object.freeze(new Set([
   'исполняемый',
   'пул',
   'вызывает',
+  'компенсация',
+  // Тело определения события (таймер, условие) — см. EVENT_DETAIL_KEYS.
+  'длительность',
+  'срок',
+  'цикл',
+  // Ссылки события на объявленные message/error/signal/escalation.
+  'сообщение',
+  'ошибка',
+  'сигнал',
+  'эскалация',
 ]));
 
 export const ENTITY_KEYS = Object.freeze(new Set([

@@ -4,6 +4,17 @@ export class BpmnDefinitions {
     this.collaboration = null;
     this.processes     = [];
     this.categories    = [];   // B-7: <bpmn:category> для групп
+    this.rootElements  = [];   // message / error / signal / escalation
+  }
+}
+
+// Объявленный элемент уровня definitions, на который ссылается событие:
+// `<bpmn:message id="Message_1" name="Заказ принят" />`.
+export class BpmnRootElement {
+  constructor({ id, tag, name }) {
+    this.id   = id;
+    this.tag  = tag;
+    this.name = name || null;
   }
 }
 
@@ -112,9 +123,11 @@ export class BpmnFlowNode {
     this.attachedToRef       = null;
     this.cancelActivity      = null;   // boundary: false → cancelActivity="false"
     this.eventDefinition     = null;   // message/timer/error/signal/…
+    this.eventDefinitionBody = null;   // тело определения: таймер, условие, ссылка
     this.calledElement       = null;   // callActivity: id вызываемого процесса
     this.defaultFlowId       = null;   // шлюз: id потока по умолчанию
     this.loopCharacteristics = null;
+    this.isForCompensation   = false;  // активность-компенсатор
     this.children            = [];
     this.sequenceFlows       = [];
     this.dataInputAssocs     = [];

@@ -43,6 +43,7 @@ import { YarbpLexer, TokenTypes } from '../../src/js/core/YarbpLexer.js';
 import { YarbpParser } from '../../src/js/core/YarbpParser.js';
 import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
 import { flexFormsSuggestions } from '../../src/js/converters/flexforms/suggestions.js';
+import { bpmnSuggestions } from '../../src/js/converters/bpmn/suggestions.js';
 import { YarbpFlavor } from '../../src/js/converters/registry.js';
 import { SuggestionProvider } from '../../src/js/suggestions/SuggestionProvider.js';
 import { resolveContext } from '../../src/js/suggestions/contextResolver.js';
@@ -322,6 +323,71 @@ check('стенд: поле ввода и меню подсказок созда
     probeResult?.replaceFrom === probeCtx?.typeStart,
     JSON.stringify({ prefix: probeResult?.prefix,
       replace: probeResult?.replace, from: probeResult?.replaceFrom }));
+}
+
+/* BPMN: словарь подсказок строится из словарей конвертера (`definitions.js`),
+   а значения ролей и `.ид` берутся из документа. Проверяем на резолвере:
+   предложенное обязано совпадать с тем, что конвертер реально понимает —
+   иначе меню снова начнёт предлагать несуществующие типы. */
+{
+  const bpmnSuggest = (text) => {
+    const lexer = new YarbpLexer();
+    lexer.setInitialState(text);
+    lexer.tokenize();
+    const ast = new YarbpParser(lexer).getAST();
+    const result = provider.update({
+      tokens: lexer.tokens,
+      ast,
+      cursorOffset: text.length,
+      text,
+      flavor: new YarbpFlavor('как бпмн'),
+      force: true,
+    });
+    return (result?.suggestions || []).map(item => item.label);
+  };
+
+  const gatewayLabels = bpmnSuggest(
+    '! как бпмн\nпроцесс = П\n  шлюз = Ветка .тип ');
+  check('BPMN: «.тип» шлюза — значения из словаря конвертера',
+    gatewayLabels.includes('сложный') && gatewayLabels.includes('эксклюзивный') &&
+    gatewayLabels.includes('параллельный'), gatewayLabels.join(' | '));
+
+  const eventLabels = bpmnSuggest(
+    '! как бпмн\nпроцесс = П\n  событие = Ждём .тип ');
+  check('BPMN: «.тип» события — включая отмену',
+    eventLabels.includes('отмена') && eventLabels.includes('таймер'),
+    eventLabels.join(' | '));
+
+  const roleLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = Заказ',
+    '  ..роли',
+    '    роль .имя Менеджер',
+    '    роль .имя Кладовщик',
+    '  задача = Собрать .роль ',
+  ].join('\n'));
+  check('BPMN: «.роль» — имена из «..роли» этого процесса',
+    roleLabels.length === 2 && roleLabels.includes('Менеджер') &&
+    roleLabels.includes('Кладовщик'), roleLabels.join(' | '));
+
+  // Словарь задачи целиком (резолвер отдаёт его после «.», здесь проверяем
+  // состав): стрелки связи, артефакты и свойства, которых раньше не было.
+  const taskLabels = bpmnSuggestions.nodes['задача'].variants.map(v => v.label);
+  check('BPMN: у задачи — «связь» со стрелкой, «.вызывает» и артефакты',
+    taskLabels.some(label => label.startsWith('связь -->')) &&
+    taskLabels.some(label => label.startsWith('связь <--')) &&
+    taskLabels.includes('.вызывает') && taskLabels.includes('.компенсация') &&
+    taskLabels.includes('данные-вход') && taskLabels.includes('группа'),
+    taskLabels.join(' | '));
+
+  const msgLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = Заказ',
+    '  событие = Письмо .сообщение Заявка',
+    '  событие = Ещё .сообщение ',
+  ].join('\n'));
+  check('BPMN: «.сообщение» — имена, объявленные в документе',
+    msgLabels.includes('Заявка'), msgLabels.join(' | '));
 }
 
 async function type(text, delay = 180) {
@@ -758,16 +824,16 @@ editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
 const undoOpened = await revealMenu();
 check('undo: список открыт для набранного префикса', undoOpened, menuState());
-check('undo: в списке есть «.заголовокФормы»',
-  await waitLabels('.заголовокФормы'), labels().slice(0, 5).join(' | '));
+check('undo: в списке есть «.заголовок-формы»',
+  await waitLabels('.заголовок-формы'), labels().slice(0, 5).join(' | '));
 
-const undoActive = activate('.заголовокФормы');
+const undoActive = activate('.заголовок-формы');
 check('undo: активен ожидаемый вариант', undoActive, activeLabel());
 
 const prefixText = editor.value;
 await press('Tab', {}, 220);
 check('undo: Tab подставил ключ',
-  editor.value !== prefixText && editor.value.includes('.заголовокФормы'),
+  editor.value !== prefixText && editor.value.includes('.заголовок-формы'),
   JSON.stringify(editor.value.slice(-30)));
 
 undoEdit();
@@ -782,12 +848,12 @@ stage('scenario: caret');
 /* 2a. Каретка, поставленная мышью: меню переезжает к новой позиции и  */
 /*     пересобирает подсказки для неё, а не висит на старом месте.     */
 /* ------------------------------------------------------------------ */
-editor.value = '! как форма-тсд\nформа\n  .заголовокФормы\n  .з';
+editor.value = '! как форма-тсд\nформа\n  .заголовок-формы\n  .з';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
 opened = await revealMenu();
 check('каретка: список свойств формы открыт в конце документа',
-  opened && labels()[0] === '.заголовокФормы',
+  opened && labels()[0] === '.заголовок-формы',
   menuState() + ': ' + labels().slice(0, 3).join(' | '));
 
 const caretPosBefore = popup.style.left + ',' + popup.style.top;
@@ -953,7 +1019,7 @@ await press('Tab', {}, 250);
 expectText('вставка после «! » не дублирует восклицательный знак', '! как ');
 
 /* Стенд возвращается к состоянию сценария 3. */
-editor.value = '! как форма-тсд\nформа\n  ';
+editor.value = '! как форма-тсд\nформа#подбор-товара\n  ';
 editor.setSelectionRange(editor.value.length, editor.value.length);
 fireInput();
 await wait(220);
@@ -966,12 +1032,12 @@ await type('.з');
 await revealMenu();
 await wait(300);
 items = labels();
-check('свойства формы: «.з» поднимает .заголовокФормы наверх',
-  items[0] === '.заголовокФормы' && items[1] === '.заголовокПоляДействия',
+check('свойства формы: «.з» поднимает .заголовок-формы наверх',
+  items[0] === '.заголовок-формы' && items[1] === '.заголовок-поля-действия',
   items.slice(0, 4).join(' | '));
-check('свойства формы: «.з» не сужает список — все 12 свойств на месте',
-  items.length === 12 && items.includes('.сервис') &&
-  items.includes(':обработчики'), items.join(' | '));
+check('свойства формы: «.з» не сужает список — все 9 свойств на месте',
+  items.length === 9 && items.includes('.сервис') &&
+  items.includes('..обработчики'), items.join(' | '));
 
 const popupOrder = Array.from(popup.children).map(el => el.className);
 const blockDocBox = popup.querySelector('.suggestion-block-doc');
@@ -993,11 +1059,11 @@ check('доки: описание меняется вместе с активн�
   itemDocBox.textContent.trim() === 'Подпись выбора операции',
   itemDocBox.textContent);
 
-await type('аголовокФ');
+await type('аголовок-ф');
 await wait(300);
 items = labels();
-check('свойства формы: уточнение до «.заголовокФормы» ставит его первым',
-  items[0] === '.заголовокФормы', items.slice(0, 3).join(' | '));
+check('свойства формы: уточнение до «.заголовок-формы» ставит его первым',
+  items[0] === '.заголовок-формы', items.slice(0, 3).join(' | '));
 await press('Tab', {}, 220);
 stage('header: title key inserted');
 await type('Отправка данных в 1С');
@@ -1011,57 +1077,49 @@ await type('http://127.0.0.1:8765/rt_m_bot/hs/dp');
 await newline(2);
 stage('header: service value');
 
-await complete('.типК', '.типКлиента', 'форма: типКлиента');
-stage('header: client key');
-const clientValueShown = await waitLabels('ПодборТовара');
-items = labels();
-check('типКлиента: предложено известное значение',
-  clientValueShown && items.includes('ПодборТовара'), items.join(' | '));
-await press('Tab', {}, 220);
+await complete('.ши', '.ширина-интерфейса', 'форма: ширина интерфейса');
+stage('header: width key');
+await type('309px');
 await newline(2);
-stage('header: client value');
+stage('header: width value');
 
-await complete('.вер', '.версияКонфига', 'форма: версияКонфига');
-stage('header: version key');
-await type('"1.0"');
-await newline(2);
-stage('header: version value');
-
-await complete('..под', '..подписки', 'форма: подписки');
-stage('header: subscriptions key');
-await type('Справочник.Номенклатура Справочник.ХарактеристикиНоменклатуры');
-await newline(2);
-stage('header: subscriptions value');
-
-await complete(':об', ':обработчики', 'форма: обработчики');
+await complete('..об', '..обработчики', 'форма: обработчики');
 await expectHint('внутри обработчиков');
 
 stage('scenario: handlers');
-await complete('..ф', '..формированиеКэша', 'обработчики: кэш');
-await expectHint('внутри формирования кэша');
+await complete(':', ':', 'обработчики: запись 1');
 
-await type(':');
-opened = await revealMenu();
+await complete('.ти', '.тип-обработчика', 'запись 1: тип-обработчика');
+stage('handler row: type key');
+const handlerTypeShown = await waitLabels('формирование-кэша');
 items = labels();
-check('строка обработчика: предложен «:»', opened && items.includes(':'),
-  items.join(' | '));
+check('обработчик: виды записи предложены известным списком',
+  handlerTypeShown && items.includes('обработка-сообщения'), items.join(' | '));
+activate('формирование-кэша');
 await press('Tab', {}, 220);
+await newline(6);
+stage('handler row: type value');
 
-await complete('.и', '.имяТипа', 'кэш: имяТипа');
+await complete('.об', '.объект-источник', 'запись 1: объект-источник');
 await type('Справочник.Номенклатура');
-await newline(8);
+await newline(6);
 
-await complete('.к', '.код', 'кэш: код');
+await complete('.к', '.код', 'запись 1: код');
 await type('(( обработчик-кэш ))');
 await newline(4);
 
-await complete('..с', '..сообщения', 'обработчики: сообщения');
-await complete(':', ':', 'сообщения: строка');
-await complete('.типС', '.типСообщения', 'сообщения: типСообщения');
-await type('ПодборТовара');
-await newline(8);
+await complete(':', ':', 'обработчики: запись 2');
+await complete('.ти', '.тип-обработчика', 'запись 2: тип-обработчика');
+await waitLabels('обработка-сообщения');
+activate('обработка-сообщения');
+await press('Tab', {}, 220);
+await newline(6);
 
-await complete('.к', '.код', 'сообщения: код');
+await complete('.тип-с', '.тип-сообщения', 'запись 2: тип-сообщения');
+await type('подбор-товара');
+await newline(6);
+
+await complete('.к', '.код', 'запись 2: код');
 await type('(( обработчик-сообщение ))');
 await newline(2);
 
@@ -1119,11 +1177,11 @@ await complete('.х', '.хук', 'штрихкод: хук');
 await type('/link');
 await newline(8);
 
-await complete('.об', '.объектДляПоиска', 'штрихкод: объектДляПоиска');
+await complete('.об', '.объект-для-поиска', 'штрихкод: объект-для-поиска');
 await type('РегистрСведений.ШтрихкодыНоменклатуры');
 await newline(8);
 
-await complete('.по', '.поискПо', 'штрихкод: поискПо');
+await complete('.по', '.поиск-по', 'штрихкод: поиск-по');
 await type('Штрихкод');
 await newline(8);
 
@@ -1161,7 +1219,7 @@ await idIntoKey('a2');
 await type(' = Отправить результат');
 await newline(4);
 
-await complete('..пров', '..проверятьЗаполнение', 'операция 2: проверки');
+await complete('..пров', '..проверять-заполнение', 'операция 2: проверки');
 await type('a2_f1 a2_t1');
 await newline(4);
 
@@ -1320,37 +1378,37 @@ if (ast) {
 
 check('IR: корень — форма', !!ir && ir.type === 'форма');
 check('IR: шапка формы собрана',
-  !!ir && ir['заголовокФормы'] === 'Отправка данных в 1С' &&
+  !!ir && ir['ид'] === 'подбор-товара' &&
+  ir['заголовок-формы'] === 'Отправка данных в 1С' &&
   ir['сервис'] === 'http://127.0.0.1:8765/rt_m_bot/hs/dp' &&
-  ir['типКлиента'] === 'ПодборТовара' &&
-  ir['версияКонфига'] === '1.0' &&
-  Array.isArray(ir['подписки']) && ir['подписки'].length === 2,
+  ir['ширина-интерфейса'] === '309px',
   ir ? JSON.stringify({
-    заголовокФормы: ir['заголовокФормы'],
-    сервис: ir['сервис'],
-    типКлиента: ir['типКлиента'],
-    версияКонфига: ir['версияКонфига'],
-    подписки: ir['подписки'],
+    'ид': ir['ид'],
+    'заголовок-формы': ir['заголовок-формы'],
+    'сервис': ir['сервис'],
+    'ширина-интерфейса': ir['ширина-интерфейса'],
   }) : 'нет IR');
 
 const handlers = ir && ir['обработчики'];
-const cacheRows = (handlers && handlers['формированиеКэша']) || [];
-const messageRows = (handlers && handlers['сообщения']) || [];
+const handlerRows = Array.isArray(handlers) ? handlers : [];
+const cacheRow = handlerRows.find(row => row['тип-обработчика'] === 'формирование-кэша');
+const messageRow = handlerRows.find(row => row['тип-обработчика'] === 'обработка-сообщения');
 
-check('IR: обработчики — свойство корня, а не узел children',
-  !!handlers && typeof handlers === 'object' && !('type' in handlers));
+check('IR: обработчики — массив записей у корня, а не узел children',
+  Array.isArray(handlers) && handlerRows.length === 2,
+  String(JSON.stringify(handlers)).slice(0, 240));
 check('IR: обработчик кэша собран',
-  cacheRows.length === 1 &&
-  cacheRows[0]['имяТипа'] === 'Справочник.Номенклатура' &&
-  String(cacheRows[0]['код']).includes('code cache') &&
-  cacheRows[0]['язык'] === 'bsl',
-  JSON.stringify(cacheRows).slice(0, 240));
+  !!cacheRow &&
+  cacheRow['объект-источник'] === 'Справочник.Номенклатура' &&
+  String(cacheRow['код']).includes('code cache') &&
+  cacheRow['язык'] === 'bsl',
+  String(JSON.stringify(cacheRow)).slice(0, 240));
 check('IR: обработчик сообщений собран',
-  messageRows.length === 1 &&
-  messageRows[0]['типСообщения'] === 'ПодборТовара' &&
-  String(messageRows[0]['код']).includes('code message') &&
-  messageRows[0]['язык'] === 'bsl',
-  JSON.stringify(messageRows).slice(0, 240));
+  !!messageRow &&
+  messageRow['тип-сообщения'] === 'подбор-товара' &&
+  String(messageRow['код']).includes('code message') &&
+  messageRow['язык'] === 'bsl',
+  String(JSON.stringify(messageRow)).slice(0, 240));
 
 function collectNodes(node, output) {
   if (!node || typeof node !== 'object') return output;
@@ -1395,14 +1453,14 @@ check('IR: таблица собрана поколоночно',
   table['шапка'].join('|') === 'Товар|Характеристика|Кол‑во' &&
   table['измерения'].join('|') === 'Товар|Характеристика' &&
   table['ресурсы'].join('|') === 'Кол‑во' &&
-  table['именаВПриемнике'].join('|') === 'Номенклатура|Характеристика|Количество' &&
+  table['имена-в-приемнике'].join('|') === 'Номенклатура|Характеристика|Количество' &&
   table['типы'].join('|') ===
     'Справочник.Номенклатура|Справочник.ХарактеристикиНоменклатуры|Число(15,3)',
   table ? JSON.stringify({
     шапка: table['шапка'],
     измерения: table['измерения'],
     ресурсы: table['ресурсы'],
-    именаВПриемнике: table['именаВПриемнике'],
+    'имена-в-приемнике': table['имена-в-приемнике'],
     типы: table['типы'],
   }) : 'нет таблицы');
 

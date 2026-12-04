@@ -11,6 +11,7 @@
     "bpmn_swimswitch",
     "bpmn_mixed",
     "bpmn_message",
-    "bpmn_eventgateway"
+    "bpmn_eventgateway",
+    "bpmn_types"
   ]
 }

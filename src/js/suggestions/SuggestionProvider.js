@@ -310,13 +310,18 @@ export class SuggestionProvider {
 
     const node = this.contextNode(config, ctx);
 
+    // Контекст для словарей, которые смотрят в документ: `variants` такого
+    // словаря — функция, и ей нужен AST, позиция каретки и сам узел.
+    const env = { ast, text, cursorOffset, config, node, language, context: ctx };
+
     if (ctx.slot === 'value' && ctx.childKey) {
       const childNode = config.nodes?.[ctx.childKey];
       if (childNode) {
         const wholeValue = childNode.replace !== false && !childNode.quantifier;
         const prefix = wholeValue ? this.valuePrefix(ctx, text, cursorOffset) : word;
         const replaceFrom = wholeValue ? (ctx.valueStart ?? from) : from;
-        const filtered = this.matchVariants(childNode.variants ?? [], prefix, language);
+        const filtered = this.matchVariants(
+          this.entryVariants(childNode, env), prefix, language);
         if (!filtered.length) return null;
         return {
           suggestions: filtered,
@@ -341,7 +346,8 @@ export class SuggestionProvider {
         const wholeValue = valueEntry.replace !== false && !valueEntry.quantifier;
         const prefix = wholeValue ? raw : word;
         const replaceFrom = wholeValue ? (ctx.valueStart ?? from) : from;
-        const filtered = this.matchVariants(valueEntry.variants ?? [], prefix, language);
+        const filtered = this.matchVariants(
+          this.entryVariants(valueEntry, env), prefix, language);
         if (!filtered.length) return null;
 
         return {
@@ -366,10 +372,11 @@ export class SuggestionProvider {
       // не соседнее свойство. Что именно писать, знает словарь; у ключей без
       // словаря значений список свойств остаётся как был.
       const atKeyValues = this.keyValuesContext(
-        ctx, config, node, text, cursorOffset, language);
+        ctx, config, node, text, cursorOffset, language, env);
       if (atKeyValues) return atKeyValues;
 
-      const filtered = this.matchVariants(node.variants ?? [], word, language);
+      const filtered = this.matchVariants(
+        this.entryVariants(node, env), word, language);
       if (!filtered.length) return null;
 
       // Внутри строки-объекта (`:`) новый `:` — это соседняя строка, а не вложенная.
@@ -394,7 +401,8 @@ export class SuggestionProvider {
 
     if (ctx.slot === 'key' && !ctx.anonymous && ctx.parentKey === null &&
         config.root) {
-      const filtered = this.matchVariants(config.root.variants ?? [], word, language);
+      const filtered = this.matchVariants(
+        this.entryVariants(config.root, env), word, language);
       if (!filtered.length) return null;
       return {
         suggestions: filtered,
@@ -417,13 +425,15 @@ export class SuggestionProvider {
    * (`.редактируемаяда`). Если значение в строке уже написано, заменяем его, а
    * не дописываем второе.
    */
-  keyValuesContext(ctx, config, node, text, cursorOffset, language = null) {
+  keyValuesContext(ctx, config, node, text, cursorOffset, language = null, env = null) {
     if (!ctx.atKeyEnd) return null;
 
     const entry = node?.values?.[ctx.nodeKey] || config?.values?.[ctx.nodeKey];
     if (!entry) return null;
 
-    const variants = this.matchVariants(entry.variants ?? [], '', language);
+    const variants = this.matchVariants(
+      this.entryVariants(entry, env || { text, cursorOffset, config, node, context: ctx }),
+      '', language);
     if (!variants.length) return null;
 
     const lineEnd = text.indexOf('\n', cursorOffset);
@@ -454,15 +464,18 @@ export class SuggestionProvider {
 
   /**
    * Слот типа: каретка внутри второй части ключа (`поле:штрих|`,
-   * `.приемник:Число(15,3|`). Подсказываем только тип — ключ, `=` и значение
-   * пользователь пишет сам. Если типов для этой позиции нет, вместо списка
-   * ключей показываем честную подсказку «укажите тип».
+   * `.приемник:Число(15,3|`). Подсказываем только тип — ключ и имя колонки
+   * (оно идёт следом за типом через пробел) пользователь пишет сам. Если типов
+   * для этой позиции нет, вместо списка ключей показываем честную подсказку
+   * «укажите тип».
    */
   resolveTypeContext(ctx, config, text, cursorOffset, language = null) {
     const typeStart = ctx.typeStart ?? cursorOffset;
     const prefix = text.slice(typeStart, cursorOffset);
     const vocab = this.typeVocabulary(config, ctx.typeKey);
-    const variants = this.matchVariants(vocab?.variants ?? [], prefix, language);
+    const env = { text, cursorOffset, config, language, context: ctx };
+    const variants = this.matchVariants(
+      this.entryVariants(vocab, env), prefix, language);
 
     if (!variants.length) {
       return {
@@ -493,6 +506,24 @@ export class SuggestionProvider {
 
     const name = this.normalize(String(key).replace(/#.*$/, ''));
     return types[name] || types[name.replace(/^\.+/, '')] || null;
+  }
+
+  /**
+   * Варианты словаря. Массив — обычный статический словарь (так описаны `ui`,
+   * `xpm`, `flexforms`). Функция — словарь, который смотрит в документ: имена
+   * ролей процесса, существующие `.ид`, объявленные сообщения. Конвертер сам
+   * решает, что предложить в этой точке, и получает `env` (ast, text,
+   * cursorOffset, config, node, language, context). Ошибка в таком словаре не
+   * должна ронять панель подсказок — молча отдаём пустой список.
+   */
+  entryVariants(entry, env) {
+    const raw = entry ? entry.variants : null;
+    if (typeof raw !== 'function') return raw || [];
+    try {
+      return raw(env) || [];
+    } catch (error) {
+      return [];
+    }
   }
 
   // Словарь для текущего контейнера.

@@ -662,9 +662,11 @@ export class BpmnLayoutGenerator {
         const lowerRow = Math.max(sourceParams.r, targetParams.r);
         const elemsOfRow = [...this.elemParams.values()].filter(x => x.r === lowerRow && x.id);
         const elemsOfStructure = elemsOfRow.filter(e => repr.has(e.id));
+        // Ряд может оказаться пустым — в подпроцессах своих узлов не видно, — и
+        // reduce с `elemsOfStructure[0]` падал на undefined. Ведём напрямую.
         const largestElem = elemsOfStructure.reduce(
           (acc, x) => (this.elemParams.get(x.id).h > this.elemParams.get(acc.id).h ? x : acc),
-          elemsOfStructure[0]);
+          elemsOfStructure[0] || sourceParams);
         const lep = this.elemParams.get(largestElem.id);
         const y = lep.y + (lep.realH || lep.h) + LAYOUT.visualIndent;
         waypoints = [firstWaypoint, [firstWaypoint[0], y], [lastWaypoint[0], y], lastWaypoint];
@@ -693,7 +695,15 @@ export class BpmnLayoutGenerator {
     return [0, 0];
   }
 
-  isGatewayId(id) { return id.includes('Gateway'); }
+  // Шлюз определяется по тегу, а не по виду идентификатора: при явном `.ид`
+  // (`шлюз = Развилка .ид Проверка`) в id нет «Gateway», и раскладка переставала
+  // видеть в узле шлюз — стрелки шли как к обычной задаче, ветки наезжали.
+  isGatewayId(id) {
+    const params = this.elemParams.get(id);
+    const node = (params && params.node) || this.nodesById.get(id);
+    if (node && node.tag) return String(node.tag).includes('Gateway');
+    return id.includes('Gateway');
+  }
 
   isUpperBranchOfGateway(gatewayId, flowId) {
     const tryIn = (repr) => {

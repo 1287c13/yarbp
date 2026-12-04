@@ -46,6 +46,7 @@ function structuralKey(model) {
         parts.push([
           node.id, node.tag, node.laneId || '', node.attachedToRef || '',
           node.eventDefinition || '', node.cancelActivity === false ? 'nc' : '',
+          node.isForCompensation ? 'comp' : '',
           node.defaultFlowId || '', node.loopCharacteristics || '',
           (node.dataInputAssocs || []).map(a => a.sourceRef).join(','),
           (node.dataOutputAssocs || []).map(a => a.targetRef).join(','),

@@ -5,7 +5,7 @@ import {
   BpmnMessageFlow, BpmnTextAnnotation, BpmnAssociation,
   BpmnCategory, BpmnGroup,
   BpmnDataInputAssociation, BpmnDataOutputAssociation,
-  BpmnDataObjectReference, BpmnDataStoreReference,
+  BpmnDataObjectReference, BpmnDataStoreReference, BpmnRootElement,
 } from './BpmnModel.js';
 import {
   IdGenerator, extractExplicitId, childValue, readBounds, readJoinBounds,
@@ -15,6 +15,7 @@ import {
   TASK_TAG_MAP, DEFAULT_TASK_TAG,
   GATEWAY_TAG_MAP, DEFAULT_GATEWAY_TAG,
   EVENT_DEFINITION_MAP, CATCH_EVENT_DEFINITIONS, EVENT_DIRECTION,
+  EVENT_DETAIL_KEYS, EVENT_REF_KEYS,
   LOCATION, LOOP, ARTIFACT_OFFSETS,
   KNOWN_NODE_KEYS,
   isFlowNode, isArtifact,
@@ -52,6 +53,8 @@ export function buildModel(ast, options = {}) {
     nodesByName: new Map(),
     source:      options.source || '',
     warnings:    [],
+    rootElements:       [],   // message / error / signal / escalation
+    rootElementsByName: new Map(),
   };
 
   const definitions = new BpmnDefinitions();
@@ -63,6 +66,8 @@ export function buildModel(ast, options = {}) {
   for (const pNode of processNodes) {
     definitions.processes.push(buildProcess(pNode, ctx));
   }
+
+  definitions.rootElements = ctx.rootElements;
 
   const allTextAnnotations = [];
   const allAssociations    = [];
@@ -260,16 +265,9 @@ function buildEvent(node, ctx, process, opts) {
   const name       = nodeName(node);
   const explicitId = extractExplicitId(node);
   const location   = childValue(node, 'расположение');
-  const typeValue  = childValue(node, 'тип');
   const direction  = childValue(node, 'направление');
 
-  let definition = null;
-  if (typeValue !== null) {
-    definition = EVENT_DEFINITION_MAP[typeValue] || null;
-    if (!definition) {
-      warn(ctx, node, 'неизвестный тип события «' + typeValue + '» — без определения');
-    }
-  }
+  const { definition, body } = resolveEventDefinition(node, ctx);
 
   let tag;
   if (location === LOCATION.END) {
@@ -285,6 +283,7 @@ function buildEvent(node, ctx, process, opts) {
   const id = explicitId || ctx.idGen.next(idPrefixForEvent(tag));
   const self = new BpmnFlowNode({ id, tag, name });
   self.eventDefinition = definition;
+  self.eventDefinitionBody = body;
   self.bounds = readBounds(node);
   self.position = node.position;
   registerNode(self, name, ctx, process, opts);
@@ -315,6 +314,89 @@ function buildEvent(node, ctx, process, opts) {
   };
 }
 
+// Определение события и его тело. `.тип` главнее — он и даёт имя элемента
+// (`messageEventDefinition` и т.п.). Ключи тела (`.длительность`, `.сообщение`…)
+// подразумевают определение сами: короткая запись без промаха мимо типа.
+function resolveEventDefinition(node, ctx) {
+  const typeValue = childValue(node, 'тип');
+
+  let definition = null;
+  if (typeValue !== null) {
+    definition = EVENT_DEFINITION_MAP[typeValue] || null;
+    if (!definition) {
+      warn(ctx, node, 'неизвестный тип события «' + typeValue + '» — без определения');
+    }
+  }
+
+  const body = {};
+  const details = [];
+
+  for (const [key, spec] of Object.entries(EVENT_DETAIL_KEYS)) {
+    const value = childValue(node, key);
+    if (value === null || String(value).trim() === '') continue;
+    details.push({ key, kind: spec.kind, definition: spec.definition, value: String(value).trim() });
+  }
+
+  for (const [key, spec] of Object.entries(EVENT_REF_KEYS)) {
+    const value = childValue(node, key);
+    if (value === null || String(value).trim() === '') continue;
+    details.push({
+      key, kind: spec.kind, definition: spec.definition, spec,
+      value: String(value).trim(),
+    });
+  }
+
+  if (!details.length) return { definition, body };
+
+  if (!definition) {
+    definition = details[0].definition;
+    const others = details.filter(item => item.definition !== definition);
+    if (others.length) {
+      warn(ctx, node, 'одно событие — одно определение: ключи ' + keysOf(others) +
+        ' требуют другого типа, они не учтены');
+    }
+  } else {
+    const mismatch = details.filter(item => item.definition !== definition);
+    if (mismatch.length) {
+      warn(ctx, node, 'ключи ' + keysOf(mismatch) +
+        ' не относятся к определению «' + definition + '» — взят .тип');
+    }
+  }
+
+  // Объявления заводим только для того, что действительно попало в определение:
+  // иначе на противоречии в definitions остаётся сирота, на которую никто не
+  // ссылается, — а `.сообщение` при `.тип таймер` это ровно тот случай.
+  for (const item of details) {
+    if (item.definition !== definition) continue;
+    body[item.kind] = item.spec
+      ? { id: resolveRootElement(ctx, item.spec, item.value), name: item.value }
+      : item.value;
+  }
+
+  return { definition, body };
+}
+
+function keysOf(items) {
+  return items.map(item => '«.' + item.key + '»').join(', ');
+}
+
+// Одинаковое имя — один объявленный элемент: два события с `.сообщение Заказ`
+// ссылаются на один `<bpmn:message id="Message_1" name="Заказ"/>`.
+function resolveRootElement(ctx, spec, name) {
+  const key = spec.kind + ':' + name;
+  const existing = ctx.rootElementsByName.get(key);
+  if (existing) return existing.id;
+
+  const element = new BpmnRootElement({
+    id: ctx.idGen.next(spec.prefix),
+    tag: spec.rootTag,
+    name,
+  });
+  ctx.rootElements.push(element);
+  ctx.rootElementsByName.set(key, element);
+  return element.id;
+}
+
 function idPrefixForEvent(tag) {
   switch (tag) {
     case 'startEvent':             return 'StartEvent';
@@ -332,6 +414,16 @@ function buildTask(node, ctx, process, opts) {
   const typeValue  = childValue(node, 'тип');
   const tag        = TASK_TAG_MAP[typeValue] || DEFAULT_TASK_TAG;
 
+  // Раньше опечатка в `.тип` молча становилась ручной задачей: в схеме всё
+  // «есть», а тип потерян. Предупреждаем так же, как у шлюза и события.
+  if (typeValue !== null && /\S\s*=/.test(String(typeValue))) {
+    warn(ctx, node,
+      'в .тип попало «' + typeValue + '»: похоже, значение и атрибут перепутаны. ' +
+      'Сначала значение, потом атрибуты — например, `задача = Проверить .тип сервис`');
+  } else if (typeValue !== null && !TASK_TAG_MAP[typeValue]) {
+    warn(ctx, node, 'неизвестный тип задачи «' + typeValue + '» — ручная по умолчанию');
+  }
+
   const roleValue = childValue(node, 'роль');
   if (roleValue !== null) {
     const lane = process.lanes.find(l => l.name === roleValue);
@@ -343,6 +435,8 @@ function buildTask(node, ctx, process, opts) {
   self.bounds = readBounds(node);
   self.position = node.position;
   self.loopCharacteristics = readLoopCharacteristics(node);
+  // Активность-компенсатор: её вызывает компенсирующее событие (BPMN `isForCompensation`).
+  if (isFlagOn(childValue(node, 'компенсация'))) self.isForCompensation = true;
 
   // B-7: вызов другого процесса — `callActivity` + `calledElement`.
   if (tag === 'callActivity') {
@@ -351,6 +445,11 @@ function buildTask(node, ctx, process, opts) {
       warn(ctx, node, 'у задачи-вызова нет .вызывает — callActivity без calledElement');
     } else {
       self.calledElement = String(called);
+    }
+  } else {
+    const called = childValue(node, 'вызывает');
+    if (called !== null) {
+      warn(ctx, node, '«.вызывает» работает только у задачи-вызова (.тип вызов) — здесь пропущено');
     }
   }
 
@@ -528,7 +627,12 @@ function buildDataStore(node, task, ctx, process) {
 function buildMessageFlow(node, task, ctx, process) {
   const value = String(node.value || '').trim();
   const arrowMatch = value.match(/^(-->|<--)\s+(.+)$/);
-  if (!arrowMatch) return;
+  if (!arrowMatch) {
+    // Раньше битая связь исчезала молча: в схеме её просто не было.
+    warn(ctx, node, 'связь «' + (value || '—') + '» не разобрана: нужно ' +
+      '«связь = --> <ид узла>» или «связь = <-- <ид узла>»');
+    return;
+  }
 
   const [, arrow, refRaw] = arrowMatch;
   const ref = refRaw.trim();
@@ -578,13 +682,9 @@ function buildBoundaryBranches(node, parentTask, ctx, process, opts) {
     boundary.position = boundaryNode.position;
     boundary.attachedToRef = parentTask.id;
 
-    const boundaryType = childValue(boundaryNode, 'тип');
-    if (boundaryType !== null) {
-      boundary.eventDefinition = EVENT_DEFINITION_MAP[boundaryType] || null;
-      if (!boundary.eventDefinition) {
-        warn(ctx, boundaryNode, 'неизвестный тип boundary-события «' + boundaryType + '»');
-      }
-    }
+    const boundaryEvent = resolveEventDefinition(boundaryNode, ctx);
+    boundary.eventDefinition = boundaryEvent.definition;
+    boundary.eventDefinitionBody = boundaryEvent.body;
 
     const cancelling = childValue(boundaryNode, 'прерывающее');
     if (isFlagOff(cancelling)) boundary.cancelActivity = false;
@@ -745,6 +845,7 @@ function buildSubProcess(node, ctx, process, opts) {
   self.position = node.position;
   self.isExpanded = true;
   self.loopCharacteristics = readLoopCharacteristics(node);
+  if (isFlagOn(childValue(node, 'компенсация'))) self.isForCompensation = true;
   registerNode(self, name, ctx, process, opts);
 
   const children = (node.children || []).filter(isFlowNode);
