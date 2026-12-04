@@ -425,11 +425,19 @@ export class BpmnLayoutGenerator {
       let lane;
       if (elem.tag.includes('Event') || elem.tag.includes('Gateway')) {
         const sourceIds = this.getConnectedNodesIds(id, this.repr, 'source');
-        if (sourceIds.length && elem.branch === this.repr.get(sourceIds[0])?.branch) {
+        const own = this.getElemLaneNumber(id);
+        // Явная дорожка узла главнее наследования: событие/шлюз получают laneId
+        // из модели (`.роль`), а наследование от источника — только когда своей
+        // дорожки нет. Иначе `.роль` у события/шлюза/авто-слияния игнорировалась
+        // и узел рисовался в полосе соседней дорожки.
+        const hasOwn = !!(elem.node && elem.node.laneId);
+        if (hasOwn) {
+          lane = own;
+        } else if (sourceIds.length && elem.branch === this.repr.get(sourceIds[0])?.branch) {
           lane = this.lanesCache.get(sourceIds[0]) || this.getElemLaneNumber(sourceIds[0]);
           this.lanesCache.set(id, lane);
         } else {
-          lane = this.getElemLaneNumber(id);
+          lane = own;
         }
       } else {
         lane = this.getElemLaneNumber(id);
@@ -1009,33 +1017,81 @@ export class BpmnLayoutGenerator {
 
     if (process.lanes.length) {
       const lanesCount = process.lanes.length;
-      const laneSize = Math.floor(this.grid.rows.length / lanesCount);
 
-      const lanes = [];
+      // Полоса дорожки считается по фактическим координатам её узлов. Сумма
+      // рядов сетки для этого не годится: ряд — это клетка с резервом под
+      // артефакты, её высота не равна полосе, где реально стоят фигуры. Раньше
+      // высоты дорожек ещё и растягивались пропорционально `gridH / totalH`,
+      // поэтому каждая следующая граница уезжала вниз и узлы последней дорожки
+      // оказывались в полосе предыдущей.
+      const spans = process.lanes.map(lane => {
+        let top = null;
+        let bottom = null;
+        for (const p of this.elemParams.values()) {
+          const node = p.node;
+          if (!node || node.laneId !== lane.id) continue;
+          if (p.y === undefined) continue;
+          const h = p.realH || p.h || 0;
+          top = top === null ? p.y : Math.min(top, p.y);
+          bottom = bottom === null ? p.y + h : Math.max(bottom, p.y + h);
+        }
+        return { top, bottom };
+      });
+
+      const marked = [];
       for (let i = 0; i < lanesCount; i++) {
-        lanes.push(this.grid.rows.slice(i * laneSize, (i + 1) * laneSize));
+        if (spans[i].top !== null) marked.push(i);
       }
-      const heights = lanes.map(l => l.reduce((a, b) => a + b, 0));
-      const totalH = heights.reduce((a, b) => a + b, 0);
+
+      // bounds[i] — верх полосы дорожки i, bounds[lanesCount] — низ пула.
+      // Граница двух соседних размеченных дорожек — середина зазора между
+      // низом верхней и верхом нижней: так ни один узел не пересекает границу.
+      const bounds = new Array(lanesCount + 1).fill(null);
+      bounds[0] = 0;
+      bounds[lanesCount] = gridH;
+
+      for (let k = 0; k + 1 < marked.length; k++) {
+        const upper = spans[marked[k]];
+        const lower = spans[marked[k + 1]];
+        const mid = (upper.bottom + lower.top) / 2;
+        for (let i = marked[k] + 1; i <= marked[k + 1]; i++) bounds[i] = mid;
+      }
+
+      // Дорожки без узлов делят свободное место до/после размеченных поровну,
+      // чтобы они не схлопывались в линию (в bpmn.io такая дорожка исчезает).
+      if (marked.length) {
+        const first = marked[0];
+        const head = Math.max(0, spans[first].top);
+        for (let i = 1; i < first; i++) bounds[i] = (head * i) / first;
+
+        const last = marked[marked.length - 1];
+        const tail = lanesCount - 1 - last;
+        const from = spans[last].bottom;
+        for (let k = 1; k <= tail; k++) {
+          bounds[last + k] = from + ((gridH - from) * k) / (tail + 1);
+        }
+      }
 
       this.elemParams.set('laneSet', {
         id: 'laneSet',
         x: 0, y: 0,
-        w: gridW, h: totalH,
+        w: gridW, h: gridH,
         spec: 'laneSet',
       });
 
       let yAcc = 0;
-      for (let i = 0; i < process.lanes.length; i++) {
+      for (let i = 0; i < lanesCount; i++) {
+        if (bounds[i] === null) bounds[i] = yAcc;
+        const top = Math.max(bounds[i], yAcc);
+        const next = bounds[i + 1] === null ? gridH : Math.max(bounds[i + 1], top);
         const lane = process.lanes[i];
-        const laneH = totalH > 0 ? (heights[i] / totalH) * gridH : 0;
         this.elemParams.set(lane.id, {
           id: lane.id,
-          x: 0, y: yAcc,
-          w: gridW, h: laneH,
+          x: 0, y: top,
+          w: gridW, h: next - top,
           spec: 'lane',
         });
-        yAcc += laneH;
+        yAcc = next;
       }
     }
 

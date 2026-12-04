@@ -286,6 +286,7 @@ function buildEvent(node, ctx, process, opts) {
   self.eventDefinitionBody = body;
   self.bounds = readBounds(node);
   self.position = node.position;
+  applyRole(node, process, opts);
   registerNode(self, name, ctx, process, opts);
 
   if (tag === 'endEvent') {
@@ -408,6 +409,21 @@ function idPrefixForEvent(tag) {
 }
 
 
+// `.роль` — липкая: переключает текущую дорожку для узла и всех последующих
+// узлов того же уровня. Ключ читается у ЛЮБОГО потокового узла: раньше его
+// понимала только `задача`, и `.роль` у события, шлюза или подпроцесса молча
+// терялся — узел оставался в дорожке предыдущего узла (типовая ошибка: конечное
+// событие отклонённой ветки уезжало в дорожку исполнителя соседней ветки).
+function applyRole(node, process, opts) {
+  const roleValue = childValue(node, 'роль');
+  if (roleValue === null) return;
+  const laneState = opts && opts.laneState;
+  if (!laneState) return;
+  const lane = process.lanes.find(l => l.name === roleValue);
+  if (lane) laneState.current = lane;
+}
+
+
 function buildTask(node, ctx, process, opts) {
   const name       = nodeName(node);
   const explicitId = extractExplicitId(node);
@@ -424,11 +440,7 @@ function buildTask(node, ctx, process, opts) {
     warn(ctx, node, 'неизвестный тип задачи «' + typeValue + '» — ручная по умолчанию');
   }
 
-  const roleValue = childValue(node, 'роль');
-  if (roleValue !== null) {
-    const lane = process.lanes.find(l => l.name === roleValue);
-    if (lane) opts.laneState.current = lane;
-  }
+  applyRole(node, process, opts);
 
   const id = explicitId || ctx.idGen.next('Activity');
   const self = new BpmnFlowNode({ id, tag, name });
@@ -731,6 +743,7 @@ function buildGateway(node, ctx, process, opts) {
   const fork = new BpmnFlowNode({ id, tag, name });
   fork.bounds = readBounds(node);
   fork.position = node.position;
+  applyRole(node, process, opts);
   registerNode(fork, name, ctx, process, opts);
 
   const allChildren = (node.children || []).filter(c => c.nodeType === nodeTypes.MEANING);
@@ -846,6 +859,7 @@ function buildSubProcess(node, ctx, process, opts) {
   self.isExpanded = true;
   self.loopCharacteristics = readLoopCharacteristics(node);
   if (isFlagOn(childValue(node, 'компенсация'))) self.isForCompensation = true;
+  applyRole(node, process, opts);
   registerNode(self, name, ctx, process, opts);
 
   const children = (node.children || []).filter(isFlowNode);
