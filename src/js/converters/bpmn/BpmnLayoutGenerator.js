@@ -962,15 +962,13 @@ export class BpmnLayoutGenerator {
       const routeOwner = sourceParams.p || null;
 
       if (arrowType === 'rlj') {
-        // Вправо в коридор за столбцом источника, вертикаль, затем влево-вправо
-        // в левый джойнт ромба: линия не режет ни фигуры, ни сам ромб.
-        waypoints = this.corridorRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
+        // Слияние: от правой грани источника в левый джойнт ромба — горизонталь,
+        // затем вертикаль по левому краю ромба. Раньше поток входил в грань
+        // (сверху или снизу), и слияние читалось наоборот.
+        waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, true, routeOwner, routeSkip);
       } else if (arrowType === 'bl' || arrowType === 'tl' || arrowType === 'rlv') {
-        // Вправо до правой грани, вертикаль по коридору между столбцами, затем
-        // влево-вправо в левую грань цели. Вертикаль по грани источника
-        // (прежний маршрут) перечёркивала подписи фигур того же столбца:
-        // «Оплата» под ловящим событием оказывалась под стрелкой соседа.
-        waypoints = this.corridorRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
+        // Вертикаль от грани источника, затем горизонталь в грань цели.
+        waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, false, routeOwner, routeSkip);
       } else if (arrowType === 'rb' || arrowType === 'rt') {
         waypoints = [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
       } else if (arrowType === 'bb') {
@@ -995,13 +993,76 @@ export class BpmnLayoutGenerator {
 
 
   /**
+   * Двухзвенная трасса «уголком»: один излом, никаких промежуточных коридоров.
+   *
+   * Это правило исходного алгоритма — вертикаль от грани источника и горизонталь
+   * в грань цели (`bl`/`tl`/`rlv`), либо горизонталь от правой грани и вертикаль
+   * в левый джойнт ромба (`rlj`). Стрелка читается ровно тем боком, каким должна:
+   * «вниз-влево», «вниз-вправо», «вправо-вниз». Маршрут «вправо → вертикаль →
+   * вправо» ставил лишний излом и разворачивал стрелку не туда.
+   *
+   * `corridorRoute` — только страховка: если прямая трасса перечёркивает подпись
+   * фигуры, уголок сдвигается в промежуток между столбцами.
+   */
+  twoSegmentRoute(firstWaypoint, lastWaypoint, horizontalFirst, owner, skipIds) {
+    const straight = horizontalFirst
+      ? [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint]
+      : [firstWaypoint, [firstWaypoint[0], lastWaypoint[1]], lastWaypoint];
+
+    return this.labelBlocked(straight, owner, skipIds)
+      ? this.corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds)
+      : straight;
+  }
+
+
+  /**
+   * Перечёркивает ли трасса подпись фигуры.
+   *
+   * Подпись события висит под кружком, подпись шлюза — над ромбом: вертикальный
+   * отрезок соседнего потока проходит прямо по тексту («Оплата» под ловящим
+   * событием оказывалась под стрелкой от «Отмены»). Проверяются только подписи
+   * фигур своего контейнера: сами фигуры и рамки подпроцессов прямой маршрут
+   * «от грани источника в грань цели» не задевает по построению, и лишняя
+   * проверка только гнала бы трассу в коридор без причины.
+   */
+  labelBlocked(waypoints, owner, skipIds) {
+    for (let i = 0; i + 1 < waypoints.length; i++) {
+      const [x1, y1] = waypoints[i];
+      const [x2, y2] = waypoints[i + 1];
+      const isVertical = Math.abs(x1 - x2) < 0.5;
+
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec) continue;
+        if (skipIds && skipIds.has(p.id)) continue;
+        if ((p.p || null) !== (owner || null)) continue;
+
+        const label = p.node && p.node.labelPos;
+        if (!label || !label.width) continue;
+
+        const hit = isVertical
+          ? x1 > label.x + 0.5 && x1 < label.x + label.width - 0.5
+            && Math.min(y1, y2) < label.y + label.height - 0.5
+            && Math.max(y1, y2) > label.y + 0.5
+          : y1 > label.y + 0.5 && y1 < label.y + label.height - 0.5
+            && Math.min(x1, x2) < label.x + label.width - 0.5
+            && Math.max(x1, x2) > label.x + 0.5;
+        if (hit) return true;
+      }
+    }
+
+    return false;
+  }
+
+
+  /**
    * Трасса «вправо → вертикаль → вправо» в левую грань цели.
    *
-   * Вертикаль ставится в один из трёх коридоров: сразу за столбцом источника,
-   * прямо перед целью или посередине. Берётся первый, который не режет фигуры,
-   * их подписи и рамки подпроцессов: «сразу за источником» годится для соседних
-   * столбцов, «перед целью» — когда между ними лежит подпроцесс (`Flow_14` в
-   * `bpmn_layout_hard` иначе шёл сквозь рамку «Проектирование»).
+   * Страховка для `labelBlocked`: вертикаль ставится в один из трёх коридоров —
+   * сразу за столбцом источника, прямо перед целью или посередине. Берётся
+   * первый, который не режет фигуры, их подписи и рамки подпроцессов:
+   * «сразу за источником» годится для соседних столбцов, «перед целью» — когда
+   * между ними лежит подпроцесс (`Flow_14` в `bpmn_layout_hard` иначе шёл
+   * сквозь рамку «Проектирование»).
    */
   corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds) {
     const indent = 2 * LAYOUT.visualIndent;
