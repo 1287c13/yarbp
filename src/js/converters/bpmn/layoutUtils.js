@@ -1,4 +1,5 @@
-import { sizeFor } from '../shared/bpmnModel/definitions.js';
+import { sizeFor, LABEL_CHAR_WIDTH } from '../shared/bpmnModel/definitions.js';
+import { LAYOUT } from './layoutConfig.js';
 
 
 export function collectAllNodes(nodes) {
@@ -81,8 +82,274 @@ export function findAssocOwnerAll(model, targetRef) {
 }
 
 
+/**
+ * Разбивает текст на строки шириной `perLine` символов.
+ *
+ * Перенос по словам; слово длиннее строки рвётся по символам — иначе одна
+ * «строка» уводит плашку далеко за предел и наезжает на соседей.
+ */
+function wrapLines(text, perLine) {
+  const limit = Math.max(1, perLine);
+  const lines = [];
+
+  for (const paragraph of String(text === null || text === undefined ? '' : text)
+    .split(/\r?\n/)) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      lines.push('');
+      continue;
+    }
+
+    let line = '';
+    for (const word of words) {
+      const pieces = word.length > limit
+        ? word.match(new RegExp('.{1,' + limit + '}', 'g'))
+        : [word];
+      for (const piece of pieces) {
+        if (!line) {
+          line = piece;
+        } else if (line.length + 1 + piece.length <= limit) {
+          line += ' ' + piece;
+        } else {
+          lines.push(line);
+          line = piece;
+        }
+      }
+    }
+    if (line) lines.push(line);
+  }
+
+  return lines;
+}
+
+
+/**
+ * Размер текстовой плашки: длинный текст переносится, ширина не растёт.
+ *
+ * Перебираем, во сколько строк плашку сверстать, и берём вариант с наименьшей
+ * площадью (при равенстве — с меньшим числом строк): «одна широкая строка» и
+ * «три узких» дают разную площадь, а для схемы выгоднее компактная плашка.
+ *
+ * `minWidth` — нижняя граница ширины (комментарий не уже 100 px),
+ * `maxWidth` — верхняя: шире плашку не делаем ни при каком тексте.
+ */
+export function textBlockSize(text, options = {}) {
+  const charWidth  = options.charWidth  || LABEL_CHAR_WIDTH;
+  const lineHeight = options.lineHeight || LAYOUT.labelLineHeight;
+  const padX       = options.paddingX   || 0;
+  const padY       = options.paddingY   || 0;
+  const minWidth   = options.minWidth   || 0;
+  const maxWidth   = options.maxWidth   || LAYOUT.edgeLabelMaxWidth;
+
+  const perLineMax = Math.max(1, Math.floor((maxWidth - 2 * padX) / charWidth));
+  const source = String(text === null || text === undefined ? '' : text);
+
+  // Перебираем ширину переноса, а не число строк: так слово, которое влезает
+  // целиком, никогда не рвётся посередине («тестовы / й текст»). Режем по
+  // символам только если самое длинное слово шире предела.
+  const words = source.split(/\s+/).filter(Boolean);
+  const longestWord = words.reduce((acc, word) => Math.max(acc, word.length), 1);
+  const firstPerLine = longestWord > perLineMax ? 1 : Math.min(longestWord, perLineMax);
+
+  let best = null;
+  for (let perLine = firstPerLine; perLine <= perLineMax; perLine++) {
+    const wrapped = wrapLines(source, perLine);
+    const longest = wrapped.reduce((acc, line) => Math.max(acc, line.length), 1);
+    const width  = Math.max(minWidth, Math.ceil(longest * charWidth) + 2 * padX);
+    const height = wrapped.length * lineHeight + 2 * padY;
+    const area = width * height;
+
+    if (!best || area < best.area - 0.5 ||
+        (Math.abs(area - best.area) <= 0.5 && wrapped.length < best.lines)) {
+      best = { area, width, height, lines: wrapped.length };
+    }
+  }
+
+  return { width: best.width, height: best.height, lines: best.lines };
+}
+
+
+/**
+ * Размер текстовой аннотации по её тексту.
+ *
+ * Раньше рамка комментария была фиксированной (100×30), и текст длиннее
+ * «Заказ собран» либо вылезал за рамку, либо обрезался: bpmn.io рисует
+ * аннотацию строго по `dc:Bounds`. Комментарий верстается «широко» — до
+ * `textAnnotationMaxWidth`, а не по минимуму площади: узкая высокая плашка
+ * читается хуже и растит пул в высоту.
+ */
+export function annotationSize(text) {
+  const padX = LAYOUT.textAnnotationPaddingX;
+  const padY = LAYOUT.textAnnotationPaddingY;
+  const perLine = Math.max(4,
+    Math.floor((LAYOUT.textAnnotationMaxWidth - 2 * padX) / LABEL_CHAR_WIDTH));
+
+  const lines = wrapLines(text, perLine);
+  const longest = lines.reduce((acc, line) => Math.max(acc, line.length), 1);
+
+  return {
+    width: Math.min(LAYOUT.textAnnotationMaxWidth,
+      Math.max(LAYOUT.textAnnotationWidth,
+        Math.ceil(longest * LABEL_CHAR_WIDTH) + 2 * padX)),
+    height: Math.max(LAYOUT.textAnnotationHeight,
+      lines.length * LAYOUT.textAnnotationLineHeight + 2 * padY),
+    lines: lines.length,
+  };
+}
+
+
+/** Размер плашки подписи потока (подпись ветки/условия на стрелке). */
+export function edgeLabelSize(text) {
+  return textBlockSize(text, {
+    lineHeight: LAYOUT.labelLineHeight,
+    paddingX:   LAYOUT.edgeLabelPaddingX,
+    paddingY:   LAYOUT.edgeLabelPaddingY,
+    maxWidth:   LAYOUT.edgeLabelMaxWidth,
+  });
+}
+
+
+/** Размер плашки подписи шлюза (bpmn.io рисует её над ромбом). */
+export function gatewayLabelSize(text) {
+  return textBlockSize(text, {
+    lineHeight: LAYOUT.labelLineHeight,
+    paddingX:   2,
+    paddingY:   1,
+    maxWidth:   LAYOUT.gatewayLabelMaxWidth,
+  });
+}
+
+
+
+/**
+ * Сторона артефакта, на которой bpmn.io рисует его подпись.
+ *
+ * У объекта данных и базы данных подпись стоит под фигурой, поэтому линия,
+ * входящая в нижнюю грань, идёт прямо по тексту («Заказ» перечёркивался
+ * стрелкой). У комментария текст внутри рамки — запрещённых сторон нет.
+ */
+export function artifactLabelSide(tag) {
+  if (tag === 'dataObjectReference' || tag === 'dataStoreReference') return 'b';
+  return null;
+}
+
+const SIDES = ['l', 'r', 't', 'b'];
+
+function sidePoint(box, side) {
+  if (side === 'l') return [box.x, box.y + box.height / 2];
+  if (side === 'r') return [box.x + box.width, box.y + box.height / 2];
+  if (side === 't') return [box.x + box.width / 2, box.y];
+  return [box.x + box.width / 2, box.y + box.height];
+}
+
+function isVerticalSide(side) {
+  return side === 't' || side === 'b';
+}
+
+function centerOf(box) {
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+/** Сторона `box`, обращённая к точке `point`. */
+function facingSide(box, point) {
+  const [cx, cy] = centerOf(box);
+  const dx = point[0] - cx;
+  const dy = point[1] - cy;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'r' : 'l';
+  return dy >= 0 ? 'b' : 't';
+}
+
+/** Ближайшая к `otherBox` сторона `box`, кроме запрещённой. */
+function nearestSide(box, otherBox, forbidden) {
+  const [ox, oy] = centerOf(otherBox);
+  let best = null;
+  for (const side of SIDES) {
+    if (side === forbidden) continue;
+    const [px, py] = sidePoint(box, side);
+    const distance = Math.abs(px - ox) + Math.abs(py - oy);
+    if (!best || distance < best.distance) best = { side, distance };
+  }
+  return best ? best.side : 'l';
+}
+
+/** Убирает повторы и средние точки на прямой: три отрезка вместо одного не нужны. */
+export function simplifyWaypoints(points) {
+  const result = [];
+  for (const point of points) {
+    const last = result[result.length - 1];
+    if (last && Math.abs(last[0] - point[0]) < 0.01 && Math.abs(last[1] - point[1]) < 0.01) {
+      continue;
+    }
+    result.push(point);
+  }
+
+  let index = 1;
+  while (index < result.length - 1) {
+    const prev = result[index - 1];
+    const current = result[index];
+    const next = result[index + 1];
+    const sameX = Math.abs(prev[0] - current[0]) < 0.01 && Math.abs(current[0] - next[0]) < 0.01;
+    const sameY = Math.abs(prev[1] - current[1]) < 0.01 && Math.abs(current[1] - next[1]) < 0.01;
+    if (sameX || sameY) result.splice(index, 1);
+    else index++;
+  }
+
+  return result;
+}
+
+
+function routeAssoc(exit, exitSide, anchor, anchorSide) {
+  if (isVerticalSide(exitSide) && isVerticalSide(anchorSide)) {
+    const midY = (exit[1] + anchor[1]) / 2;
+    return simplifyWaypoints([exit, [exit[0], midY], [anchor[0], midY], anchor]);
+  }
+  if (!isVerticalSide(exitSide) && !isVerticalSide(anchorSide)) {
+    const midX = (exit[0] + anchor[0]) / 2;
+    return simplifyWaypoints([exit, [midX, exit[1]], [midX, anchor[1]], anchor]);
+  }
+  if (isVerticalSide(exitSide)) {
+    return simplifyWaypoints([exit, [exit[0], anchor[1]], anchor]);
+  }
+  return simplifyWaypoints([exit, [anchor[0], exit[1]], anchor]);
+}
+
+
+/**
+ * Трасса ассоциации «узел ↔ артефакт».
+ *
+ * Отличие от `simpleWaypoints`: в артефакт (и из артефакта) входим не с той
+ * стороны, где нарисована его подпись, — иначе подпись и стрелка делят одно
+ * место. Если артефактов на концах нет, поведение прежнее.
+ */
+export function assocWaypoints(source, target) {
+  const s = boundsOf(source);
+  const t = boundsOf(target);
+
+  const sourceLabelSide = artifactLabelSide(source.tag);
+  const targetLabelSide = artifactLabelSide(target.tag);
+
+  let exitSide;
+  let anchorSide;
+
+  if (targetLabelSide && !sourceLabelSide) {
+    anchorSide = nearestSide(t, s, targetLabelSide);
+    exitSide   = facingSide(s, sidePoint(t, anchorSide));
+  } else if (sourceLabelSide && !targetLabelSide) {
+    exitSide   = nearestSide(s, t, sourceLabelSide);
+    anchorSide = facingSide(t, sidePoint(s, exitSide));
+  } else {
+    exitSide   = facingSide(s, centerOf(t));
+    anchorSide = facingSide(t, centerOf(s));
+  }
+
+  return routeAssoc(sidePoint(s, exitSide), exitSide,
+                    sidePoint(t, anchorSide), anchorSide);
+}
+
+
+/** Габарит фигуры: из DI, иначе — стандартный размер по тегу. */
 export function boundsOf(node) {
-  const size = sizeFor(node.tag, node.name);
+  const size = sizeFor(node.tag);
   const b = node.bounds || { x: 0, y: 0 };
   return {
     x: b.x, y: b.y,

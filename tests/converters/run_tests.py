@@ -284,14 +284,31 @@ def overlap_area(first, second):
 LABEL_TAGS = ('task', 'manualTask', 'userTask', 'serviceTask', 'scriptTask',
               'sendTask', 'receiveTask', 'businessRuleTask', 'callActivity')
 
-# Оценка ширины символа и обязательный запас внутри фигуры (как в
-# definitions.js: LABEL_CHAR_WIDTH / TASK_LABEL_PADDING).
+# Артефакты: объекты данных и комментарии живут внутри пула рядом с задачей,
+# база данных — намеренно под пулом (`dataStoreBelow`), её в проверку рамки не
+# берём. Межпуловые message flow по стандарту рисуются прямой линией.
+ARTIFACT_TAGS = ('textAnnotation', 'dataObjectReference', 'dataStoreReference')
+FRAME_TAGS = ('participant', 'lane')
+
+# Артефакты, которые обязаны лежать внутри пула своего процесса: база данных
+# стоит намеренно под пулом (`dataStoreBelow`), поэтому её здесь нет.
+ARTIFACTS_IN_POOL = ('textAnnotation', 'dataObjectReference')
+
+# Оценка ширины символа и перенос внутри фигуры: те же числа, что в
+# definitions.js (LABEL_CHAR_WIDTH) и layoutConfig.js (labelLineHeight).
 LABEL_CHAR_WIDTH = 6.8
 LABEL_MIN_MARGIN = 8
+LABEL_LINE_HEIGHT = 15
 
 
 def label_problems(xml):
-    """Подписи, которые не влезают в свою фигуру: [(id, имя, ширина, нужно)]."""
+    """Подписи, которые не влезают в свою фигуру даже с переносом.
+
+    Ширина задачи — стандартная (100 px, как в bpmn.io): длинная подпись
+    переносится внутри фигуры, а не растягивает её. Поэтому проверяем не
+    «сколько нужно по ширине», а «сколько строк получится и влезают ли они
+    по высоте».
+    """
     root = ET.fromstring(xml.encode('utf-8'))
     elements = model_elements(root)
     rects = di_rects(root)
@@ -301,9 +318,11 @@ def label_problems(xml):
         tag, name = elements.get(element_id) or ('', '')
         if tag not in LABEL_TAGS or not name:
             continue
-        needed = len(name) * LABEL_CHAR_WIDTH + LABEL_MIN_MARGIN
-        if needed > rect[2]:
-            problems.append((element_id, name, rect[2], needed))
+        per_line = max(1, int((rect[2] - 2 * LABEL_MIN_MARGIN) / LABEL_CHAR_WIDTH))
+        lines = -(-len(name) // per_line)
+        needed = lines * LABEL_LINE_HEIGHT + LABEL_MIN_MARGIN
+        if needed > rect[3]:
+            problems.append((element_id, name, rect[3], needed))
     return problems
 
 
@@ -379,7 +398,19 @@ def check_layout():
         print('  FAIL есть схемы с наложениями')
         return 1
 
-    return check_labels(paths)
+    failed = check_labels(paths)
+    if failed:
+        return failed
+    failed = check_edges(paths)
+    if failed:
+        return failed
+    failed = check_artifacts(paths)
+    if failed:
+        return failed
+    failed = check_edge_labels(paths)
+    if failed:
+        return failed
+    return check_pools(paths)
 
 
 def check_labels(paths):
@@ -408,14 +439,397 @@ def check_labels(paths):
         if problems:
             failed += 1
             print('  FAIL %s: подписи не влезают (%d):' % (name, len(problems)))
-            for element_id, text, width, needed in problems[:5]:
-                print('        %s «%s»: ширина %.0f, нужно %.0f' %
-                      (element_id, text, width, needed))
+            for element_id, text, height, needed in problems[:5]:
+                print('        %s «%s»: высота %.0f, нужно %.0f' %
+                      (element_id, text, height, needed))
         else:
             print('  ok   %s: подписи влезают' % name)
 
     if failed:
         print('  FAIL есть задачи с обрезанными подписями')
+        return 1
+    return 0
+
+
+def edge_problems(xml):
+    """Наклонные сегменты потоков: [(id ребра, точка, точка)].
+
+    Стрелка в автораскладке строится из середин сторон, и если фигуры в ряду
+    выровнены по низу (а высоты разные), прямой отрезок выходит наклонным. Для
+    sequence flow это дефект раскладки: bpmn.io рисует такой отрезок как есть.
+    Межпуловые message flow исключены — там прямая линия уместна.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    message_flows = set(elem.get('id') for elem in root.iter(MODEL_NS + 'messageFlow'))
+
+    problems = []
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        edge_id = edge.get('bpmnElement')
+        if not edge_id or edge_id in message_flows:
+            continue
+        points = [(float(point.get('x', 0) or 0), float(point.get('y', 0) or 0))
+                  for point in edge.iter(DI_NS + 'waypoint')]
+        for index in range(len(points) - 1):
+            (x1, y1), (x2, y2) = points[index], points[index + 1]
+            if abs(x1 - x2) > 0.5 and abs(y1 - y2) > 0.5:
+                problems.append((edge_id, (x1, y1), (x2, y2)))
+                break
+    return problems
+
+
+def artifact_problems(xml):
+    """Артефакты вне своей рамки и поверх фигур: [(описание, причина)].
+
+    Комментарий и объект данных стоят над задачей, то есть в резерве ряда: если
+    резерв не учтён в рамке пула (или в полосе дорожки), артефакт оказывается
+    поверх соседней дорожки и границы пула — так выглядел комментарий с
+    `y = -26` над пулом.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+
+    # владелец артефакта — узел на другом конце ассоциации
+    owners = {}
+    for assoc in root.iter(MODEL_NS + 'association'):
+        for owner_ref, artifact_ref in ((assoc.get('sourceRef'), assoc.get('targetRef')),
+                                        (assoc.get('targetRef'), assoc.get('sourceRef'))):
+            if not owner_ref or not artifact_ref:
+                continue
+            if (elements.get(artifact_ref) or ('', ''))[0] not in ARTIFACT_TAGS:
+                continue
+            owners[artifact_ref] = owner_ref
+
+    frames = [(element_id, rect) for element_id, rect in rects.items()
+              if (elements.get(element_id) or ('', ''))[0] == 'participant']
+
+    nodes = []
+    for element_id, rect in rects.items():
+        tag = (elements.get(element_id) or ('', ''))[0]
+        if not tag or tag in FRAME_TAGS or tag in ARTIFACT_TAGS:
+            continue
+        if tag in LAYOUT_SKIP_TAGS:
+            continue
+        nodes.append((element_id, rect))
+
+    artifacts = [(element_id, rect) for element_id, rect in rects.items()
+                 if (elements.get(element_id) or ('', ''))[0] in ARTIFACT_TAGS]
+
+    problems = []
+    for element_id, rect in artifacts:
+        tag = (elements.get(element_id) or ('', ''))[0]
+        x, y, width, height = rect
+
+        if tag != 'dataStoreReference':
+            owner_rect = rects.get(owners.get(element_id) or '')
+            if owner_rect:
+                cx = owner_rect[0] + owner_rect[2] / 2.0
+                cy = owner_rect[1] + owner_rect[3] / 2.0
+                for _, frame in frames:
+                    fx, fy, fw, fh = frame
+                    if not (fx <= cx <= fx + fw and fy <= cy <= fy + fh):
+                        continue
+                    if (x < fx - 0.5 or y < fy - 0.5 or
+                            x + width > fx + fw + 0.5 or y + height > fy + fh + 0.5):
+                        problems.append((describe(element_id, elements),
+                                         'вне пула (%.0f,%.0f %.0fx%.0f)' %
+                                         (x, y, width, height)))
+                    break
+
+        for node_id, node_rect in nodes:
+            if overlap_area(rect, node_rect) > 0:
+                problems.append((describe(element_id, elements),
+                                 'накладывается на %s' % describe(node_id, elements)))
+
+        for other_id, other_rect in artifacts:
+            if other_id <= element_id:
+                continue
+            if overlap_area(rect, other_rect) > 0:
+                problems.append((describe(element_id, elements),
+                                 'накладывается на %s' % describe(other_id, elements)))
+    return problems
+
+
+def check_edges(paths):
+    """Сегменты потоков должны быть ортогональны: без наклонных стрелок."""
+    print('')
+    print('4. стрелки BPMN ортогональны (нет наклонных сегментов)')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = edge_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: наклонные сегменты (%d):' % (name, len(problems)))
+            for edge_id, first, second in problems[:5]:
+                print('        %s: %.1f,%.1f → %.1f,%.1f' %
+                      ((edge_id,) + first + second))
+        else:
+            print('  ok   %s: стрелки ортогональны' % name)
+
+    if failed:
+        print('  FAIL есть наклонные стрелки')
+        return 1
+    return 0
+
+
+def check_artifacts(paths):
+    """Артефакты должны стоять в своей рамке и не перекрывать фигуры."""
+    print('')
+    print('5. артефакты BPMN в своей рамке и не поверх фигур')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = artifact_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: артефакты не на месте (%d):' % (name, len(problems)))
+            for artifact, reason in problems[:5]:
+                print('        %s — %s' % (artifact, reason))
+        else:
+            print('  ok   %s: артефакты на месте' % name)
+
+    if failed:
+        print('  FAIL есть артефакты вне рамки или поверх фигур')
+        return 1
+    return 0
+
+
+def inside(rect, outer, tolerance=1.0):
+    """Прямоугольник целиком внутри другого (с допуском на округление)."""
+    x, y, width, height = rect
+    ox, oy, ow, oh = outer
+    return (x >= ox - tolerance and y >= oy - tolerance
+            and x + width <= ox + ow + tolerance
+            and y + height <= oy + oh + tolerance)
+
+
+def participant_rects(root, rects):
+    """{id процесса: рамка его пула}."""
+    result = {}
+    for participant in root.iter(MODEL_NS + 'participant'):
+        process_id = participant.get('processRef')
+        rect = rects.get(participant.get('id'))
+        if process_id and rect:
+            result[process_id] = rect
+    return result
+
+
+def node_owners(root):
+    """{id фигуры: id процесса}, чтобы понять, чей это sequence flow."""
+    result = {}
+    for process in root.iter(MODEL_NS + 'process'):
+        for child in process.iter():
+            if child.get('id'):
+                result[child.get('id')] = process.get('id')
+    return result
+
+
+def flow_ends(root):
+    """{id потока: (sourceRef, targetRef)}."""
+    result = {}
+    for flow in root.iter(MODEL_NS + 'sequenceFlow'):
+        result[flow.get('id')] = (flow.get('sourceRef'), flow.get('targetRef'))
+    return result
+
+
+def edge_label_problems(xml):
+    """Плашки подписей потоков: [(id ребра, причина)].
+
+    Три беды разом: подпись нулевого размера (bpmn.io ломает такой текст по
+    буквам), подпись, налезающая на фигуру — «да» поверх задачи или поверх
+    соседней подписи, и подпись, выехавшая за рамку своего пула. Место под
+    плашку раскладка обязана раздвинуть.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+
+    # Контейнер-подпроцесс — не препятствие: его внутренние фигуры проверяются
+    # отдельно, а пустая часть рамки подписи не мешает.
+    obstacles = FRAME_TAGS + ('subProcess',)
+    nodes = [(element_id, rect) for element_id, rect in rects.items()
+             if (elements.get(element_id) or ('', ''))[0]
+             and (elements.get(element_id) or ('', ''))[0] not in obstacles]
+
+    pools = participant_rects(root, rects)
+    owners = node_owners(root)
+    ends = flow_ends(root)
+
+    problems = []
+    labels = []
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        edge_id = edge.get('bpmnElement') or '?'
+        label = None
+        for label_tag in edge.iter(DI_NS + 'BPMNLabel'):
+            bounds = label_tag.find(DC_NS + 'Bounds')
+            if bounds is not None:
+                label = (float(bounds.get('x', 0) or 0), float(bounds.get('y', 0) or 0),
+                         float(bounds.get('width', 0) or 0), float(bounds.get('height', 0) or 0))
+        if label is None:
+            continue
+        if label[2] <= 0 or label[3] <= 0:
+            problems.append((edge_id, 'подпись нулевого размера (%.0f×%.0f)' %
+                             (label[2], label[3])))
+            continue
+
+        for node_id, node_rect in nodes:
+            if overlap_area(label, node_rect) > 0:
+                problems.append((edge_id, 'подпись накладывается на %s' %
+                                 describe(node_id, elements)))
+
+        source, target = ends.get(edge_id) or (None, None)
+        owner = owners.get(source) if source else None
+        if owner and owner == owners.get(target) and owner in pools:
+            if not inside(label, pools[owner]):
+                problems.append((edge_id, 'подпись выходит за пул %s' % owner))
+
+        labels.append((edge_id, label))
+
+    for index, (first_id, first_rect) in enumerate(labels):
+        for second_id, second_rect in labels[index + 1:]:
+            if first_id == second_id:
+                continue
+            if overlap_area(first_rect, second_rect) > 0:
+                problems.append((first_id, 'подпись накладывается на подпись потока %s' %
+                                 second_id))
+    return problems
+
+
+def check_edge_labels(paths):
+    """Подписи потоков должны иметь размер и не налезать на фигуры."""
+    print('')
+    print('6. подписи потоков BPMN на своём месте')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = edge_label_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: подписи потоков не на месте (%d):' % (name, len(problems)))
+            for edge_id, reason in problems[:5]:
+                print('        %s — %s' % (edge_id, reason))
+        else:
+            print('  ok   %s: подписи потоков не пересекают фигуры' % name)
+
+    if failed:
+        print('  FAIL есть подписи потоков поверх фигур или нулевого размера')
+        return 1
+    return 0
+
+
+# Узлы процесса: если они есть, у процесса должен быть пул (participant).
+PROCESS_NODE_TAGS = ('startEvent', 'endEvent', 'intermediateThrowEvent',
+                     'intermediateCatchEvent', 'boundaryEvent', 'task',
+                     'manualTask', 'userTask', 'serviceTask', 'scriptTask',
+                     'sendTask', 'receiveTask', 'businessRuleTask', 'callActivity',
+                     'subProcess', 'exclusiveGateway', 'parallelGateway',
+                     'inclusiveGateway', 'eventBasedGateway', 'complexGateway')
+
+
+def pool_problems(xml):
+    """Беды с пулами: [описание].
+
+    Раньше collaboration создавался только при наличии дорожек, и схема без
+    ролей рисовалась фигурами без рамки — «пул не отрисовался». Теперь пул
+    обязан быть у каждого процесса с фигурами и накрывать их все.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+    pools = participant_rects(root, rects)
+    owners = node_owners(root)
+
+    problems = []
+    for process in root.iter(MODEL_NS + 'process'):
+        process_id = process.get('id')
+        nodes = [(child.get('id'), child.tag.replace(MODEL_NS, ''))
+                 for child in process.iter()
+                 if child.tag.replace(MODEL_NS, '') in PROCESS_NODE_TAGS
+                 and child.get('id')]
+
+        if not nodes:
+            continue
+        if process_id not in pools:
+            problems.append('нет пула у процесса %s' % process_id)
+            continue
+
+        pool = pools[process_id]
+        for node_id, node_tag in nodes:
+            rect = rects.get(node_id)
+            if rect and not inside(rect, pool, tolerance=0.5):
+                problems.append('фигура %s %s выходит за пул %s' %
+                                (node_tag, node_id, process_id))
+
+        for element_id, rect in rects.items():
+            tag = (elements.get(element_id) or ('', ''))[0]
+            if tag not in ARTIFACTS_IN_POOL:
+                continue
+            if owners.get(element_id) != process_id:
+                continue
+            if not inside(rect, pool, tolerance=0.5):
+                problems.append('%s %s выходит за пул %s' % (tag, element_id, process_id))
+    return problems
+
+
+def check_pools(paths):
+    """У каждого процесса с фигурами должен быть нарисован пул."""
+    print('')
+    print('7. пул BPMN нарисован у каждого процесса')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = pool_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: пул не на месте (%d):' % (name, len(problems)))
+            for reason in problems[:5]:
+                print('        %s' % reason)
+        else:
+            print('  ok   %s: пул на месте' % name)
+
+    if failed:
+        print('  FAIL есть процессы без пула или фигуры вне пула')
         return 1
     return 0
 

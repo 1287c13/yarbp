@@ -14,6 +14,7 @@ export const LAYOUT = Object.freeze({
   dataObjectWidth:     36,
   dataObjectHeight:    50,
   dataObjectGap:       12.0,
+  dataObjectEntryCorridor: 10.0,
   artifactLabelSpace:  20.0,
   groupPadding:        26.0,
 
@@ -24,6 +25,10 @@ export const LAYOUT = Object.freeze({
   textAnnotationAbove: 32.0,
   textAnnotationWidth: 100,
   textAnnotationHeight: 30,
+  textAnnotationMaxWidth: 240,
+  textAnnotationLineHeight: 15,
+  textAnnotationPaddingX: 10,
+  textAnnotationPaddingY: 8,
 
   endEventRightMargin: 12.5,
 
@@ -35,5 +40,16 @@ export const LAYOUT = Object.freeze({
   edgeLabelOffsetX: 14,
   edgeLabelOffsetY: 8,
 
-  gatewayLabelAbove: 16,
+  // Подписи потоков: длинный текст переносим, а не растягиваем схему вширь.
+  // `edgeLabelMaxWidth` — предел плашки, `edgeLabelGap` — зазор до линии,
+  // `edgeLabelGapX` — минимальный запас слева/справа в промежутке между фигурами.
+  edgeLabelMaxWidth:      140,
+  edgeLabelPaddingX:      4,
+  edgeLabelPaddingY:      2,
+  edgeLabelGap:           6,
+  edgeLabelGapX:          10,
+  labelLineHeight:        15,
+
+  gatewayLabelMaxWidth:   120,
+  gatewayLabelAbove:      8,
 });

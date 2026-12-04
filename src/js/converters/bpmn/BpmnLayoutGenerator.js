@@ -2,7 +2,38 @@
 
 import { LAYOUT } from './layoutConfig.js';
 import { sizeFor } from '../shared/bpmnModel/definitions.js';
-import { findAssocOwner } from './layoutUtils.js';
+import {
+  findAssocOwner, annotationSize,
+  edgeLabelSize, gatewayLabelSize, simplifyWaypoints,
+} from './layoutUtils.js';
+
+/**
+ * Пересечение прямоугольников с ненулевой площадью (касание — не пересечение).
+ */
+function overlaps(first, second) {
+  const dx = Math.min(first.x + first.width, second.x + second.width) -
+    Math.max(first.x, second.x);
+  const dy = Math.min(first.y + first.height, second.y + second.height) -
+    Math.max(first.y, second.y);
+  return dx > 0.5 && dy > 0.5;
+}
+
+
+/**
+ * Страховка от наклонных стрелок: прямой отрезок между двумя точками, у которых
+ * различаются и x, и y, разворачивается в ортогональный обход через середину.
+ * Такой отрезок получается у обратного потока (цель левее источника) и при
+ * ручной геометрии через `.х`/`.у` — наклонная стрелка в схеме читается как
+ * «сломанная» раскладка.
+ */
+function orthogonalize(waypoints) {
+  if (!waypoints || waypoints.length !== 2) return waypoints;
+  const [[x1, y1], [x2, y2]] = waypoints;
+  if (Math.abs(x1 - x2) < 0.01 || Math.abs(y1 - y2) < 0.01) return waypoints;
+  const mid = (y1 + y2) / 2;
+  return [[x1, y1], [x1, mid], [x2, mid], [x2, y2]];
+}
+
 
 export class BpmnLayoutGenerator {
   constructor(model) {
@@ -81,6 +112,11 @@ export class BpmnLayoutGenerator {
     this.resolveColumnOverlaps(this.repr);
     for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
 
+    // Подпись потока должна влезать в промежуток между фигурами: раздвигаем
+    // столбцы, а не растягиваем фигуры.
+    this.spreadForFlowLabels(this.repr, null);
+    for (const sp of this.subprocesses) this.spreadForFlowLabels(sp.repr, sp.id);
+
     this.attachBoundaryParams(this.repr);
     for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
 
@@ -114,7 +150,6 @@ export class BpmnLayoutGenerator {
   collectArtifactsAbove(process) {
     const DATA_H = LAYOUT.dataObjectHeight;
     const DATA_GAP = LAYOUT.dataObjectAbove;
-    const TA_H = LAYOUT.textAnnotationHeight;
     const TA_GAP = LAYOUT.textAnnotationAbove;
 
     for (const ref of process.dataObjectRefs) {
@@ -131,8 +166,11 @@ export class BpmnLayoutGenerator {
         if (!ta) continue;
         const owner = this.nodesById.get(assoc.sourceRef);
         if (!owner) continue;
+        // Резерв считается по фактической высоте комментария: рамка размера
+        // текста выше прежних 30 px, и фиксированный резерв оставлял её без
+        // места — она уезжала за верхнюю границу пула.
         const cur = this.artifactsAboveTask.get(owner.id) || 0;
-        this.artifactsAboveTask.set(owner.id, cur + TA_H + TA_GAP);
+        this.artifactsAboveTask.set(owner.id, cur + annotationSize(ta.text).height + TA_GAP);
       }
     }
   }
@@ -447,6 +485,56 @@ export class BpmnLayoutGenerator {
     }
 
     this.updateGrid(this.grid, paramsList);
+
+    // Подписи потоков и шлюзов живут в полосе ряда: без резерва плашка
+    // уезжает в соседний ряд или за верхнюю границу пула.
+    this.applyLabelReserves(paramsList);
+  }
+
+
+  /**
+   * Резерв под подписи внутри ряда.
+   *
+   * Подпись потока висит над линией, подпись шлюза — над ромбом; обе лежат
+   * выше фигур, и их место обязано быть в высоте клетки. Резерв добавляется к
+   * высоте ряда, а фигура остаётся прижатой к низу клетки — свободное место
+   * оказывается как раз над ней (см. `calcElemsCoords`).
+   */
+  applyLabelReserves(paramsList) {
+    const reserves = new Map();
+
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      // только «горизонтальные» потоки: подпись садится в промежуток между
+      // столбцами того же ряда
+      if (!source || !target) continue;
+      if (source.r !== target.r || (target.c || 0) <= (source.c || 0)) continue;
+      const need = edgeLabelSize(elem.name).height + LAYOUT.edgeLabelGap;
+      reserves.set(source.r, Math.max(reserves.get(source.r) || 0, need));
+    }
+
+    for (const [id, elem] of this.repr) {
+      if (!elem.name || !this.isGatewayId(id)) continue;
+      const p = this.elemParams.get(id);
+      if (!p) continue;
+      const need = gatewayLabelSize(elem.name).height + LAYOUT.gatewayLabelAbove;
+      reserves.set(p.r, Math.max(reserves.get(p.r) || 0, need));
+    }
+
+    let changed = false;
+    for (const p of paramsList) {
+      const need = reserves.get(p.r) || 0;
+      const labelsH = Math.max(0, need - LAYOUT.visualIndent);
+      if (labelsH <= 0 || (p.labelsH || 0) >= labelsH) continue;
+      p.labelsH = labelsH;
+      p.h = (p.realH || 0) + (p.artifactsH || 0) + labelsH;
+      changed = true;
+    }
+
+    if (changed) this.updateGrid(this.grid, paramsList);
+    return changed;
   }
 
   calcElementGridParams(elem, lane, processId) {
@@ -465,7 +553,7 @@ export class BpmnLayoutGenerator {
       }
     }
 
-    const size = sizeFor(elem.tag, elem.name);
+    const size = sizeFor(elem.tag);
     const artifactsH = this.artifactsAboveTask.get(elem.id) || 0;
 
     const realH = subprocessHeight || size.height;
@@ -478,6 +566,7 @@ export class BpmnLayoutGenerator {
       h: realH + artifactsH,
       realH,
       artifactsH,
+      labelsH: 0,
       p: processId || null,
       node: elem.node,
     };
@@ -514,6 +603,11 @@ export class BpmnLayoutGenerator {
     return this.laneIndexById.get(node.laneId) || 1;
   }
 
+  /** Сколько места нужно над фигурой: артефакты и подписи внутри ряда. */
+  reserveAbove(params) {
+    return (params.artifactsH || 0) + (params.labelsH || 0);
+  }
+
   attachBoundaryParams(repr) {
     for (const [id, elem] of repr) {
       if (elem.tag !== 'boundaryEvent') continue;
@@ -532,7 +626,7 @@ export class BpmnLayoutGenerator {
         w: LAYOUT.boundarySize,
         h: LAYOUT.boundarySize,
         realH: LAYOUT.boundarySize,
-        c: owner.c, r: owner.r, node: elem.node,
+        c: owner.c, r: owner.r, p: owner.p || null, node: elem.node,
       });
     }
   }
@@ -540,12 +634,17 @@ export class BpmnLayoutGenerator {
   attachNodeLabels(repr) {
     for (const [id, elem] of repr) {
       if (!this.isGatewayId(id)) continue;
+      if (!elem.name) continue;      // безымянному шлюзу подпись в DI не нужна
       const p = this.elemParams.get(id);
       if (!p) continue;
-      const h = p.realH || p.h;
+      // bpmn.io рисует подпись шлюза над ромбом и уважает заданные `dc:Bounds`:
+      // пишем настоящую рамку, иначе текст ломается по буквам в узкую полоску.
+      const size = gatewayLabelSize(elem.name);
       elem.node.labelPos = {
-        x: p.x + p.w / 2,
-        y: p.y - LAYOUT.gatewayLabelAbove,
+        x: p.x + p.w / 2 - size.width / 2,
+        y: p.y - LAYOUT.gatewayLabelAbove - size.height,
+        width: size.width,
+        height: size.height,
       };
     }
   }
@@ -563,13 +662,21 @@ export class BpmnLayoutGenerator {
       }
     }
 
-    // Ряды, где у кого-то есть артефакты: весь ряд выравниваем по низу, чтобы события и задачи стояли на одной линии, а не…
-    const rowsWithArtifacts = new Set();
-    for (const p of this.elemParams.values()) {
-      if (!p.artifactsH) continue;
-      if ((p.p || null) !== (processId || null)) continue;
-      if (!repr.has(p.id)) continue;
-      rowsWithArtifacts.add(p.r);
+    // Ряд, в котором у кого-то есть артефакты, раньше выравнивался по НИЗУ
+    // фигур: низ события (36) и задачи (80) совпадал, а центры расходились на
+    // половину разницы высот — и поток между ними рисовался наклонной линией.
+    // Выравниваем по центру общей полосы ряда: горизонтальная стрелка остаётся
+    // горизонтальной при любой разнице высот фигур.
+    const rowRealH = new Map();
+    for (const [id, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+      if (elem.tag === 'boundaryEvent') continue;
+      const rowParams = this.elemParams.get(id);
+      if (!rowParams) continue;
+      if ((rowParams.p || null) !== (processId || null)) continue;
+      const realH = rowParams.realH || rowParams.h;
+      rowRealH.set(rowParams.r, Math.max(rowRealH.get(rowParams.r) || 0, realH));
     }
 
     for (const [id, elem] of repr) {
@@ -586,15 +693,14 @@ export class BpmnLayoutGenerator {
       const accumulatedHeight = grid.rows.slice(0, params.r - 1).reduce((a, b) => a + b, 0);
 
       const taskH = params.realH || params.h;
+      const rowH  = Math.max(rowRealH.get(params.r) || 0, taskH);
 
-      // в ряду с артефактами всё резервированное место отдаём наверх, иначе половина уйдёт вниз и подписи вылезут за рамку пула
-      const sortedToBottom = params.artifactsH || rowsWithArtifacts.has(params.r);
-      const verticalOffset = sortedToBottom
-        ? cellHeight - taskH
-        : (cellHeight - taskH) / 2;
+      // центр полосы ряда: снизу клетки остаётся visualIndent, сверху — резерв
+      // под артефакты и такие же visualIndent
+      const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - rowH / 2;
 
       params.x = accumulatedWidth + (cellWidth - params.w) / 2 + subprocessShiftLeft;
-      params.y = accumulatedHeight + verticalOffset + subprocessShiftTop;
+      params.y = rowCenter - taskH / 2 + subprocessShiftTop;
     }
   }
 
@@ -617,11 +723,7 @@ export class BpmnLayoutGenerator {
           [firstWaypoint[0], lastWaypoint[1]],
           lastWaypoint,
         ];
-        this.edgesParams.set(id, {
-          waypoints,
-          label: [firstWaypoint[0] + LAYOUT.edgeLabelOffsetX,
-                  firstWaypoint[1] + LAYOUT.edgeLabelOffsetY],
-        });
+        this.setEdgeParams(id, waypoints, elem);
         continue;
       }
 
@@ -682,13 +784,126 @@ export class BpmnLayoutGenerator {
         waypoints = [firstWaypoint, lastWaypoint];
       }
 
-      const labelX = firstWaypoint[0] + LAYOUT.edgeLabelOffsetX;
-      const labelY = firstWaypoint[1] + LAYOUT.edgeLabelOffsetY;
+      this.setEdgeParams(id, waypoints, elem);
+    }
+  }
 
-      this.edgesParams.set(id, {
-        waypoints,
-        label: [labelX, labelY],
+
+  /**
+   * Трасса потока и плашка его подписи.
+   *
+   * `label` остаётся точкой (её двигает `optimizeLayout`), `labelBox` — полная
+   * рамка для DI: bpmn.io рисует подпись строго по ней.
+   */
+  setEdgeParams(id, waypoints, elem) {
+    const route = simplifyWaypoints(orthogonalize(waypoints));
+    const labelBox = this.placeFlowLabel(elem, route);
+    this.edgesParams.set(id, {
+      waypoints: route,
+      label: labelBox
+        ? [labelBox.x, labelBox.y]
+        : [route[0][0] + LAYOUT.edgeLabelOffsetX, route[0][1] + LAYOUT.edgeLabelOffsetY],
+      labelBox,
+    });
+  }
+
+
+  /**
+   * Место плашки подписи потока.
+   *
+   * Кандидаты в порядке предпочтения: над горизонтальным сегментом по центру
+   * промежутка между фигурами (там плашка ничего не задевает), под трассой,
+   * над трассой и, в крайнем случае, у начала стрелки. Берём первый вариант,
+   * который не налезает ни на фигуры, ни на резерв артефактов над ними.
+   */
+  placeFlowLabel(elem, waypoints) {
+    if (!elem.name) return null;
+
+    const size = edgeLabelSize(elem.name);
+    const box = (x, y) => ({ x, y, width: size.width, height: size.height });
+    const candidates = [];
+
+    for (let i = 0; i + 1 < waypoints.length; i++) {
+      const [x1, y1] = waypoints[i];
+      const [x2, y2] = waypoints[i + 1];
+      if (Math.abs(y1 - y2) > 0.5) continue;              // не горизонталь
+      const left = Math.min(x1, x2);
+      const right = Math.max(x1, x2);
+      if (right - left + 0.5 < size.width) continue;      // плашка не влезает
+      candidates.push(box((left + right) / 2 - size.width / 2,
+                          y1 - LAYOUT.edgeLabelGap - size.height));
+    }
+
+    const xs = waypoints.map(point => point[0]);
+    const ys = waypoints.map(point => point[1]);
+    const middleX = (Math.min(...xs) + Math.max(...xs)) / 2;
+
+    candidates.push(box(middleX - size.width / 2, Math.max(...ys) + LAYOUT.edgeLabelGap));
+    candidates.push(box(middleX - size.width / 2,
+                        Math.min(...ys) - LAYOUT.edgeLabelGap - size.height));
+    candidates.push(box(waypoints[0][0] + LAYOUT.edgeLabelOffsetX,
+                        waypoints[0][1] + LAYOUT.edgeLabelOffsetY));
+
+    const occupied = this.occupiedRects();
+    for (const candidate of candidates) {
+      if (!occupied.some(rect => overlaps(candidate, rect))) return candidate;
+    }
+    return candidates[0];
+  }
+
+
+  /** Прямоугольники, занятые фигурами, их артефактами и подписями шлюзов. */
+  occupiedRects() {
+    const result = [];
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.x === undefined || p.y === undefined) continue;
+      if (p.p) continue;      // содержимое подпроцесса живёт в своих координатах
+      if (p.spec) continue;   // дорожки и laneSet
+      const above = this.artifactsAboveTask.get(p.id) || 0;
+      result.push({
+        x: p.x, y: p.y - above,
+        width: p.w || 0,
+        height: (p.realH || p.h || 0) + above,
       });
+      const label = p.node && p.node.labelPos;
+      if (label && label.width) {
+        result.push({ x: label.x, y: label.y, width: label.width, height: label.height });
+      }
+    }
+    return result;
+  }
+
+
+  /**
+   * Раздвигает столбцы под подписи потоков.
+   *
+   * Подпись висит в промежутке между фигурами: если промежуток уже плашки,
+   * сдвигаем весь столбец цели и всё, что правее, — фигуры не растягиваются,
+   * а схема становится шире ровно на столько, чтобы текст не наезжал.
+   */
+  spreadForFlowLabels(repr, processId) {
+    const owner = processId || null;
+
+    for (const [, elem] of repr) {
+      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if ((source.p || null) !== owner || (target.p || null) !== owner) continue;
+      if (source.r !== target.r || (target.c || 0) <= (source.c || 0)) continue;
+      if (source.x === undefined || target.x === undefined) continue;
+
+      const need = edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX;
+      const gap = target.x - (source.x + (source.w || 0));
+      if (gap + 0.5 >= need) continue;
+
+      const dx = need - gap;
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.x === undefined) continue;
+        if ((p.p || null) !== owner) continue;
+        if ((p.c || 0) < (target.c || 0)) continue;
+        p.x += dx;
+      }
     }
   }
 
@@ -970,12 +1185,28 @@ export class BpmnLayoutGenerator {
     for (const p of this.elemParams.values()) {
       if (!p.id) continue;
       if (p.x === undefined || p.y === undefined) continue;
+      if (p.spec) continue;
       const h = p.realH || p.h;
+      // Резерв под артефакты и подписи над фигурой — часть её габарита. Без
+      // него пул обрезал комментарий и плашку подписи сверху.
+      const above = p.p ? 0 : this.reserveAbove(p);
       minX = Math.min(minX, p.x);
-      minY = Math.min(minY, p.y);
+      minY = Math.min(minY, p.y - above);
       maxX = Math.max(maxX, p.x + (p.w || 0));
       maxY = Math.max(maxY, p.y + h);
     }
+
+    // Плашки подписей потоков тоже занимают место: подпись под трассой иначе
+    // остаётся за нижней границей пула.
+    for (const [, edge] of this.edgesParams) {
+      const box = edge.labelBox;
+      if (!box) continue;
+      minX = Math.min(minX, box.x);
+      minY = Math.min(minY, box.y);
+      maxX = Math.max(maxX, box.x + box.width);
+      maxY = Math.max(maxY, box.y + box.height);
+    }
+
     if (minX === Infinity) {
       minX = 0; minY = 0; maxX = 0; maxY = 0;
     }
@@ -1010,6 +1241,10 @@ export class BpmnLayoutGenerator {
     for (const [, edge] of this.edgesParams) {
       edge.waypoints = edge.waypoints.map(([x, y]) => [x + shiftX, y + shiftY]);
       edge.label = [edge.label[0] + shiftX, edge.label[1] + shiftY];
+      if (edge.labelBox) {
+        edge.labelBox.x += shiftX;
+        edge.labelBox.y += shiftY;
+      }
     }
 
     const gridW = (maxX - minX) + 2 * padding;
@@ -1032,7 +1267,12 @@ export class BpmnLayoutGenerator {
           if (!node || node.laneId !== lane.id) continue;
           if (p.y === undefined) continue;
           const h = p.realH || p.h || 0;
-          top = top === null ? p.y : Math.min(top, p.y);
+          // Верх полосы считается вместе с артефактом и подписью: объект данных
+          // и комментарий стоят над задачей, и по прежней формуле они
+          // оказывались в полосе соседней дорожки — «Накладная» висела над
+          // чужой строкой.
+          const above = p.p ? 0 : this.reserveAbove(p);
+          top = top === null ? p.y - above : Math.min(top, p.y - above);
           bottom = bottom === null ? p.y + h : Math.max(bottom, p.y + h);
         }
         return { top, bottom };
@@ -1184,8 +1424,8 @@ export class BpmnLayoutGenerator {
     const e = this.edgesParams.get(flow.id);
     if (e) {
       flow.waypoints = e.waypoints;
-      if (e.label) {
-        flow.labelPos = { x: e.label[0], y: e.label[1] };
+      if (e.labelBox) {
+        flow.labelPos = { ...e.labelBox };
       }
     }
   }

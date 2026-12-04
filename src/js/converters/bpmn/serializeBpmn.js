@@ -4,6 +4,20 @@ import {
 } from '../shared/bpmnModel/definitions.js';
 import { escapeHtml } from '../shared/bpmnModel/utils.js';
 
+/**
+ * `dc:Bounds` подписи.
+ *
+ * Раньше подписи шлюзов и потоков писались как `0×0`: bpmn.io считает такую
+ * рамку нулевой по ширине и ломает текст по буквам, а зарезервированное в
+ * раскладке место не совпадает с нарисованным. Размер считаем по тексту.
+ */
+function labelBounds(pos) {
+  const width  = pos.width  !== undefined ? pos.width  : 0;
+  const height = pos.height !== undefined ? pos.height : 0;
+  return `<dc:Bounds x="${pos.x}" y="${pos.y}" width="${width}" height="${height}" />`;
+}
+
+
 export function serializeBpmn(definitions) {
   const lines = [];
 
@@ -452,7 +466,7 @@ function serializeLaneShape(lane, lines, depth) {
 
 function serializeNodeShape(node, lines, depth) {
   const ind = INDENT.repeat(depth);
-  const size = sizeFor(node.tag, node.name);
+  const size = sizeFor(node.tag);
   const b = node.bounds || { x: 0, y: 0 };
   const width  = b.width  !== undefined ? b.width  : size.width;
   const height = b.height !== undefined ? b.height : size.height;
@@ -469,7 +483,7 @@ function serializeNodeShape(node, lines, depth) {
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${width}" height="${height}" />`);
   if (node.labelPos) {
     lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel>`);
-    lines.push(`${ind}${INDENT}${INDENT}<dc:Bounds x="${node.labelPos.x}" y="${node.labelPos.y}" width="0" height="0" />`);
+    lines.push(`${ind}${INDENT}${INDENT}${labelBounds(node.labelPos)}`);
     lines.push(`${ind}${INDENT}</bpmndi:BPMNLabel>`);
   } else {
     lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel />`);
@@ -514,7 +528,7 @@ function serializeArtifactShape(ref, lines, depth) {
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${width}" height="${height}" />`);
   if (ref.labelPos) {
     lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel>`);
-    lines.push(`${ind}${INDENT}${INDENT}<dc:Bounds x="${ref.labelPos.x}" y="${ref.labelPos.y}" width="0" height="0" />`);
+    lines.push(`${ind}${INDENT}${INDENT}${labelBounds(ref.labelPos)}`);
     lines.push(`${ind}${INDENT}</bpmndi:BPMNLabel>`);
   } else {
     lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel />`);
@@ -531,10 +545,8 @@ function serializeEdge(id, waypoints, lines, depth, withLabel, labelPos) {
     lines.push(`${ind}${INDENT}<di:waypoint x="${x}" y="${y}" />`);
   }
   if (withLabel) {
-    const lx = labelPos ? labelPos.x : 0;
-    const ly = labelPos ? labelPos.y : 0;
     lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel>`);
-    lines.push(`${ind}${INDENT}${INDENT}<dc:Bounds x="${lx}" y="${ly}" width="0" height="0" />`);
+    lines.push(`${ind}${INDENT}${INDENT}${labelBounds(labelPos || { x: 0, y: 0 })}`);
     lines.push(`${ind}${INDENT}</bpmndi:BPMNLabel>`);
   }
   lines.push(`${ind}</bpmndi:BPMNEdge>`);

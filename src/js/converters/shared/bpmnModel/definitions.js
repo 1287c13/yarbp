@@ -24,16 +24,16 @@ export const SIZES = Object.freeze({
   lane:           { width: 600, height: 250 },
 });
 
-// Ширина задачи подгоняется под подпись: внешний просмотрщик рисует текст с переносами, и на фиксированных 100px…
+// Оценка ширины символа подписи: по ней считается перенос текста и размер
+// плашек (комментарий, подпись потока на стрелке, подпись шлюза).
 export const LABEL_CHAR_WIDTH = 6.8;
-export const TASK_LABEL_PADDING = 24;
 
 const TASK_TAGS = new Set([
   'task', 'manualTask', 'userTask', 'serviceTask', 'scriptTask',
   'sendTask', 'receiveTask', 'businessRuleTask', 'callActivity',
 ]);
 
-export function sizeFor(tag, name) {
+export function sizeFor(tag) {
   if (tag === 'startEvent' || tag === 'endEvent' ||
       tag === 'intermediateThrowEvent' || tag === 'intermediateCatchEvent' ||
       tag === 'boundaryEvent') return SIZES.event;
@@ -45,12 +45,13 @@ export function sizeFor(tag, name) {
   if (tag === 'dataStoreReference') return SIZES.dataStoreRef;
   if (tag === 'textAnnotation') return SIZES.textAnnotation;
 
-  const base = SIZES.task;
-  if (!name || !TASK_TAGS.has(tag)) return base;
+  // Ширина задачи — всегда стандартная (100, как в bpmn.io): длинная подпись
+  // переносится внутри фигуры, а не растягивает её и всю схему вширь.
+  return SIZES.task;
+}
 
-  const needed = Math.ceil(String(name).length * LABEL_CHAR_WIDTH) + TASK_LABEL_PADDING;
-  if (needed <= base.width) return base;
-  return { width: needed, height: base.height };
+export function isTaskTag(tag) {
+  return TASK_TAGS.has(tag);
 }
 
 export const TASK_TAG_MAP = Object.freeze({

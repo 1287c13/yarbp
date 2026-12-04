@@ -86,11 +86,11 @@ export function buildModel(ast, options = {}) {
     }
   }
 
-  const needsCollab =
-    definitions.processes.length > 1 ||
-    allTextAnnotations.length > 0 ||
-    allAssociations.length > 0 ||
-    allMessageFlows.length > 0;
+  // Пул (participant) нужен всегда: рамка процесса — часть схемы, а не
+  // следствие того, что в процессе завели дорожки или артефакты. Раньше
+  // collaboration появлялся только при 2+ процессах или артефактах, и схема
+  // без дорожек рисовалась «голыми» фигурами без рамки.
+  const needsCollab = definitions.processes.length > 0;
 
   if (needsCollab) {
     const collab = new BpmnCollaboration();
@@ -760,7 +760,7 @@ function buildGateway(node, ctx, process, opts) {
     const branchChildren = (branchNode.children || []).filter(isFlowNode);
 
     if (!branchChildren.length) {
-      branchTails.push({ head: fork, tail: fork, name: branchName });
+      branchTails.push({ head: fork, tail: fork, name: branchName, empty: true });
       continue;
     }
 
@@ -771,7 +771,7 @@ function buildGateway(node, ctx, process, opts) {
     });
 
     if (!inner.head) {
-      branchTails.push({ head: fork, tail: fork, name: branchName });
+      branchTails.push({ head: fork, tail: fork, name: branchName, empty: true });
       continue;
     }
 
@@ -793,8 +793,8 @@ function buildGateway(node, ctx, process, opts) {
   }
 
   const openTails = branchTails
-    .map(bt => bt.tail)
-    .filter(t => t && t.tag !== 'endEvent');
+    .filter(bt => bt.tail && bt.tail.tag !== 'endEvent')
+    .map(bt => ({ node: bt.tail, name: bt.name, empty: !!bt.empty }));
 
   let gatewayTail;
   let branchContinuations = [];
@@ -807,11 +807,17 @@ function buildGateway(node, ctx, process, opts) {
   } else if (openTails.length === 0) {
     gatewayTail = null;
   } else if (openTails.length === 1) {
-    gatewayTail = openTails[0];
+    gatewayTail = openTails[0].node;
+    // Единственная открытая ветка пуста: подпись ветки достаётся потоку,
+    // который пойдёт от шлюза дальше (его создаёт вызывающий код).
+    if (openTails[0].empty && openTails[0].name) {
+      fork.pendingFlowName = openTails[0].name;
+    }
   } else if (tag === 'eventBasedGateway') {
     // Событийный шлюз не сходится: ветки ведут в разные ловящие события, и продолжение идёт от КАЖДОЙ ветки.
-    gatewayTail = openTails[openTails.length - 1];
-    branchContinuations = openTails.slice(0, -1);
+    const tailNodes = openTails.map(bt => bt.node);
+    gatewayTail = tailNodes[tailNodes.length - 1];
+    branchContinuations = tailNodes.slice(0, -1);
   } else {
     const join = new BpmnFlowNode({
       id: ctx.idGen.next('Gateway'),
@@ -823,7 +829,10 @@ function buildGateway(node, ctx, process, opts) {
     registerNode(join, null, ctx, process, opts);
 
     for (const tail of openTails) {
-      addSequenceFlow(tail, join, ctx, opts.container || process);
+      const flow = addSequenceFlow(tail.node, join, ctx, opts.container || process);
+      // Пустая ветка идёт от самого шлюза: без переноса подписи на поток
+      // «нижняя» стрелка авто-слияния оставалась безымянной.
+      if (tail.empty && tail.name) flow.name = tail.name;
     }
     gatewayTail = join;
   }
@@ -836,7 +845,9 @@ function buildGateway(node, ctx, process, opts) {
     });
     if (after.head) {
       // Для событийного шлюза продолжаем от каждой ветки, для остальных — от общей точки слияния.
-      const sources = branchContinuations.length ? openTails : [gatewayTail];
+      const sources = branchContinuations.length
+        ? openTails.map(bt => bt.node)
+        : [gatewayTail];
       for (const source of sources) {
         if (source) addSequenceFlow(source, after.head, ctx, opts.container || process);
       }
@@ -917,6 +928,13 @@ function addSequenceFlow(source, target, ctx, container) {
     targetRef: target.id,
     name: null,
   });
+
+  // Пустая ветка шлюза не создаёт своего узла: её подпись хранится на шлюзе и
+  // достаётся первому потоку, который от него отходит (см. buildGateway).
+  if (source.pendingFlowName) {
+    flow.name = source.pendingFlowName;
+    source.pendingFlowName = null;
+  }
 
   if (container && container.sequenceFlows) {
     container.sequenceFlows.push(flow);

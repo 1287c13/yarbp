@@ -14,6 +14,8 @@
     "bpmn_eventgateway",
     "bpmn_types",
     "bpmn_layout_hard",
-    "bpmn_purchase_request"
+    "bpmn_purchase_request",
+    "bpmn_flow_labels",
+    "bpmn_join"
   ]
 }

@@ -2,7 +2,8 @@ import { BpmnLayoutGenerator } from './BpmnLayoutGenerator.js';
 import { LAYOUT } from './layoutConfig.js';
 import {
   collectAllNodes, collectNodesById, collectNodeIds,
-  findAssocOwner, findAssocOwnerAll, simpleWaypoints,
+  findAssocOwner, findAssocOwnerAll, simpleWaypoints, assocWaypoints,
+  annotationSize,
 } from './layoutUtils.js';
 
 // Переиспользование раскладки (B-6).
@@ -43,8 +44,14 @@ function structuralKey(model) {
 
     const walk = (nodes) => {
       for (const node of nodes) {
+        // Имя в ключе — только там, где оно меняет геометрию: подпись шлюза
+        // пишется в DI своей рамкой. Подпись задачи bpmn.io верстает сам
+        // внутри фигуры, поэтому переименование задачи раскладку не сдвигает
+        // (B-6: кэш переиспользуется).
+        const geometryName = String(node.tag || '').includes('Gateway')
+          ? (node.name || '') : '';
         parts.push([
-          node.id, node.tag, node.laneId || '', node.attachedToRef || '',
+          node.id, node.tag, geometryName, node.laneId || '', node.attachedToRef || '',
           node.eventDefinition || '', node.cancelActivity === false ? 'nc' : '',
           node.isForCompensation ? 'comp' : '',
           node.defaultFlowId || '', node.loopCharacteristics || '',
@@ -62,11 +69,13 @@ function structuralKey(model) {
     walk(process.flowNodes);
 
     for (const flow of process.sequenceFlows) {
-      parts.push(flow.id + '>' + flow.sourceRef + '-' + flow.targetRef + (flow.condition ? '/c' : ''));
+      parts.push(flow.id + '>' + flow.sourceRef + '-' + flow.targetRef +
+        (flow.name ? '/' + flow.name : '') + (flow.condition ? '/c' : ''));
     }
     for (const node of collectAllNodes(process.flowNodes)) {
       for (const flow of node.sequenceFlows || []) {
-        parts.push(flow.id + '>' + flow.sourceRef + '-' + flow.targetRef + (flow.condition ? '/c' : ''));
+        parts.push(flow.id + '>' + flow.sourceRef + '-' + flow.targetRef +
+          (flow.name ? '/' + flow.name : '') + (flow.condition ? '/c' : ''));
       }
     }
 
@@ -195,6 +204,10 @@ export function recalculateDi(model) {
 
   applyCollaborationArtifacts(model);
 
+  // комментарии ставятся поверх объектов данных и тоже могут поднять рамку —
+  // участник должен узнать об этом до того, как его размеры уйдут в XML
+  syncParticipantBounds(model);
+
   for (const process of model.processes) {
     fixBoundaryBounds(process);
   }
@@ -237,16 +250,17 @@ function applyArtifactBounds(model, process) {
   collectNodesById(process.flowNodes, nodesById);
 
   // у каких задач есть текстовая аннотация: объекты данных ставим выше неё, иначе «Накладная» и «Заказ собран по…
-  const annotatedOwners = new Set();
+  // Резерв берём по фактической высоте комментария — она зависит от текста.
+  const annotationSpace = new Map();
   const collab = model.collaboration;
   if (collab) {
     for (const assoc of collab.associations) {
-      if (collab.textAnnotations.some(ta => ta.id === assoc.targetRef)) {
-        annotatedOwners.add(assoc.sourceRef);
-      }
+      const ta = collab.textAnnotations.find(t => t.id === assoc.targetRef);
+      if (!ta) continue;
+      annotationSpace.set(assoc.sourceRef,
+        LAYOUT.textAnnotationAbove + annotationSize(ta.text).height);
     }
   }
-  const annotationSpace = LAYOUT.textAnnotationHeight + LAYOUT.textAnnotationAbove;
 
   // Несколько артефактов над одной задачей встают в ряд: иначе `.данные Товар` и `.данные Накладная` оказываются в одной…
   const byOwner = new Map();
@@ -266,9 +280,18 @@ function applyArtifactBounds(model, process) {
     const width = LAYOUT.dataObjectWidth;
     const gap = LAYOUT.dataObjectGap;
     const rowWidth = refs.length * width + (refs.length - 1) * gap;
-    const startX = owner.bounds.x + owner.bounds.width / 2 - rowWidth / 2;
-    const extra = annotatedOwners.has(ownerId) ? annotationSpace : 0;
+    const extra = annotationSpace.get(ownerId) || 0;
     const top = owner.bounds.y - extra - LAYOUT.dataObjectAbove - LAYOUT.dataObjectHeight;
+
+    // Ряд прижимаем к правому краю задачи и уводим с вертикали входа: поток
+    // входит в верхнюю грань по центру, и объект данных, стоящий ровно над
+    // центром, раньше перечёркивался стрелкой насквозь.
+    const centerX = owner.bounds.x + owner.bounds.width / 2;
+    const corridor = LAYOUT.dataObjectEntryCorridor;
+    let startX = owner.bounds.x + owner.bounds.width - rowWidth - LAYOUT.visualIndent / 2;
+    if (startX < centerX + corridor && startX + rowWidth > centerX - corridor) {
+      startX = centerX - corridor - rowWidth;
+    }
 
     refs.forEach((ref, index) => {
       ref.bounds = {
@@ -299,26 +322,8 @@ function applyArtifactBounds(model, process) {
   // Артефакты стоят над/под задачей, то есть за пределами пула: поднимаем рамку,
   // иначе подпись «Товар» срезается верхней границей. Если дорожки нарисованы,
   // видимая рамка — верхняя дорожка, её и тянем.
-  const topLane = process.lanes
-    .filter(lane => lane.bounds)
-    .sort((a, b) => a.bounds.y - b.bounds.y)[0];
-
-  const frameTop = topLane ? topLane.bounds.y
-    : (process.bounds ? process.bounds.y : null);
-
-  if (frameTop !== null && topMost !== Infinity) {
-    const neededTop = topMost - LAYOUT.artifactLabelSpace;
-    const extra = frameTop - neededTop;
-    if (extra > 0) {
-      if (process.bounds) {
-        process.bounds.y -= extra;
-        process.bounds.height += extra;
-      }
-      if (topLane) {
-        topLane.bounds.y -= extra;
-        topLane.bounds.height += extra;
-      }
-    }
+  if (topMost !== Infinity) {
+    raiseFrame(process, topMost - LAYOUT.artifactLabelSpace);
   }
 
   const allNodes = collectAllNodes(process.flowNodes);
@@ -327,15 +332,65 @@ function applyArtifactBounds(model, process) {
       const source = nodesById.get(node.id);
       const target = nodesById.get(a.targetRef);
       if (!source || !target) continue;
-      a.waypoints = simpleWaypoints(source, target);
+      a.waypoints = assocWaypoints(source, target);
     }
     for (const a of node.dataInputAssocs || []) {
       const source = nodesById.get(a.sourceRef);
       const target = nodesById.get(node.id);
       if (!source || !target) continue;
-      a.waypoints = simpleWaypoints(source, target);
+      a.waypoints = assocWaypoints(source, target);
     }
   }
+}
+
+
+/** Верхняя видимая рамка процесса: верхняя дорожка, иначе пул. */
+function frameOf(process) {
+  const topLane = process.lanes
+    .filter(lane => lane.bounds)
+    .sort((a, b) => a.bounds.y - b.bounds.y)[0];
+  if (topLane) return topLane.bounds;
+  return process.bounds || null;
+}
+
+
+/**
+ * Тянет рамку вверх до `neededTop`. Двигается только рамка: координаты фигур
+ * остаются на месте, поэтому стрелки и связи не пересчитываются.
+ */
+function raiseFrame(process, neededTop) {
+  const frame = frameOf(process);
+  if (!frame) return;
+  const extra = frame.y - neededTop;
+  if (extra <= 0) return;
+  frame.y -= extra;
+  frame.height += extra;
+  if (process.bounds && frame !== process.bounds) {
+    process.bounds.y -= extra;
+    process.bounds.height += extra;
+  }
+}
+
+
+/**
+ * Комментарии, привязанные к узлам процесса: связь «узел ↔ аннотация» в любую
+ * сторону. Нужны, чтобы подрезать их по своему пулу, а не по чужому.
+ */
+function processTextAnnotations(model, process) {
+  const collab = model.collaboration;
+  if (!collab) return [];
+
+  const nodeIds = new Set();
+  collectNodeIds(process.flowNodes, nodeIds);
+
+  const result = [];
+  for (const ta of collab.textAnnotations) {
+    const linked = collab.associations.some(a =>
+      (a.targetRef === ta.id && nodeIds.has(a.sourceRef)) ||
+      (a.sourceRef === ta.id && nodeIds.has(a.targetRef)));
+    if (linked) result.push(ta);
+  }
+  return result;
 }
 
 
@@ -355,22 +410,45 @@ function applyCollaborationArtifacts(model) {
   }
   for (const ta of collab.textAnnotations) {
     const owner = findAssocOwnerAll(model, ta.id);
+    const size = annotationSize(ta.text);
     if (owner && owner.bounds) {
       ta.bounds = {
-        x: owner.bounds.x + owner.bounds.width / 2 - LAYOUT.textAnnotationWidth / 2,
-        y: owner.bounds.y - LAYOUT.textAnnotationAbove - LAYOUT.textAnnotationHeight,
-        width: LAYOUT.textAnnotationWidth,
-        height: LAYOUT.textAnnotationHeight,
+        x: owner.bounds.x + owner.bounds.width / 2 - size.width / 2,
+        y: owner.bounds.y - LAYOUT.textAnnotationAbove - size.height,
+        width: size.width,
+        height: size.height,
       };
+    } else if (ta.bounds) {
+      // Владельца не нашли — размер всё равно должен соответствовать тексту.
+      ta.bounds = { x: ta.bounds.x, y: ta.bounds.y, width: size.width, height: size.height };
     }
     nodesById.set(ta.id, { id: ta.id, tag: 'textAnnotation', bounds: ta.bounds });
+  }
+
+  // Широкий комментарий над узкой задачей вылезал за левую границу пула:
+  // подрезаем по рамке и поднимаем саму рамку, если по высоте не влез.
+  for (const process of model.processes) {
+    const frame = frameOf(process);
+    if (!frame) continue;
+    let topMost = Infinity;
+    for (const ta of processTextAnnotations(model, process)) {
+      if (!ta.bounds) continue;
+      const left = frame.x + LAYOUT.visualIndent;
+      const right = frame.x + frame.width - LAYOUT.visualIndent;
+      if (ta.bounds.x < left) ta.bounds.x = left;
+      if (ta.bounds.x + ta.bounds.width > right) {
+        ta.bounds.x = Math.max(left, right - ta.bounds.width);
+      }
+      topMost = Math.min(topMost, ta.bounds.y);
+    }
+    if (topMost !== Infinity) raiseFrame(process, topMost - LAYOUT.artifactLabelSpace);
   }
 
   for (const a of collab.associations) {
     const s = nodesById.get(a.sourceRef);
     const t = nodesById.get(a.targetRef);
     if (!s || !t || !s.bounds || !t.bounds) continue;
-    a.waypoints = simpleWaypoints(s, t);
+    a.waypoints = assocWaypoints(s, t);
   }
 
   for (const mf of collab.messageFlows) {
@@ -533,6 +611,14 @@ function shiftIncomingFlows(process, targetId, dx) {
     if (!Number.isFinite(lx)) return;
 
     flow.waypoints[last] = [lx + dx, ly];
+
+    // Подпись потока живёт в промежутке перед целью — едет вместе с ней,
+    // иначе «нет» остаётся у старого места, а стрелка уходит далеко вправо.
+    const prev = flow.waypoints[last - 1];
+    if (flow.labelPos && flow.labelPos.width && prev &&
+        Math.abs(prev[1] - ly) < 0.5) {
+      flow.labelPos.x += dx;
+    }
   };
 
   for (const flow of process.sequenceFlows) shiftFlow(flow);
@@ -576,13 +662,13 @@ function refreshAssocWaypoints(process) {
       const source = nodesById.get(node.id);
       const target = nodesById.get(a.targetRef);
       if (!source || !target || !source.bounds || !target.bounds) continue;
-      a.waypoints = simpleWaypoints(source, target);
+      a.waypoints = assocWaypoints(source, target);
     }
     for (const a of node.dataInputAssocs || []) {
       const source = nodesById.get(a.sourceRef);
       const target = nodesById.get(node.id);
       if (!source || !target || !source.bounds || !target.bounds) continue;
-      a.waypoints = simpleWaypoints(source, target);
+      a.waypoints = assocWaypoints(source, target);
     }
   }
 }
@@ -609,7 +695,7 @@ function refreshCollaborationWaypoints(model) {
     const s = nodesById.get(a.sourceRef);
     const t = nodesById.get(a.targetRef);
     if (!s || !t || !s.bounds || !t.bounds) continue;
-    a.waypoints = simpleWaypoints(s, t);
+    a.waypoints = assocWaypoints(s, t);
   }
 
   for (const mf of collab.messageFlows) {
