@@ -54,16 +54,18 @@ function unique(values) {
   return out;
 }
 
-/** Имена ролей — из `..роли` ближайшего процесса. */
+/** Имена ролей-дорожек — из `.роль` узлов; первое упоминание задаёт порядок. */
 export function roles(ast, cursorOffset) {
   const processes = collectByKey(ast, 'процесс', cursorOffset);
   const scope = processes.length === 1 ? processes[0] : ast;
 
   const names = [];
   const visit = (node) => {
-    if (node.nodeType !== nodeTypes.MEANING || node.key !== 'роль') return;
-    const name = nodeName(node);
-    if (name) names.push(String(name));
+    if (node.nodeType !== nodeTypes.MEANING || !node.key) return;
+    const role = childValue(node, 'роль');
+    if (role === null) return;
+    const name = String(role).trim();
+    if (name) names.push(name);
   };
   walk(scope, visit);
   return unique(names);

@@ -1,4 +1,10 @@
-export function resolveContext(ast, cursorOffset, text) {
+/**
+ * Контекст под кареткой. `options.afterNameKeys` разрешает отдать свойства
+ * узла, когда каретка стоит на строке его имени (`шлюз = Вопрос?|`): по
+ * умолчанию такая позиция молчит, чтобы меню не мешало набору имени, но по
+ * явному вызову (Alt) список полей нужен именно здесь.
+ */
+export function resolveContext(ast, cursorOffset, text, options = {}) {
   const root = ast?.nodeType === 'ROOT' ? ast : ast?.root;
   if (!root || root.nodeType !== 'ROOT') return null;
 
@@ -73,6 +79,14 @@ export function resolveContext(ast, cursorOffset, text) {
       const beforeChildren = childrenStart === null || cursorOffset < childrenStart;
 
       if (afterName && beforeChildren) {
+        if (options.afterNameKeys) {
+          // Свойства узла встают после имени через пробел (см. SuggestionProvider):
+          // слот отдаём как ключевой, но помечаем, что имя уже написано.
+          return withMeta(
+            { parentKey: node.key, childKey: null, slot: 'key', outerKey: null,
+              afterName: true },
+            path, node, text, cursorOffset);
+        }
         return null;
       }
     }

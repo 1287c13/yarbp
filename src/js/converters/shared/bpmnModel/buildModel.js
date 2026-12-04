@@ -173,8 +173,10 @@ function buildProcess(node, ctx) {
   // B-7: `.ид` у процесса нужен, чтобы на него можно было ссылаться из `задача .тип вызов .вызывает = <ид>`.
   process.id = extractExplicitId(node) || ctx.idGen.next('Process');
   process.name = nodeName(node);
-  // B-7: `.исполняемый да` → isExecutable, `.пул = <имя>` → имя пула-участника.
-  process.isExecutable = isFlagOn(childValue(node, 'исполняемый'));
+  // Схема ЯРБП — всегда исполняемый процесс: флаг `.исполняемый` из языка убран,
+  // а `isExecutable="false"` в чужом просмотрщике только вводил в заблуждение.
+  process.isExecutable = true;
+  // B-7: `.пул = <имя>` → имя пула-участника.
   process.poolName = childValue(node, 'пул') || nodeName(node) || null;
   process.bounds = readBounds(node);
   process.position = node.position;
@@ -186,23 +188,11 @@ function buildProcess(node, ctx) {
 
   const children = (node.children || []).filter(c => c.nodeType === nodeTypes.MEANING);
 
-  const rolesNode = children.find(c => c.key === 'роли');
-  if (rolesNode) {
-    for (const roleNode of rolesNode.children || []) {
-      const laneName = nodeName(roleNode) || null;
-      const lane = new BpmnLane(ctx.idGen.next('Lane'), laneName);
-      lane.bounds = readBounds(roleNode);
-      process.lanes.push(lane);
-    }
-    process.laneSetId = ctx.idGen.next('LaneSet');
-  }
+  // Дорожки появляются по мере первого упоминания роли в `.роль`: отдельного
+  // блока `..роли` больше нет — список ролей и есть порядок дорожек.
+  const laneState = { current: null };
 
-  const flowChildren = children.filter(c => c.key !== 'роли');
-  const laneState = {
-    current: process.lanes.length ? process.lanes[0] : null,
-  };
-
-  buildChainOfNodes(flowChildren, ctx, process, {
+  buildChainOfNodes(children, ctx, process, {
     isFirst: true,
     laneState,
   });
@@ -286,7 +276,7 @@ function buildEvent(node, ctx, process, opts) {
   self.eventDefinitionBody = body;
   self.bounds = readBounds(node);
   self.position = node.position;
-  applyRole(node, process, opts);
+  applyRole(node, ctx, process, opts);
   registerNode(self, name, ctx, process, opts);
 
   if (tag === 'endEvent') {
@@ -414,13 +404,27 @@ function idPrefixForEvent(tag) {
 // понимала только `задача`, и `.роль` у события, шлюза или подпроцесса молча
 // терялся — узел оставался в дорожке предыдущего узла (типовая ошибка: конечное
 // событие отклонённой ветки уезжало в дорожку исполнителя соседней ветки).
-function applyRole(node, process, opts) {
+//
+// Сама дорожка заводится здесь же, при первом упоминании роли: список ролей
+// больше не пишется в начале процесса (`..роли`), поэтому порядок дорожек —
+// это порядок первого появления `.роль` в документе.
+function applyRole(node, ctx, process, opts) {
   const roleValue = childValue(node, 'роль');
   if (roleValue === null) return;
   const laneState = opts && opts.laneState;
   if (!laneState) return;
-  const lane = process.lanes.find(l => l.name === roleValue);
-  if (lane) laneState.current = lane;
+
+  const name = String(roleValue).trim();
+  if (!name) return;
+
+  let lane = process.lanes.find(item => item.name === name);
+  if (!lane) {
+    lane = new BpmnLane(ctx.idGen.next('Lane'), name);
+    process.lanes.push(lane);
+    if (!process.laneSetId) process.laneSetId = ctx.idGen.next('LaneSet');
+  }
+
+  laneState.current = lane;
 }
 
 
@@ -440,7 +444,7 @@ function buildTask(node, ctx, process, opts) {
     warn(ctx, node, 'неизвестный тип задачи «' + typeValue + '» — ручная по умолчанию');
   }
 
-  applyRole(node, process, opts);
+  applyRole(node, ctx, process, opts);
 
   const id = explicitId || ctx.idGen.next('Activity');
   const self = new BpmnFlowNode({ id, tag, name });
@@ -520,8 +524,7 @@ function buildArtifacts(node, task, ctx, process, opts) {
 
     switch (art.key) {
       case 'комментарий':  buildComment(art, task, ctx, process); break;
-      case 'данные':
-      case 'данные-выход': buildDataObject(art, task, ctx, process); break;
+      case 'данные':       buildDataObject(art, task, ctx, process); break;
       case 'данные-вход':  buildDataInput(art, task, ctx, process); break;
       case 'база-данных':  buildDataStore(art, task, ctx, process); break;
       case 'группа':       buildGroup(art, task, ctx, process); break;
@@ -743,7 +746,7 @@ function buildGateway(node, ctx, process, opts) {
   const fork = new BpmnFlowNode({ id, tag, name });
   fork.bounds = readBounds(node);
   fork.position = node.position;
-  applyRole(node, process, opts);
+  applyRole(node, ctx, process, opts);
   registerNode(fork, name, ctx, process, opts);
 
   const allChildren = (node.children || []).filter(c => c.nodeType === nodeTypes.MEANING);
@@ -859,7 +862,7 @@ function buildSubProcess(node, ctx, process, opts) {
   self.isExpanded = true;
   self.loopCharacteristics = readLoopCharacteristics(node);
   if (isFlagOn(childValue(node, 'компенсация'))) self.isForCompensation = true;
-  applyRole(node, process, opts);
+  applyRole(node, ctx, process, opts);
   registerNode(self, name, ctx, process, opts);
 
   const children = (node.children || []).filter(isFlowNode);

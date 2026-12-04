@@ -361,14 +361,51 @@ check('стенд: поле ввода и меню подсказок созда
   const roleLabels = bpmnSuggest([
     '! как бпмн',
     'процесс = Заказ',
-    '  ..роли',
-    '    роль .имя Менеджер',
-    '    роль .имя Кладовщик',
-    '  задача = Собрать .роль ',
+    '  событие = Старт .роль Менеджер',
+    '    задача = Собрать .роль Кладовщик',
+    '    задача = Отправить .роль ',
   ].join('\n'));
-  check('BPMN: «.роль» — имена из «..роли» этого процесса',
+  check('BPMN: «.роль» — имена ролей из других узлов',
     roleLabels.length === 2 && roleLabels.includes('Менеджер') &&
     roleLabels.includes('Кладовщик'), roleLabels.join(' | '));
+
+  // Роль — свойство любого потокового узла: дорожка узла задаётся там, где он
+  // стоит, отдельного списка ролей в начале процесса нет.
+  const roleKeyKinds = ['задача', 'событие', 'шлюз', 'подпроцесс']
+    .filter(kind => bpmnSuggestions.nodes[kind].variants.some(v => v.label === '.роль'));
+  check('BPMN: «.роль» предлагается у задачи, события, шлюза и подпроцесса',
+    roleKeyKinds.length === 4, roleKeyKinds.join(' | '));
+
+  // Каретка на строке имени: по Alt свойства узла должны быть под рукой, иначе
+  // `.тип` шлюза не найти — пользователь стоит на строке шлюза и ждёт поля.
+  const gatewayLineLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Старт',
+    '    шлюз = Согласовано?',
+  ].join('\n'));
+  check('BPMN: на строке шлюза Alt показывает свойства, включая «.тип»',
+    gatewayLineLabels.includes('.тип') && gatewayLineLabels.includes('ветка'),
+    gatewayLineLabels.join(' | '));
+
+  const taskLineLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Старт',
+    '    задача = Собрать заказ',
+  ].join('\n'));
+  check('BPMN: на строке задачи Alt показывает свойства, включая «.роль»',
+    taskLineLabels.includes('.роль') && taskLineLabels.includes('.тип'),
+    taskLineLabels.join(' | '));
+
+  // Убранные из языка ключи не должны вернуться в меню: они снова начнут
+  // плодить разметку, которую конвертер игнорирует.
+  const bpmnLabels = Object.entries(bpmnSuggestions.nodes).flatMap(([, entry]) =>
+    [...entry.variants.map(v => v.label), ...Object.keys(entry.values || {})]);
+  const removedKeys = ['.исполняемый', '..роли', 'данные-выход']
+    .filter(label => bpmnLabels.includes(label));
+  check('BPMN: убранные ключи не предлагаются',
+    removedKeys.length === 0, removedKeys.join(' | '));
 
   // Словарь задачи целиком (резолвер отдаёт его после «.», здесь проверяем
   // состав): стрелки связи, артефакты и свойства, которых раньше не было.

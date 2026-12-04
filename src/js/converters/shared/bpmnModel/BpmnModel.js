@@ -78,7 +78,7 @@ export class BpmnProcess {
   constructor() {
     this.id             = null;
     this.name           = null;
-    this.isExecutable   = false;
+    this.isExecutable   = true;      // схема ЯРБП — всегда исполняемый процесс
     this.poolName       = null;      // B-7: имя пула-участника (по умолчанию = имя процесса)
     this.laneSetId      = null;
     this.lanes          = [];

@@ -287,7 +287,12 @@ export class SuggestionProvider {
 
 
   resolveFlavorContext(ast, cursorOffset, text, config, force, language = null) {
-    const ctx = resolveContext(ast, cursorOffset, text);
+    // Свойства узла на строке его имени — только по явному вызову меню (Alt) и
+    // только там, где словарь это разрешил (`afterNameKeys`): во время набора
+    // имени список полей мешал бы.
+    const ctx = resolveContext(ast, cursorOffset, text, {
+      afterNameKeys: force && config.afterNameKeys === true,
+    });
     if (!ctx) return null;
 
     const { from, word } = this.currentWord(text, cursorOffset);
@@ -313,6 +318,11 @@ export class SuggestionProvider {
     // Контекст для словарей, которые смотрят в документ: `variants` такого
     // словаря — функция, и ей нужен AST, позиция каретки и сам узел.
     const env = { ast, text, cursorOffset, config, node, language, context: ctx };
+
+    if (ctx.afterName) {
+      const afterName = this.afterNameContext(ctx, node, text, cursorOffset, language, env);
+      if (afterName) return afterName;
+    }
 
     if (ctx.slot === 'value' && ctx.childKey) {
       const childNode = config.nodes?.[ctx.childKey];
@@ -415,6 +425,47 @@ export class SuggestionProvider {
     }
 
     return null;
+  }
+
+  /**
+   * Свойства узла, когда каретка стоит на строке его имени (`шлюз = Вопрос?|`).
+   * Контекст-резолвер такие позиции по умолчанию молчит: пока имя набирается,
+   * меню мешало бы. Но по явному Alt здесь ждут список полей — без него `.тип`
+   * шлюза просто не найти: пользователь стоит на строке шлюза и не понимает,
+   * что свойства живут на следующей.
+   *
+   * Имя не трогаем: свойства дописываются после него через пробел. Одинокая
+   * точка в конце строки — уже начатый ключ, её заменяем.
+   */
+  afterNameContext(ctx, node, text, cursorOffset, language = null, env = null) {
+    if (!node) return null;
+
+    const variants = this.matchVariants(this.entryVariants(node, env), '', language);
+    if (!variants.length) return null;
+
+    const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
+    const lineBefore = text.slice(lineStart, cursorOffset);
+    const dangling = /(?:^|\s)(\.{1,2})$/.exec(lineBefore);
+
+    if (dangling) {
+      return {
+        suggestions: variants,
+        blockDoc: node.blockDoc || '',
+        replaceFrom: cursorOffset - dangling[1].length,
+        replace: true,
+        prefix: dangling[1],
+        mode: 'list',
+      };
+    }
+
+    return {
+      suggestions: variants.map(variant => ({ ...variant, insert: ' ' + variant.insert })),
+      blockDoc: node.blockDoc || '',
+      replaceFrom: cursorOffset,
+      replace: true,
+      prefix: '',
+      mode: 'list',
+    };
   }
 
   /**

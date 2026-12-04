@@ -1149,11 +1149,10 @@
   if (wideSource) {
     const wideXml = new YarbpBPMNConverter(buildAST(wideSource).ast).convert();
 
-    check('B-7: .исполняемый да → isExecutable="true"', /<bpmn:process id="Process_Request" isExecutable="true">/.test(wideXml),
-      (wideXml.match(/<bpmn:process [^>]*>/) || ['нет'])[0]);
-
-    check('B-7: без флага процесс остаётся isExecutable="false"',
-      /<bpmn:process id="Process_Approve" isExecutable="false">/.test(wideXml));
+    check('B-7: процесс всегда isExecutable="true" (флаг .исполняемый убран)',
+      /<bpmn:process id="Process_Request" isExecutable="true">/.test(wideXml) &&
+      /<bpmn:process id="Process_Approve" isExecutable="true">/.test(wideXml),
+      (wideXml.match(/<bpmn:process [^>]*>/g) || []).join(' '));
 
     check('B-7: .пул задаёт имя участника',
       /<bpmn:participant [^>]*name="Отдел заявок"/.test(wideXml) &&

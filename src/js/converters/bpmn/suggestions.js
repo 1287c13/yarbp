@@ -109,7 +109,7 @@ const FREE_TEXT = { blockDoc: '', variants: [] };
 // cursorOffset, config, node, language, context.
 
 const roleValues = env => (env && env.ast
-  ? namesToVariants(roles(env.ast, env.cursorOffset), 'Роль из «..роли» процесса')
+  ? namesToVariants(roles(env.ast, env.cursorOffset), 'Роль из «.роль» соседних узлов')
   : []);
 
 const processRefValues = env => (env && env.ast
@@ -134,6 +134,12 @@ const MESSAGE_FLOW_LINKS = [
 ];
 
 export const bpmnSuggestions = {
+  // Значение потокового узла — это его имя (`шлюз = Согласовано?`): каретка
+  // «после имени» всё ещё внутри значения, но пользователь уже назвал узел и
+  // ждёт свойства. Словарь разрешает отдать их по явному вызову меню, дописав
+  // после имени; у остальных диалектов значение произвольное, и там тишина
+  // внутри значения — осознанное поведение.
+  afterNameKeys: true,
   root: {
     blockDoc: '',
     variants: [
@@ -148,27 +154,10 @@ export const bpmnSuggestions = {
         { label: 'событие',    insert: 'событие',    doc: 'Событие' },
         { label: 'шлюз',       insert: 'шлюз',       doc: 'Шлюз' },
         { label: 'подпроцесс', insert: 'подпроцесс', doc: 'Подпроцесс' },
-        { label: '..роли',     insert: '..роли\n  $0', doc: 'Массив ролей' },
       ],
       values: {
-        '.исполняемый': { blockDoc: 'Процесс исполняемый', variants: YES_NO },
-        '.пул':         FREE_TEXT,
-        '.ид':          FREE_TEXT,
-        '.имя':         FREE_TEXT,
-      },
-    },
-    'роли': {
-      blockDoc: 'Роли процесса',
-      variants: [
-        { label: 'роль', insert: 'роль', doc: '' },
-      ],
-    },
-    'роль': {
-      blockDoc: 'Поля роли',
-      variants: [
-        { label: '.имя', insert: '.имя ', doc: '' },
-      ],
-      values: {
+        '.пул': FREE_TEXT,
+        '.ид':  FREE_TEXT,
         '.имя': FREE_TEXT,
       },
     },
@@ -181,6 +170,7 @@ export const bpmnSuggestions = {
         ...EVENT_REF_KEYS_VARIANTS,
         { label: '.направление', insert: '.направление ', doc: 'Ловящее или бросающее' },
         { label: '.прерывающее', insert: '.прерывающее ', doc: 'Прерывающее (у события внутри задачи)' },
+        { label: '.роль',        insert: '.роль ',        doc: 'Роль-дорожка: в какой дорожке стоит узел' },
         { label: '.ид',          insert: '.ид ',          doc: 'Идентификатор (для ссылок)' },
         { label: '.имя',         insert: '.имя ',         doc: 'Подпись под фигурой' },
         { label: 'задача',       insert: 'задача',        doc: 'Задача после события' },
@@ -191,6 +181,7 @@ export const bpmnSuggestions = {
         '.тип':          { blockDoc: 'Определение события',  variants: EVENT_TYPES },
         '.направление':  { blockDoc: 'Направление события',  variants: DIRECTIONS },
         '.прерывающее':  { blockDoc: 'Прерывающее событие',  variants: YES_NO },
+        '.роль':         { blockDoc: 'Роль-дорожка',         variants: roleValues },
         '.длительность': FREE_TEXT,
         '.срок':         FREE_TEXT,
         '.цикл':         FREE_TEXT,
@@ -237,14 +228,16 @@ export const bpmnSuggestions = {
       blockDoc: 'Поля шлюза',
       variants: [
         { label: '.тип',  insert: '.тип ',  doc: 'Тип шлюза' },
+        { label: '.роль', insert: '.роль ', doc: 'Роль-дорожка: в какой дорожке стоит узел' },
         { label: '.ид',   insert: '.ид ',   doc: 'Идентификатор (для ссылок)' },
         { label: '.имя',  insert: '.имя ',  doc: 'Подпись' },
         { label: 'ветка', insert: 'ветка',  doc: 'Ветка шлюза' },
       ],
       values: {
-        '.тип': { blockDoc: 'Тип шлюза', variants: GATEWAY_TYPES },
-        '.ид':  FREE_TEXT,
-        '.имя': FREE_TEXT,
+        '.тип':  { blockDoc: 'Тип шлюза', variants: GATEWAY_TYPES },
+        '.роль': { blockDoc: 'Роль-дорожка', variants: roleValues },
+        '.ид':   FREE_TEXT,
+        '.имя':  FREE_TEXT,
       },
     },
     'ветка': {
@@ -265,6 +258,7 @@ export const bpmnSuggestions = {
     'подпроцесс': {
       blockDoc: 'Поля подпроцесса',
       variants: [
+        { label: '.роль',        insert: '.роль ',        doc: 'Роль-дорожка: в какой дорожке стоит узел' },
         { label: '.повторение',  insert: '.повторение ',  doc: 'Характер повторения' },
         { label: '.компенсация', insert: '.компенсация ', doc: 'Подпроцесс-компенсатор' },
         { label: '.ид',          insert: '.ид ',          doc: 'Идентификатор' },
@@ -274,6 +268,7 @@ export const bpmnSuggestions = {
         { label: 'шлюз',         insert: 'шлюз',         doc: 'Дочерний шлюз' },
       ],
       values: {
+        '.роль':        { blockDoc: 'Роль-дорожка',          variants: roleValues },
         '.повторение':  { blockDoc: 'Характер повторения',    variants: LOOPS },
         '.компенсация': { blockDoc: 'Подпроцесс-компенсатор', variants: YES_NO },
         '.ид':          FREE_TEXT,
@@ -291,15 +286,6 @@ export const bpmnSuggestions = {
     },
     'данные-вход': {
       blockDoc: 'Данные на вход',
-      variants: [
-        { label: '.имя', insert: '.имя ', doc: 'Имя данных' },
-      ],
-      values: {
-        '.имя': FREE_TEXT,
-      },
-    },
-    'данные-выход': {
-      blockDoc: 'Данные на выход',
       variants: [
         { label: '.имя', insert: '.имя ', doc: 'Имя данных' },
       ],
