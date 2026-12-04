@@ -74,10 +74,12 @@
 1. `definitions.js` — `TASK_TAG_MAP` (+`задача`, `ручная`), `GATEWAY_TAG_MAP`
    (+`сложный`, алиасы `эксклюзивный`/`исключающий`/`включающий`),
    `EVENT_DEFINITION_MAP` (+`отмена`), новые `EVENT_DETAIL_KEYS` (тело
-   определения), `EVENT_REF_KEYS` (ссылки на root-элементы), `ROOT_ELEMENT_TAGS`,
-   новые ключи в `ATTRIBUTE_KEYS`, `sizeFor` для `complexGateway`.
+   определения: `длительность`/`срок`/`цикл`/`условие`) и `EVENT_REF_KEYS`
+   (ссылка на root-элемент: `сообщение`/`ошибка`/`сигнал`/`эскалация` →
+   `rootTag` + `attribute` + `prefix` — отдельный список `ROOT_ELEMENT_TAGS` не
+   понадобился), новые ключи в `ATTRIBUTE_KEYS`, `sizeFor` для `complexGateway`.
 2. `BpmnModel.js` — `BpmnDefinitions.rootElements`, у `BpmnFlowNode`
-   `eventDefinitionDetails` и `isForCompensation`.
+   `eventDefinitionBody` (тело определения события) и `isForCompensation`.
 3. `buildModel.js` — `resolveEventDefinition()`, `resolveRootElement()`,
    предупреждения вместо тихого понижения (`.тип` задачи, битая `связь`,
    `.вызывает` не у `callActivity`, несколько определений у одного события).
@@ -122,8 +124,10 @@
 3. `complexGateway` — размер, маркер (`isMarkerVisible` не нужен, маркер из тега),
    участие в шлюзовой логике раскладки.
 4. Регресс-кейсы: явные `.ид` у шлюзов, слияние шлюз→шлюз, вложенные
-   подпроцессы, fan-out в 4+ ветки. Проверки наложений и подписей уже есть в
-   `tests/converters/run_tests.py` — новые кейсы проверяются сами.
+   подпроцессы, fan-out в 4+ ветки — `cases/bpmn_layout_hard.yarbp` (20 узлов,
+   оба шлюза с явным `.ид`, подпроцесс в подпроцессе, четыре ветки). Проверки
+   наложений и подписей уже есть в `tests/converters/run_tests.py` — новый кейс
+   проверяется сам, без отдельных счётчиков.
 
 ---
 
@@ -167,9 +171,12 @@
   `SuggestionProvider`, значения из документа (роли, `.ид` процессов,
   объявленные имена);
 - раскладка: `isGatewayId` по тегу (регресс-тест «явный `.ид` не меняет ни одной
-  координаты DI»), безопасный `bb`, размер `complexGateway`;
-- тесты: `tests/converters` — +18 проверок и кейс `cases/bpmn_types.yarbp`
-  (golden), `tests/autocomplete` — +5 проверок на панель подсказок.
+  координаты DI»), безопасный `bb`, размер `complexGateway`, регресс-кейс
+  `cases/bpmn_layout_hard.yarbp` (явные `.ид` шлюзов, слияние шлюз→шлюз,
+  подпроцесс в подпроцессе, fan-out в четыре ветки);
+- тесты: `tests/converters` — 256 проверок (было 236), кейсы `cases/bpmn_types.yarbp`
+  и `cases/bpmn_layout_hard.yarbp` в golden, `tests/autocomplete` — +5 проверок
+  на панель подсказок.
 
 Осознанно не делали (в бэклоге, запись B-8): multiple-события, `transaction`,
 `adHocSubProcess`, event subprocess, `resourceRole`/`potentialOwner`,

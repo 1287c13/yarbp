@@ -12,6 +12,7 @@
     "bpmn_mixed",
     "bpmn_message",
     "bpmn_eventgateway",
-    "bpmn_types"
+    "bpmn_types",
+    "bpmn_layout_hard"
   ]
 }
