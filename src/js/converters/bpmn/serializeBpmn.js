@@ -4,6 +4,15 @@ import {
 } from '../shared/bpmnModel/definitions.js';
 import { escapeHtml } from '../shared/bpmnModel/utils.js';
 
+// Перенос строки в XML-атрибуте нормализуется в пробел, поэтому пишем `&#10;`:
+// иначе имя пула, разбитое на строки под ширину шапки, склеится обратно.
+function escapeAttr(value) {
+  return escapeHtml(String(value === null || value === undefined ? '' : value))
+    .replace(/\r\n|\r|\n/g, '&#10;');
+}
+
+
+
 /**
  * `dc:Bounds` подписи.
  *
@@ -87,7 +96,7 @@ function serializeCollaboration(collab, definitions, lines, depth) {
   for (const p of collab.participants) {
     lines.push(
       `${ind}${INDENT}<bpmn:participant id="${escapeHtml(p.id)}" ` +
-      `name="${escapeHtml(p.name || '')}" processRef="${escapeHtml(p.processRef)}" />`
+      `name="${escapeAttr(p.name || '')}" processRef="${escapeHtml(p.processRef)}" />`
     );
   }
   for (const ta of collab.textAnnotations) {

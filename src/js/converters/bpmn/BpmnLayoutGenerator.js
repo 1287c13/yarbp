@@ -5,7 +5,7 @@ import { sizeFor, isTaskTag } from '../shared/bpmnModel/definitions.js';
 import {
   findAssocOwner, annotationSize,
   edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
-  taskLabelHeight, poolHeaderWidth,
+  taskLabelHeight, poolHeader,
 } from './layoutUtils.js';
 
 /** Теги событий, у которых подпись стоит под кружком и является контентом. */
@@ -2248,16 +2248,29 @@ export class BpmnLayoutGenerator {
       }
     }
 
-    // Ширина полосы под имя процесса: короткое имя оставляет штатные 30 px,
-    // длинное расширяет полосу — иначе текст шапки не помещается. Считается по
-    // фактической высоте пула: имя рисуется повёрнутым, и длина строки
-    // ограничена именно высотой.
-    const band = poolHeaderWidth(process.name || process.id, gridH);
+    // Имя процесса: bpmn.io рисует его в жёсткой полосе 30 px и переносит по
+    // высоте пула. Режем имя сами и отдаём с переносами, а контур пула
+    // расширяем на вылет текста, чтобы он не свисал за рамку.
+    //
+    // Берём имя УЧАСТНИКА, а не процесса: `.пул "Отдел заявок"` задаёт именно
+    // его, и подмена на имя процесса стирала бы явную подпись.
+    const participant = this.model.collaboration
+      && this.model.collaboration.participants
+      && this.model.collaboration.participants.find(p => p.processRef === process.id);
+
+    const poolName = (participant && participant.name) || process.name || process.id;
+    const header = poolHeader(poolName, gridH);
+
+    if (participant && header.lines.length > 1) {
+      participant.name = header.lines.join('\n');
+    }
+
+    const left = header.band - header.spill;
 
     process.bounds = {
-      x: -band,
+      x: -left,
       y: 0,
-      width: gridW + band,
+      width: gridW + left,
       height: gridH,
     };
   }

@@ -129,24 +129,33 @@ function wrapLines(text, perLine) {
 
 
 /**
- * Ширина полосы под имя пула.
+ * Полоса имени пула.
  *
- * Имя участника bpmn.io рисует повёрнутым на 90°: по горизонтали умещается
- * число СТРОК подписи, а длина строки ограничена высотой пула. Отсюда формула:
- * ширина полосы = строки × высота строки + поля. Короткое имя оставляет
- * штатную полосу (`poolElemShift`), длинное — расширяет её, иначе текст
- * «не помещается».
+ * bpmn.io рисует имя участника ПОВЁРНУТЫМ в жёсткой полосе 30 px
+ * (`renderLaneLabel`, `height: 30` в `BpmnRenderer.js`) и переносит текст по
+ * высоте пула. Ширину полосы из DI задать нельзя: `BPMNLabel` у participant
+ * игнорируется, `isExpanded` считается по детям. Поэтому:
+ *
+ *  * имя режем на строки сами (`lines`) и отдаём в модель с переносами —
+ *    иначе bpmn.io переносит по своим метрикам и текст уезжает за пул;
+ *  * `band` — сколько места занимает текст по горизонтали (строки × строка);
+ *  * `spill` — на сколько текст выходит за штатные 30 px (половина с каждой
+ *    стороны, потому что подпись центрируется в полосе) — на эту величину
+ *    расширяется контур пула, чтобы имя не свисало наружу.
  */
-export function poolHeaderWidth(name, availableLength) {
+export const POOL_LABEL_LINE = 19;   // строка имени пула в bpmn-js (замер)
+export const POOL_LABEL_PAD = 6;
+
+export function poolHeader(name, availableLength) {
   const base = LAYOUT.poolElemShift;
   const text = String(name === null || name === undefined ? '' : name).trim();
-  if (!text) return base;
+  if (!text) return { lines: [], band: base, spill: 0 };
 
-  const pad = LAYOUT.contentPadding / 3;
   const perLine = Math.max(1,
-    Math.floor((availableLength - 2 * pad) / LABEL_CHAR_WIDTH));
-  const lines = wrapLines(text, perLine).length;
-  return Math.max(base, lines * LAYOUT.labelLineHeight + 2 * pad);
+    Math.floor((availableLength - 2 * POOL_LABEL_PAD) / LABEL_CHAR_WIDTH));
+  const lines = wrapLines(text, perLine);
+  const band = Math.max(base, lines.length * POOL_LABEL_LINE);
+  return { lines, band, spill: (band - base) / 2 };
 }
 
 /**
