@@ -173,16 +173,14 @@ export class BpmnLayoutGenerator {
     this.compactDeadColumns();
     this.compactDeadRows(process);
 
-    // D24: ветки одного шлюза — в одном визуальном столбце. Сетка разводит их по
-    // подколонкам (`c = (col−1)*B + branch`), и «лесенку» съедает сжатие; внутри
-    // подпроцесса сжатия нет, а полоса между ветками не пустая (в ней кадр
-    // соседней ветки) — кадры вставали по диагонали.
-    this.alignLogicalColumns(this.repr, null);
-    for (const sp of this.subprocesses) this.alignLogicalColumns(sp.repr, sp.id);
+    // D24 (сведение ветвей) больше не нужен отдельным пассом: клетка теперь —
+    // логическая колонка (см. `calcElementGridParams`), и ветки стоят в одном
+    // столбце с самого начала. Позднее выравнивание только мешало: оно тянуло
+    // ветку назад к общей колонке, съедая промежуток, который
+    // `spreadForFlowLabels` reserve под подпись потока.
 
-    // D22 идёт следом: он сводит к общему центру фигуры, которые после сведения
-    // веток оказались почти в одной полосе (два конца с подписями разной ширины
-    // стоят по левому краю содержимого и расходятся центрами на 3–13 px).
+    // D22: «слипшиеся» фигуры (два конца с подписями разной ширины) сводятся к
+    // общему центру; проверка №12 следит, чтобы центры совпадали.
     this.alignVisualColumns(this.repr, null);
     for (const sp of this.subprocesses) this.alignVisualColumns(sp.repr, sp.id);
 
@@ -696,7 +694,14 @@ export class BpmnLayoutGenerator {
 
     return {
       id: elem.id,
-      c: ((elem.col || 1) - 1) * this.numOfBrunches + (elem.branch || 1),
+      // D25: клетка — логическая колонка, а не подколонка ветки.
+      //
+      // Пока клетка нумеровалась как `(col−1)*B + branch`, вторая ветка шлюза
+      // всегда стояла правее первой на ширину её клетки. На верхнем уровне эту
+      // «лесенку» съедало сжатие, а внутри подпроцесса его нет — кадры вставали
+      // по диагонали, а рамка держала ширину опустевшей подколонки. Ветки одного
+      // шлюза обязаны делить столбец, поэтому клетка — это `col`.
+      c: elem.col || 1,
       r: ((lane || 1) - 1) * this.numOfBrunches + (elem.branch || 1),
       w,
       // Ширина клетки — с учётом рамки подписи (см. `labelWidth`): подпись
@@ -1663,6 +1668,27 @@ export class BpmnLayoutGenerator {
       intervals.push([label.x, label.x + (label.width || 0)]);
     }
 
+    // Зарезервированное место под подпись потока — тоже контент, и считать его
+    // надо по **ширине текста**, а не по текущей плашке: плашка пересчитывается
+    // уже после сжатия, и по «старым» рамкам сжатие съедало ровно тот промежуток,
+    // который `spreadForFlowLabels` оставил под текст (`bpmn_layout_hard`,
+    // Flow_1: 146 → 36, и подпись ложилась на шлюз и задачу).
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if (source.r !== target.r || (target.c || 0) <= (source.c || 0)) continue;
+      if (source.x === undefined || target.x === undefined) continue;
+
+      const need = edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX;
+      const left = source.x + (source.w || 0);
+      const right = target.x;
+      if (right - left > need + 0.5) continue;
+
+      intervals.push([left, Math.min(right, left + need)]);
+    }
+
     intervals.sort((a, b) => a[0] - b[0]);
     const merged = [];
     for (const interval of intervals) {
@@ -2074,61 +2100,6 @@ export class BpmnLayoutGenerator {
         const dx = target - centre(p);
         if (Math.abs(dx) < 0.5) continue;
         p.x += dx;
-        changed = true;
-      }
-    }
-
-    return changed;
-  }
-
-
-  /**
-   * D24: ветки одного шлюза стоят в одном визуальном столбце.
-   *
-   * Сетка нумерует подколонки ветвей отдельно (`c = (col−1)*B + branch`), поэтому
-   * вторая ветка оказывается правее первой на ширину её клетки. Для мелких фигур
-   * эту «лесенку» съедало горизонтальное сжатие, но **внутри подпроцесса**
-   * `optimizeLayout` не работает, а `compactDeadColumns` полосу не видит: она не
-   * пустая — в ней стоит кадр первой ветки (зазор между кадрами всего
-   * `2*visualIndent`). В итоге два подпроцесса одной логической колонки вставали
-   * по диагонали (`bpmn_parallel_subprocess`: 362..970 и 1006..1614).
-   *
-   * Пасс группирует элементы контейнера по **логической** колонке (`elem.col`) и
-   * сводит их левый край содержимого к общему — так же, как
-   * `realignByLogicalColumns`, но по логической колонке и в конце конвейера.
-   * Выравнивание по левому краю, а не по центру: в колонке может стоять широкая
-   * рамка подпроцесса, и центрирование узкой задачи уводило бы её на пол-рамки
-   * вправо. Полоса, которая остаётся справа после сведения веток, пустая — её
-   * убирает `compactDeadColumns`.
-   */
-  alignLogicalColumns(repr, processId) {
-    const owner = processId || null;
-    const byCol = new Map();
-
-    for (const [id, elem] of repr) {
-      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
-      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
-      if (elem.tag === 'boundaryEvent') continue;
-      if (elem.col === undefined) continue;
-
-      const p = this.elemParams.get(id);
-      if (!p || p.x === undefined || p.spec) continue;
-      if ((p.p || null) !== owner) continue;
-
-      if (!byCol.has(elem.col)) byCol.set(elem.col, []);
-      byCol.get(elem.col).push(p);
-    }
-
-    const contentLeft = e => e.x - ((e.cellW || e.w || 0) - (e.w || 0)) / 2;
-    let changed = false;
-
-    for (const [, elems] of byCol) {
-      if (elems.length < 2) continue;
-      const target = Math.min(...elems.map(contentLeft));
-      for (const e of elems) {
-        const dx = target - contentLeft(e);
-        if (Math.abs(dx) < 0.5) continue;
-        e.x += dx;
         changed = true;
       }
     }
