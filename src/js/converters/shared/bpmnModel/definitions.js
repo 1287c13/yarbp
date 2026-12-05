@@ -33,14 +33,18 @@ const TASK_TAGS = new Set([
   'sendTask', 'receiveTask', 'businessRuleTask', 'callActivity',
 ]);
 
-export function sizeFor(tag) {
+export function sizeFor(tag, options) {
   if (tag === 'startEvent' || tag === 'endEvent' ||
       tag === 'intermediateThrowEvent' || tag === 'intermediateCatchEvent' ||
       tag === 'boundaryEvent') return SIZES.event;
   if (tag === 'exclusiveGateway' || tag === 'parallelGateway' ||
       tag === 'inclusiveGateway' || tag === 'eventBasedGateway' ||
       tag === 'complexGateway') return SIZES.gateway;
-  if (tag === 'subProcess') return SIZES.subProcess;
+  // Свёрнутый подпроцесс — обычная фигура-активность (100×80, как в bpmn.io);
+  // 350×200 — это рамка развёрнутого, под содержимое.
+  if (tag === 'subProcess') {
+    return options && options.collapsed ? SIZES.task : SIZES.subProcess;
+  }
   if (tag === 'dataObjectReference') return SIZES.dataObjectRef;
   if (tag === 'dataStoreReference') return SIZES.dataStoreRef;
   if (tag === 'textAnnotation') return SIZES.textAnnotation;

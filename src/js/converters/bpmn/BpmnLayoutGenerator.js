@@ -268,7 +268,9 @@ export class BpmnLayoutGenerator {
 
   collectSubprocesses(flowNodes, process) {
     for (const node of flowNodes) {
-      if (node.tag === 'subProcess') {
+      // Свёрнутый подпроцесс содержимого не показывает — его дети не получают
+      // ни клетки, ни DI. Собирать их как контейнер нельзя.
+      if (node.tag === 'subProcess' && node.isExpanded !== false) {
         const sp = {
           id: node.id,
           lane: this.laneIndexById.get(node.laneId) || 1,
@@ -653,7 +655,7 @@ export class BpmnLayoutGenerator {
       }
     }
 
-    const size = sizeFor(elem.tag);
+    const size = sizeFor(elem.tag, { collapsed: elem.node && elem.node.isExpanded === false });
     const artifactsH = this.artifactsAboveTask.get(elem.id) || 0;
     const labelsBelow = this.eventLabelReserve(elem);
 

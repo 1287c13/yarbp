@@ -64,7 +64,9 @@ export function buildModel(ast, options = {}) {
   const processNodes = topMeans.filter(n => n.key === 'процесс');
 
   for (const pNode of processNodes) {
-    definitions.processes.push(buildProcess(pNode, ctx));
+    const proc = buildProcess(pNode, ctx);
+    pruneEmptyLanes(proc, ctx);
+    definitions.processes.push(proc);
   }
 
   definitions.rootElements = ctx.rootElements;
@@ -110,6 +112,28 @@ export function buildModel(ast, options = {}) {
   definitions.warnings = ctx.warnings;
 
   return definitions;
+}
+
+// Дорожка без участников — след роли, объявленной только внутри подпроцесса:
+// её узлы лежат в рамке подпроцесса, а не в полосе пула. Пустая полоса на
+// картинке — мусор (тонкая лента в 9 px), поэтому выкидываем её и объясняем:
+// чтобы полоса была, роль надо объявить и на внешнем уровне.
+function pruneEmptyLanes(process, ctx) {
+  if (!process.lanes.length) return;
+
+  const kept = [];
+  for (const lane of process.lanes) {
+    if (lane.flowNodeRefs.length) {
+      kept.push(lane);
+      continue;
+    }
+    warn(ctx, process,
+      'дорожка «' + (lane.name || lane.id) + '» не рисуется: роль объявлена ' +
+      'только внутри подпроцесса — на внешнем уровне её нужно указать заново');
+  }
+
+  process.lanes = kept;
+  if (!kept.length) process.laneSetId = null;
 }
 
 // Проверки «а схема получилась осмысленной» (B-1).
@@ -767,6 +791,13 @@ function buildGateway(node, ctx, process, opts) {
   applyRole(node, ctx, process, opts);
   registerNode(fork, name, ctx, process, opts);
 
+  // Дорожка развилки — «внешняя» для всего блока. Ветки делят общий
+  // `laneState.current` и оставляют в нём роль последней ветки; после блока
+  // возвращаем дорожку развилки, иначе следующий узел без `.роль` (в кейсе —
+  // `событие = Конец` за закрывающим шлюзом) уезжает в полосу нижней ветки.
+  const laneState = opts && opts.laneState;
+  const forkLane = laneState ? laneState.current : null;
+
   const allChildren = (node.children || []).filter(c => c.nodeType === nodeTypes.MEANING);
   const branchNodes = allChildren.filter(c => c.key === 'ветка');
   const afterNodes  = allChildren.filter(c => c.key !== 'ветка' && isFlowNode(c));
@@ -860,6 +891,21 @@ function buildGateway(node, ctx, process, opts) {
     join.position = node.position;
     registerNode(join, null, ctx, process, opts);
 
+    // Закрывающий шлюз живёт в дорожке РАЗВИЛКИ. `registerNode` только что
+    // отдал его текущей роли — а это роль последней построенной ветки (в кейсе
+    // с `.роль 2` слияние уезжало в нижнюю полосу). Переносим слияние туда,
+    // где стоит развилка: пара «открылся/закрылся» должна читаться в одной
+    // полосе, и раскладка берёт дорожку из `laneId`.
+    if (fork.laneId && join.laneId !== fork.laneId) {
+      const from = process.lanes.find(lane => lane.id === join.laneId);
+      if (from) from.flowNodeRefs = from.flowNodeRefs.filter(id => id !== join.id);
+
+      const to = process.lanes.find(lane => lane.id === fork.laneId);
+      if (to) to.flowNodeRefs.push(join.id);
+
+      join.laneId = fork.laneId;
+    }
+
     for (const tail of openTails) {
       const flow = addSequenceFlow(tail.node, join, ctx, opts.container || process);
       // Пустая ветка идёт от самого шлюза: без переноса подписи на поток
@@ -884,6 +930,7 @@ function buildGateway(node, ctx, process, opts) {
         if (source) addSequenceFlow(source, after.head, ctx, opts.container || process);
       }
     }
+    restoreLaneState(laneState, forkLane);
     return {
       head: fork,
       tail: after.tails.length ? after.tails[after.tails.length - 1] : gatewayTail,
@@ -891,7 +938,16 @@ function buildGateway(node, ctx, process, opts) {
     };
   }
 
+  restoreLaneState(laneState, forkLane);
   return { head: fork, tail: gatewayTail, branches: branchContinuations };
+}
+
+
+// Ветки и содержимое подпроцесса правят общий `laneState.current`. По выходу из
+// контейнера возвращаем дорожку контейнера: роль — свойство того, кто её
+// объявил, а не «последнего, кого построили».
+function restoreLaneState(laneState, lane) {
+  if (laneState && lane) laneState.current = lane;
 }
 
 
@@ -902,13 +958,30 @@ function buildSubProcess(node, ctx, process, opts) {
   const self = new BpmnFlowNode({ id, tag: 'subProcess', name });
   self.bounds = readBounds(node);
   self.position = node.position;
-  self.isExpanded = true;
+  // `.свернутый да` — подпроцесс рисуется одной фигурой, без содержимого.
+  // В BPMN это `isExpanded="false"`: внутренний поток существует, но не виден,
+  // поэтому дети в модель не попадают — иначе сериализатор выдал бы им DI.
+  const collapsed = isFlagOn(childValue(node, 'свернутый'));
+  self.isExpanded = !collapsed;
   self.loopCharacteristics = readLoopCharacteristics(node);
   if (isFlagOn(childValue(node, 'компенсация'))) self.isForCompensation = true;
   applyRole(node, ctx, process, opts);
   registerNode(self, name, ctx, process, opts);
 
+  // Дорожка самого подпроцесса — внешняя для его содержимого (см. buildGateway).
+  const laneState = opts && opts.laneState;
+  const outerLane = laneState ? laneState.current : null;
+
   const children = (node.children || []).filter(isFlowNode);
+
+  if (collapsed) {
+    if (children.length) {
+      warn(ctx, node, 'содержимое свёрнутого подпроцесса «' + (name || id) +
+        '» не рисуется: уберите `.свернутый` или вложенные узлы');
+    }
+    return { head: self, tail: self, branches: [] };
+  }
+
   if (!children.length) {
     return { head: self, tail: self, branches: [] };
   }
@@ -918,6 +991,8 @@ function buildSubProcess(node, ctx, process, opts) {
     laneState: opts.laneState,
     container: self,
   });
+
+  restoreLaneState(laneState, outerLane);
 
   return {
     head: self,
