@@ -150,8 +150,35 @@ export function collectLinkRanges(tokens, sourceText) {
     }
   }
 
+  // Вызовы макросов: `ключ(имя)` — имя красится так же, как объявление `@имя`.
+  // Макрос без объявления не красится: подсветка — признак того, что вещь
+  // реально сработала при сборке (см. §«Ссылки и макросы» в README).
+  const calls = [];
+
+  for (const token of tokens) {
+    if (token.type !== TokenTypes.OBJECT) continue;
+
+    const match = token.value.match(MACRO_CALL);
+    if (!match) continue;
+
+    const name = match[2] || match[3] || match[4];
+    if (!definitions.has(name)) continue;
+
+    const prefixLength = token.prefix ? token.prefix.length : 0;
+    const offset = match[2]
+      ? token.value.indexOf('(') + 1
+      : (match[3] ? 1 : 0);
+    const start = token.start + prefixLength + offset;
+
+    calls.push({
+      start,
+      end: start + name.length,
+      className: LinkCSSClasses.MACRO
+    });
+  }
+
   return buildRanges(
-    references, sources, declarations,
+    references, sources, declarations, calls,
     idsOff ? [] : collectIdRanges(tokens, sourceText));
 }
 
@@ -178,7 +205,7 @@ function collectIdRanges(tokens, sourceText) {
 }
 
 // Итоговый список диапазонов: ссылка + её источник, объявления и id узлов (`standalone` — кусок красится только своим…
-function buildRanges(references, sources, declarations, ids = []) {
+function buildRanges(references, sources, declarations, calls = [], ids = []) {
   const ranges = [];
 
   for (const reference of references) {
@@ -208,6 +235,9 @@ function buildRanges(references, sources, declarations, ids = []) {
       className: LinkCSSClasses.MACRO
     });
   }
+
+  // Имя макроса внутри вызова: тот же класс, что у объявления `@имя`.
+  for (const call of calls) ranges.push(call);
 
   /* id идут последними: сортировка в конце поставит их после широкого
      диапазона-источника, и подсветка токена выберет источник (см.

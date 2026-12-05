@@ -906,7 +906,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
   const macroLinkHost = highlightedHost(macroLinkCode);
 
   check('макрос: объявление @имя-макроса покрашено',
-    linkText(...macroLinkHost.querySelectorAll('.ide-code-macro')).join(' ') === '@макро',
+    linkText(...macroLinkHost.querySelectorAll('.ide-code-macro'))[0] === '@макро',
     macroLinkHost.innerHTML.slice(0, 160));
   check('макрос: места подстановки в теле не красятся',
     macroLinkHost.querySelectorAll('.ide-code-ref').length === 0 &&
@@ -939,6 +939,28 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     linkText(...unusedMacroHost.querySelectorAll('.ide-code-macro')).join(' ') === '@пустой' &&
     unusedMacroHost.querySelectorAll('.ide-code-ref').length === 0,
     unusedMacroHost.innerHTML.slice(0, 160));
+
+  /* Вызов макроса: `ключ(имя)` — имя красится тем же классом, что объявление
+     `@имя`. Макрос без объявления не красится: подсветка — признак того, что
+     вещь реально сработала при сборке AST. */
+  const macroCallCode = join(
+    '! as ast',
+    '@шаблон',
+    '  .поле 1',
+    'подпроцесс(шаблон)',
+    '  .роль 1',
+    'другой(нет-такого)'
+  );
+  const macroCallHost = highlightedHost(macroCallCode);
+  const macroCallNames = linkText(...macroCallHost.querySelectorAll('.ide-code-macro'));
+
+  check('макрос: имя в вызове красится как объявление',
+    macroCallNames.join(' ') === '@шаблон шаблон',
+    JSON.stringify(macroCallNames));
+  check('макрос: вызов без объявления не красится',
+    !macroCallNames.join(' ').includes('нет-такого'));
+  check('макрос: текст подсветки с вызовом не изменился',
+    macroCallHost.textContent === macroCallCode);
 
   const idHighlightCode = join(
     '! as ast',
