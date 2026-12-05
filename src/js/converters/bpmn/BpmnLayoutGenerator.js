@@ -1444,6 +1444,12 @@ export class BpmnLayoutGenerator {
    * слева от неё уже стоит фигура, сдвигается весь столбец события и всё, что
    * правее: подпись остаётся центрированной, а схема становится шире ровно
    * настолько, чтобы текст не наезжал на соседа.
+   *
+   * То же справа: подпись не влезает в промежуток до следующей фигуры —
+   * следующий столбец уезжает вправо. Пока правило было только для левого
+   * соседа, `placeEventLabel` просто сдвигал длинную подпись влево от центра
+   * кружка (старт «Старт длиннее, чем можно было ожидать» вставал на 11 px
+   * левее), и подпись читалась «съехавшей» с события.
    */
   spreadForEventLabels(repr, processId) {
     const owner = processId || null;
@@ -1460,6 +1466,7 @@ export class BpmnLayoutGenerator {
       const centered = p.x + p.w / 2 - size.width / 2;
 
       let leftBound = -Infinity;
+      let rightBound = Infinity;
       for (const other of this.elemParams.values()) {
         if (!other.id || other.id === id) continue;
         if (other.spec || other.x === undefined) continue;
@@ -1469,18 +1476,33 @@ export class BpmnLayoutGenerator {
         if (otherRight <= p.x + 0.5) {
           leftBound = Math.max(leftBound, otherRight + LAYOUT.visualIndent);
         }
+        if (other.x >= p.x + p.w - 0.5) {
+          rightBound = Math.min(rightBound, other.x - LAYOUT.visualIndent);
+        }
       }
 
       const dx = leftBound - centered;
-      if (!(dx > 0.5)) continue;
-
-      for (const other of this.elemParams.values()) {
-        if (!other.id || other.x === undefined) continue;
-        if ((other.p || null) !== owner) continue;
-        if ((other.c || 0) < (p.c || 0)) continue;
-        other.x += dx;
+      if (dx > 0.5) {
+        for (const other of this.elemParams.values()) {
+          if (!other.id || other.x === undefined) continue;
+          if ((other.p || null) !== owner) continue;
+          if ((other.c || 0) < (p.c || 0)) continue;
+          other.x += dx;
+        }
+        shifted = true;
+        continue;
       }
-      shifted = true;
+
+      const overflow = centered + size.width - rightBound;
+      if (overflow > 0.5) {
+        for (const other of this.elemParams.values()) {
+          if (!other.id || other.x === undefined) continue;
+          if ((other.p || null) !== owner) continue;
+          if ((other.c || 0) <= (p.c || 0)) continue;
+          other.x += overflow;
+        }
+        shifted = true;
+      }
     }
 
     return shifted;

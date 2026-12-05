@@ -202,12 +202,17 @@ function buildProcess(node, ctx) {
 
 
 function buildChainOfNodes(nodes, ctx, process, opts) {
+  const flowNodes = nodes.filter(isFlowNode);
+  const lastIndex = flowNodes.length - 1;
+
   let head = null;
   let openTails = [];
   let first = opts.isFirst;
+  let index = -1;
 
   for (const node of nodes) {
     if (!isFlowNode(node)) continue;
+    index += 1;
 
     if (!KNOWN_NODE_KEYS.has(node.key)) {
       warn(ctx, node, 'неизвестный узел «' + node.key + '» — пропущен');
@@ -216,6 +221,11 @@ function buildChainOfNodes(nodes, ctx, process, opts) {
 
     const built = buildNode(node, ctx, process, {
       isFirst: first,
+      // Последний узел цепочки: событие без `.расположение` здесь — конец
+      // процесса. Пока этот признак не передавался, конечное событие без
+      // явного `.расположение конец` оставалось промежуточным бросающим, на
+      // него не вёл ни один поток, и раскладка ставила его в клетку старта.
+      isLast: index === lastIndex,
       laneState: opts.laneState,
       container: opts.container || process,
     });
@@ -259,11 +269,19 @@ function buildEvent(node, ctx, process, opts) {
 
   const { definition, body } = resolveEventDefinition(node, ctx);
 
+  const childFlow = (node.children || []).filter(isFlowNode);
+
   let tag;
   if (location === LOCATION.END) {
     tag = 'endEvent';
   } else if (opts.isFirst && location !== LOCATION.INTERMEDIATE) {
     tag = 'startEvent';
+  } else if (opts.isLast && !childFlow.length && location !== LOCATION.INTERMEDIATE) {
+    // Последнее событие цепочки и есть конец процесса: за ним ничего нет,
+    // исходящих потоков быть не может. Явное `.расположение конец` при этом
+    // не обязательно — раньше без него событие становилось промежуточным,
+    // оставалось без входящего потока и рисовалось в клетке старта.
+    tag = 'endEvent';
   } else {
     const catching = direction === EVENT_DIRECTION.CATCH
       || (direction !== EVENT_DIRECTION.THROW && CATCH_EVENT_DEFINITIONS.has(definition));
@@ -283,7 +301,6 @@ function buildEvent(node, ctx, process, opts) {
     return { head: self, tail: null, branches: [] };
   }
 
-  const childFlow = (node.children || []).filter(isFlowNode);
   if (!childFlow.length) {
     return { head: self, tail: self, branches: [] };
   }
@@ -793,6 +810,15 @@ function buildGateway(node, ctx, process, opts) {
     });
   }
 
+  // Одна объявленная ветка — шлюз всё равно развилка, а не «условие пути»:
+  // второй выход должен быть, иначе на картинке вопрос без альтернативы и
+  // закрывающий ромб висит на одной стрелке. Добавляем ПУСТУЮ ветку без имени:
+  // подпись не выдумываем — захочет пользователь, напишет `ветка = <имя>` сам.
+  // Пустая ветка даёт поток «шлюз → слияние» — ту самую обходную стрелку.
+  if (branchNodes.length === 1 && branchTails.length === 1 && !branchTails[0].empty) {
+    branchTails.push({ head: fork, tail: fork, empty: true });
+  }
+
   const openTails = branchTails
     .filter(bt => bt.tail && bt.tail.tag !== 'endEvent')
     .map(bt => ({ node: bt.tail, name: bt.name, empty: !!bt.empty }));
@@ -807,33 +833,24 @@ function buildGateway(node, ctx, process, opts) {
     gatewayTail = fork;
   } else if (openTails.length === 0) {
     gatewayTail = null;
-  } else if (openTails.length === 1) {
-    const only = openTails[0];
-
-    // Продолжение от пустой ветки — это сам шлюз, догадки нет.
-    if (only.node === fork) {
-      gatewayTail = fork;
-      // Подпись ветки достаётся потоку, который пойдёт от шлюза дальше
-      // (его создаёт вызывающий код).
-      if (only.empty && only.name) fork.pendingFlowName = only.name;
-    } else {
-      // Одна ветка осталась открытой, остальные закончились конечными событиями.
-      // «Продолжение снаружи» здесь — догадка: непонятно, к чему относится
-      // следующий узел. Не соединяем: узел останется без входящего потока
-      // (`checkIncoming` это назовёт), а причина видна здесь. Язык такие схемы
-      // не поддерживает: висячее событие после шлюза — источник тихих ошибок.
-      warn(ctx, node,
-        'после шлюза «' + (name || 'без имени') + '» продолжение не определено: ' +
-        'ветки заканчиваются по-разному. Вложите следующие узлы в ветку — ' +
-        'угадывать, из какой ветки вести поток, конвертер не будет');
-      gatewayTail = null;
-    }
+  } else if (openTails.length === 1 && openTails[0].node === fork) {
+    // Единственная открытая ветка пустая: продолжение — сам шлюз, догадки нет
+    // и второе слияние не нужно (иначе два ромба подряд).
+    gatewayTail = fork;
+    // Подпись ветки достаётся потоку, который пойдёт от шлюза дальше
+    // (его создаёт вызывающий код).
+    if (openTails[0].empty && openTails[0].name) fork.pendingFlowName = openTails[0].name;
   } else if (tag === 'eventBasedGateway') {
     // Событийный шлюз не сходится: ветки ведут в разные ловящие события, и продолжение идёт от КАЖДОЙ ветки.
     const tailNodes = openTails.map(bt => bt.node);
     gatewayTail = tailNodes[tailNodes.length - 1];
     branchContinuations = tailNodes.slice(0, -1);
   } else {
+    // Шлюз с ветками закрывается слиянием — всегда, а не только при двух и
+    // более открытых ветках. Пока при единственной открытой ветке конвертер
+    // предупреждал и рвал поток, шлюз оставался «открытым»: на картинке ромб
+    // без пары, следующий узел без входящего потока, конец процесса уезжал в
+    // клетку старта. Развилка в разметке — это пара «открылся/закрылся».
     const join = new BpmnFlowNode({
       id: ctx.idGen.next('Gateway'),
       tag,
