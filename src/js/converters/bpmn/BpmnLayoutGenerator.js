@@ -163,6 +163,23 @@ export class BpmnLayoutGenerator {
       }
     }
 
+    // D21: после всех пассов, которые двигают фигуры, убираем пустые
+    // вертикальные полосы по **фактическим** координатам и подписям. Перенос
+    // `optimizeLayout` в конец оказался небезопасен: он двигает фигуры по
+    // устаревшим границам `grid` и на bpmn_layout_hard задвигал конец процесса
+    // внутрь задачи. Здесь сдвигается сразу вся правая часть полосы, поэтому
+    // относительное положение фигур (и конец процесса) не меняется.
+    this.compactDeadColumns();
+    this.compactDeadRows();
+
+    // После сжатия подписи и boundary-события снова привязаны к фигурам:
+    // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
+    // отдельное поле, которое иначе осталось бы на старом месте.
+    this.attachBoundaryParams(this.repr);
+    for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+    this.attachNodeLabels(this.repr);
+    for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+
     // Рамка подпроцесса подгоняется ДО расчёта трасс. Пока `syncSubprocessContents`
     // стоял после `calcEdges`, поток, выходящий из рамки, начинался на её старом
     // правом краю: `fitSubprocessFrame` растягивал рамку, а точка истока оставалась
@@ -1552,7 +1569,134 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * D21: убирает вертикальные полосы, в которых нет ни фигур, ни подписей.
+   *
+   * Работает по фактическим координатам, а не по `grid.cols`: к этому моменту
+   * `realignByLogicalColumns` / `resolveColumnOverlaps` / `spreadFor*` уже
+   * двигали фигуры, и границы сетки могли разойтись с геометрией. Полоса
+   * определяется как промежуток между объединёнными интервалами содержимого;
+   * если он шире `2*visualIndent`, вся часть схемы справа от полосы едет влево
+   * на `ширина - 2*visualIndent`. Внутри правой части относительное положение
+   * фигур не меняется — поэтому конец процесса не может «заехать» в задачу.
+   *
+   * Подписи шлюзов и событий входят в интервалы: иначе полоса, занятая только
+   * подписью, считалась бы мёртвой, и сжатие наложило бы текст на фигуру.
+   */
+  compactDeadColumns() {
+    const threshold = 2 * LAYOUT.visualIndent;
+    const params = [...this.elemParams.values()].filter(
+      p => p.id && !p.p && p.x !== undefined && p.w !== undefined);
+
+    const intervals = [];
+    for (const p of params) {
+      intervals.push([p.x, p.x + (p.w || 0)]);
+      const labelWidth = p.node ? this.labelWidth(p.node) : 0;
+      if (labelWidth > 0) {
+        const center = p.x + (p.w || 0) / 2;
+        intervals.push([center - labelWidth / 2, center + labelWidth / 2]);
+      }
+    }
+
+    // Плашки подписей потоков — тоже контент: `spreadForFlowLabels` уже
+    // зарезервировал под них промежуток, и сжатие не должно его «съесть».
+    for (const edge of this.edgesParams.values()) {
+      const label = edge && edge.labelBox;
+      if (!label) continue;
+      intervals.push([label.x, label.x + (label.width || 0)]);
+    }
+
+    intervals.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const interval of intervals) {
+      const last = merged[merged.length - 1];
+      if (last && interval[0] <= last[1] + 1e-6) {
+        last[1] = Math.max(last[1], interval[1]);
+      } else {
+        merged.push([interval[0], interval[1]]);
+      }
+    }
+
+    const gaps = [];
+    for (let i = 0; i < merged.length - 1; i++) {
+      const width = merged[i + 1][0] - merged[i][1];
+      if (width > threshold + 1e-6) {
+        gaps.push({ right: merged[i + 1][0], width });
+      }
+    }
+
+    // Справа налево: сдвиг правой части не меняет координаты полос левее.
+    for (let i = gaps.length - 1; i >= 0; i--) {
+      const gap = gaps[i];
+      const shift = gap.width - threshold;
+      if (shift <= 0) continue;
+      for (const p of params) {
+        if (p.x >= gap.right - 1e-6) p.x -= shift;
+      }
+    }
+  }
+
+  /**
+   * D21, вертикальная ось: та же идея, что `compactDeadColumns`, но по Y.
+   *
+   * Ось `rows` в `shiftElements` была написана, но не вызывалась; прямое
+   * включение двигало подпроцесс и конец процесса по устаревшим `grid.rows`
+   * и давало наложения на bpmn_layout_hard. Здесь промежуток ищется по
+   * фактическим габаритам фигур, их подписей и плашек потоков; весь низ
+   * сдвигается вверх целиком, поэтому относительное положение фигур
+   * сохраняется.
+   */
+  compactDeadRows() {
+    const threshold = 2 * LAYOUT.visualIndent;
+    const params = [...this.elemParams.values()].filter(
+      p => p.id && !p.p && p.y !== undefined && p.h !== undefined);
+
+    const intervals = [];
+    for (const p of params) {
+      const above = (p.artifactsH || 0) + (p.labelsH || 0);
+      const below = p.labelsBelow || 0;
+      intervals.push([p.y - above, p.y + (p.realH || p.h) + below]);
+    }
+    for (const edge of this.edgesParams.values()) {
+      const label = edge && edge.labelBox;
+      if (!label) continue;
+      intervals.push([label.y, label.y + (label.height || 0)]);
+    }
+
+    intervals.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const interval of intervals) {
+      const last = merged[merged.length - 1];
+      if (last && interval[0] <= last[1] + 1e-6) {
+        last[1] = Math.max(last[1], interval[1]);
+      } else {
+        merged.push([interval[0], interval[1]]);
+      }
+    }
+
+    const gaps = [];
+    for (let i = 0; i < merged.length - 1; i++) {
+      const width = merged[i + 1][0] - merged[i][1];
+      if (width > threshold + 1e-6) {
+        gaps.push({ bottom: merged[i + 1][0], width });
+      }
+    }
+
+    for (let i = gaps.length - 1; i >= 0; i--) {
+      const gap = gaps[i];
+      const shift = gap.width - threshold;
+      if (shift <= 0) continue;
+      for (const p of params) {
+        if (p.y >= gap.bottom - 1e-6) p.y -= shift;
+      }
+    }
+  }
+
   optimizeLayout() {
+    // Исторический проход по X. Ось `rows` в `shiftElements` не включаем:
+    // она двигает фигуры по устаревшим `grid.rows` и на bpmn_layout_hard
+    // накладывает рамку подпроцесса на задачу. Вертикальное сжатие делает
+    // `compactDeadRows` в конце конвейера — по фактическим размерам (D21).
     let col = this.grid.cols.length;
     let safety = 1000;
     while (col > 0 && safety-- > 0) {
@@ -1712,22 +1856,21 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Одна логическая колонка — одна визуальная колонка: у подколонок ветвей общий
-   * левый край **содержимого клетки**.
+   * Выравнивает содержимое **одной подколонки**: у элементов одного `c` общий
+   * левый край содержимого клетки.
    *
-   * Сетка нумерует подколонки ветвей отдельно (`c = (col-1)*B + branch`), поэтому
-   * ширина подколонки у каждой ветки своя и «столбец» расползается лесенкой
-   * (`bpmn_fanout`: задача уезжала на 134 px, `bpmn_layout_hard`: горизонталь
-   * 827 px). Пасс сводит их обратно.
+   * Сетка нумерует подколонки ветвей отдельно (`c = (col-1)*B + branch`).
+   * Раньше пасс группировал по `elem.col` и сводил подколонки **разных ветвей**
+   * к одному левому краю. Визуально это давало один столбец, но `grid.cols`
+   * сохранял ширину обеих подколонок — перед закрывающим шлюзом оставался
+   * фантомный пустой столбец (`bpmn_join`: зазор 125 px вместо 25).
+   *
+   * D21: выравниваем только внутри подколонки (`c`), а не между ветками.
+   * Пустые подколонки должно убирать сжатие в конце конвейера, а не схлопывание
+   * разных веток в один x.
    *
    * Содержимое клетки — фигура **и её подпись**: `cellW = max(w, labelWidth)`
-   * (D17). Пока пасс выравнивал по `min(x)` самих фигур, узкий кружок события
-   * прижимался к левому краю широкой задачи, и подпись события (109 px) свисала
-   * на 36 px в межколоночный коридор, по которому идёт вертикаль соседней ветки —
-   * а раскладка потом «поправляла» стрелку. Выравнивание по содержимому ставит
-   * подпись ровно в свою клетку: она больше не выходит ни в коридор, ни за пул.
-   *
-   * Центр колонки для этого не годится: если в колонке стоит подпроцесс-рамка
+   * (D17). Центр колонки не годится: если в колонке стоит подпроцесс-рамка
    * (1080 px), центрирование уводит остальные ветки на пол-рамки вправо
    * (`bpmn_layout_hard`: пул шире на 360 px).
    */
@@ -1743,8 +1886,9 @@ export class BpmnLayoutGenerator {
       const p = this.elemParams.get(id);
       if (!p || p.x === undefined) continue;
 
-      if (!byCol.has(elem.col)) byCol.set(elem.col, []);
-      byCol.get(elem.col).push(p);
+      const key = p.c !== undefined ? p.c : elem.col;
+      if (!byCol.has(key)) byCol.set(key, []);
+      byCol.get(key).push(p);
     }
 
     for (const [, elems] of byCol) {

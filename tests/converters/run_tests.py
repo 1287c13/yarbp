@@ -304,6 +304,10 @@ LABEL_CHAR_WIDTH = 6.8
 LABEL_MIN_MARGIN = 8
 LABEL_LINE_HEIGHT = 15
 
+# D21: допустимый зазор между содержимым колонок — 2 * contentPadding.
+# В layoutConfig.js contentPadding = 18; сжатие обязано оставлять ровно его.
+DEAD_BAND_LIMIT = 2 * 18.0
+
 # Отступ контента от рамки пула и от линии-разделителя дорожки — одна
 # константа (layoutConfig.js `contentPadding`). Полоса имени пула
 # (`poolElemShift`) — часть рамки, а не отступ: слева контент отстоит на
@@ -435,7 +439,10 @@ def check_layout():
     failed = check_label_crossings(paths)
     if failed:
         return failed
-    return check_flow_anchors(paths)
+    failed = check_flow_anchors(paths)
+    if failed:
+        return failed
+    return check_dead_bands(paths)
 
 
 def check_labels(paths):
@@ -1211,6 +1218,135 @@ def check_flow_anchors(paths):
 
     if failed:
         print('  FAIL есть потоки, входящие/выходящие мимо центра грани')
+        return 1
+    return 0
+
+
+def _interval_gaps(intervals, limit):
+    """Промежутки между объединёнными интервалами шире limit."""
+    merged = []
+    for start, end in sorted(intervals):
+        if end <= start:
+            continue
+        last = merged[-1] if merged else None
+        if last and start <= last[1] + 0.5:
+            last[1] = max(last[1], end)
+        else:
+            merged.append([start, end])
+
+    gaps = []
+    for i in range(len(merged) - 1):
+        width = merged[i + 1][0] - merged[i][1]
+        if width > limit + 0.5:
+            gaps.append((merged[i][1], merged[i + 1][0], width))
+    return gaps
+
+
+def dead_band_problems(xml):
+    """Мёртвые вертикальные полосы внутри пула: [(пул, слева, справа, ширина)].
+
+    Мёртвая полоса — промежуток между содержимым пула (фигуры, их подписи,
+    артефакты, подписи потоков) шире `2 * contentPadding`. Именно так выглядит
+    фантомный столбец перед закрывающим шлюзом (D21): узлы стоят, а между ними
+    пустая полоса шириной в целую колонку.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+
+    # Подписи фигур и подписи потоков — такой же контент, как и фигуры.
+    shape_labels = {}
+    for shape in root.iter(DI_NS + 'BPMNShape'):
+        element_id = shape.get('bpmnElement')
+        labels = []
+        for label in shape.findall(DI_NS + 'BPMNLabel'):
+            bounds = label.find(DC_NS + 'Bounds')
+            if bounds is not None and float(bounds.get('width', 0) or 0) > 0:
+                labels.append((float(bounds.get('x', 0) or 0),
+                               float(bounds.get('y', 0) or 0),
+                               float(bounds.get('width', 0) or 0),
+                               float(bounds.get('height', 0) or 0)))
+        if element_id and labels:
+            shape_labels[element_id] = labels
+
+    edge_labels = []
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        for label in edge.findall(DI_NS + 'BPMNLabel'):
+            bounds = label.find(DC_NS + 'Bounds')
+            if bounds is not None and float(bounds.get('width', 0) or 0) > 0:
+                edge_labels.append((float(bounds.get('x', 0) or 0),
+                                    float(bounds.get('y', 0) or 0),
+                                    float(bounds.get('width', 0) or 0),
+                                    float(bounds.get('height', 0) or 0)))
+
+    problems = []
+    for pool_id, pool in rects.items():
+        tag = (elements.get(pool_id) or ('', ''))[0]
+        if tag != 'participant':
+            continue
+
+        px, py, pw, ph = pool
+        intervals = []
+
+        def inside(rect):
+            x, y, width, height = rect
+            cx, cy = x + width / 2.0, y + height / 2.0
+            return px - 0.5 <= cx <= px + pw + 0.5 and py - 0.5 <= cy <= py + ph + 0.5
+
+        for element_id, rect in rects.items():
+            element_tag = (elements.get(element_id) or ('', ''))[0]
+            if not element_tag or element_tag in LAYOUT_SKIP_TAGS:
+                continue
+            if inside(rect):
+                intervals.append((rect[0], rect[0] + rect[2]))
+            for label in shape_labels.get(element_id, []):
+                if inside(label):
+                    intervals.append((label[0], label[0] + label[2]))
+
+        for label in edge_labels:
+            if inside(label):
+                intervals.append((label[0], label[0] + label[2]))
+
+        gaps = _interval_gaps(intervals, DEAD_BAND_LIMIT)
+        if gaps:
+            name = (elements.get(pool_id) or ('', ''))[1] or pool_id
+            for left, right, width in gaps:
+                problems.append((name, left, right, width))
+
+    return problems
+
+
+def check_dead_bands(paths):
+    """Проверка №11: внутри пула нет пустых полос шире 2*contentPadding."""
+    print('')
+    print('11. мёртвые полосы BPMN (шире 2*contentPadding)')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = dead_band_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: мёртвых полос %d:' % (name, len(problems)))
+            for pool, left, right, width in problems[:5]:
+                print('        %s: %.1f..%.1f (ширина %.1f)'
+                      % (pool, left, right, width))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: пустых полос нет' % name)
+
+    if failed:
+        print('  FAIL есть пустые полосы шире 2*contentPadding')
         return 1
     return 0
 
