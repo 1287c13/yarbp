@@ -5,7 +5,7 @@ import { sizeFor, isTaskTag } from '../shared/bpmnModel/definitions.js';
 import {
   findAssocOwner, annotationSize,
   edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
-  taskLabelHeight, poolHeader,
+  taskLabelHeight, poolNameHeight, splitPoolName,
 } from './layoutUtils.js';
 
 /** Теги событий, у которых подпись стоит под кружком и является контентом. */
@@ -2163,6 +2163,20 @@ export class BpmnLayoutGenerator {
     const gridW = (maxX - minX) + 2 * padding;
     const gridH = (maxY - minY) + 2 * padding;
 
+    // Высота пула может быть больше контента: bpmn.io переносит имя участника
+    // по ВЫСОТЕ пула, поэтому длинное имя добавляет высоту, а не ширину шапки.
+    // Имя берём у УЧАСТНИКА: `.пул "Отдел заявок"` задаёт именно его.
+    const participant = this.model.collaboration
+      && this.model.collaboration.participants
+      && this.model.collaboration.participants.find(p => p.processRef === process.id);
+    const poolName = (participant && participant.name) || process.name || process.id;
+    const poolLines = splitPoolName(poolName, gridH);
+    const poolH = poolNameHeight(poolLines, gridH);
+
+    if (participant && poolLines.length > 1) {
+      participant.name = poolLines.join('\n');
+    }
+
     if (process.lanes.length) {
       const lanesCount = process.lanes.length;
 
@@ -2201,7 +2215,7 @@ export class BpmnLayoutGenerator {
       // низом верхней и верхом нижней: так ни один узел не пересекает границу.
       const bounds = new Array(lanesCount + 1).fill(null);
       bounds[0] = 0;
-      bounds[lanesCount] = gridH;
+      bounds[lanesCount] = poolH;
 
       for (let k = 0; k + 1 < marked.length; k++) {
         const upper = spans[marked[k]];
@@ -2221,14 +2235,14 @@ export class BpmnLayoutGenerator {
         const tail = lanesCount - 1 - last;
         const from = spans[last].bottom;
         for (let k = 1; k <= tail; k++) {
-          bounds[last + k] = from + ((gridH - from) * k) / (tail + 1);
+          bounds[last + k] = from + ((poolH - from) * k) / (tail + 1);
         }
       }
 
       this.elemParams.set('laneSet', {
         id: 'laneSet',
         x: 0, y: 0,
-        w: gridW, h: gridH,
+        w: gridW, h: poolH,
         spec: 'laneSet',
       });
 
@@ -2236,7 +2250,7 @@ export class BpmnLayoutGenerator {
       for (let i = 0; i < lanesCount; i++) {
         if (bounds[i] === null) bounds[i] = yAcc;
         const top = Math.max(bounds[i], yAcc);
-        const next = bounds[i + 1] === null ? gridH : Math.max(bounds[i + 1], top);
+        const next = bounds[i + 1] === null ? poolH : Math.max(bounds[i + 1], top);
         const lane = process.lanes[i];
         this.elemParams.set(lane.id, {
           id: lane.id,
@@ -2248,30 +2262,15 @@ export class BpmnLayoutGenerator {
       }
     }
 
-    // Имя процесса: bpmn.io рисует его в жёсткой полосе 30 px и переносит по
-    // высоте пула. Режем имя сами и отдаём с переносами, а контур пула
-    // расширяем на вылет текста, чтобы он не свисал за рамку.
-    //
-    // Берём имя УЧАСТНИКА, а не процесса: `.пул "Отдел заявок"` задаёт именно
-    // его, и подмена на имя процесса стирала бы явную подпись.
-    const participant = this.model.collaboration
-      && this.model.collaboration.participants
-      && this.model.collaboration.participants.find(p => p.processRef === process.id);
-
-    const poolName = (participant && participant.name) || process.name || process.id;
-    const header = poolHeader(poolName, gridH);
-
-    if (participant && header.lines.length > 1) {
-      participant.name = header.lines.join('\n');
-    }
-
-    const left = header.band - header.spill;
-
+    // Имя процесса bpmn.io рисует повёрнутым в полосе 30 px и переносит по
+    // ВЫСОТЕ пула. Значит место под длинное имя даётся высотой, а не шириной
+    // шапки: расширение контура влево оставляло пустую полосу и «уводило»
+    // стартовое событие вправо.
     process.bounds = {
-      x: -left,
+      x: -LAYOUT.poolElemShift,
       y: 0,
-      width: gridW + left,
-      height: gridH,
+      width: gridW + LAYOUT.poolElemShift,
+      height: poolH,
     };
   }
 

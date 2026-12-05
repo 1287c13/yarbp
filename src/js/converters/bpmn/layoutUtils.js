@@ -129,33 +129,58 @@ function wrapLines(text, perLine) {
 
 
 /**
- * Полоса имени пула.
+ * Имя участника в одну-две строки.
  *
- * bpmn.io рисует имя участника ПОВЁРНУТЫМ в жёсткой полосе 30 px
- * (`renderLaneLabel`, `height: 30` в `BpmnRenderer.js`) и переносит текст по
- * высоте пула. Ширину полосы из DI задать нельзя: `BPMNLabel` у participant
- * игнорируется, `isExpanded` считается по детям. Поэтому:
+ * bpmn.io переносит сам, но по своим метрикам и без баланса: на нашем имени
+ * получалось «…занимающим больше двух» / «строк». Режем по словам ближе к
+ * половине — так обе строки читаются.
+ */
+export function splitPoolName(name, availableHeight) {
+  const text = String(name === null || name === undefined ? '' : name).trim();
+  if (!text) return [];
+
+  // Влезает в одну строку по высоте пула — не трогаем: режем только то, что
+  // действительно не помещается.
+  const singleWidth = text.length * LABEL_CHAR_WIDTH + 2 * POOL_LABEL_PAD;
+  if (singleWidth <= availableHeight) return [text];
+
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return [text];
+
+  const target = Math.ceil(text.length / 2);
+
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    if (current && current.length + 1 + word.length > target && lines.length === 0) {
+      lines.push(current);
+      current = word;
+      continue;
+    }
+    current = current ? current + ' ' + word : word;
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Высота пула под имя участника.
  *
- *  * имя режем на строки сами (`lines`) и отдаём в модель с переносами —
- *    иначе bpmn.io переносит по своим метрикам и текст уезжает за пул;
- *  * `band` — сколько места занимает текст по горизонтали (строки × строка);
- *  * `spill` — на сколько текст выходит за штатные 30 px (половина с каждой
- *    стороны, потому что подпись центрируется в полосе) — на эту величину
- *    расширяется контур пула, чтобы имя не свисало наружу.
+ * bpmn.io рисует имя ПОВЁРНУТЫМ в жёсткой полосе 30 px (`renderLaneLabel`,
+ * `height: 30`) и переносит текст по **высоте** пула (`box.width =
+ * getHeight(element)`). Значит место под длинное имя добавляется высотой пула,
+ * а не шириной шапки: расширение контура влево давало только пустую полосу.
+ *
+ * Две строки — максимум, который читается в полосе 30 px (2 × 19 = 38 px, чуть
+ * больше полосы). Поэтому высота = ширина самой длинной строки.
  */
 export const POOL_LABEL_LINE = 19;   // строка имени пула в bpmn-js (замер)
 export const POOL_LABEL_PAD = 6;
 
-export function poolHeader(name, availableLength) {
-  const base = LAYOUT.poolElemShift;
-  const text = String(name === null || name === undefined ? '' : name).trim();
-  if (!text) return { lines: [], band: base, spill: 0 };
-
-  const perLine = Math.max(1,
-    Math.floor((availableLength - 2 * POOL_LABEL_PAD) / LABEL_CHAR_WIDTH));
-  const lines = wrapLines(text, perLine);
-  const band = Math.max(base, lines.length * POOL_LABEL_LINE);
-  return { lines, band, spill: (band - base) / 2 };
+export function poolNameHeight(lines, minHeight) {
+  if (!lines.length) return minHeight;
+  const longest = lines.reduce((acc, line) => Math.max(acc, line.length), 0);
+  return Math.max(minHeight, longest * LABEL_CHAR_WIDTH + 2 * POOL_LABEL_PAD);
 }
 
 /**
