@@ -1,10 +1,11 @@
 // Порт BpmnLayoutGenerator с Python.
 
 import { LAYOUT } from './layoutConfig.js';
-import { sizeFor } from '../shared/bpmnModel/definitions.js';
+import { sizeFor, isTaskTag } from '../shared/bpmnModel/definitions.js';
 import {
   findAssocOwner, annotationSize,
   edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
+  taskLabelHeight, poolHeaderWidth,
 } from './layoutUtils.js';
 
 /** Теги событий, у которых подпись стоит под кружком и является контентом. */
@@ -656,7 +657,15 @@ export class BpmnLayoutGenerator {
     const artifactsH = this.artifactsAboveTask.get(elem.id) || 0;
     const labelsBelow = this.eventLabelReserve(elem);
 
-    const realH = subprocessHeight || size.height;
+    // Ширина задачи фиксированная, высота — по числу строк подписи: длинный
+    // текст не растягивает фигуру вширь (иначе поедет вся схема), но и не
+    // обрезается. Считается только для задач: у шлюза и события подпись живёт
+    // снаружи фигуры и в её размер не входит.
+    const labelH = isTaskTag(elem.tag)
+      ? taskLabelHeight(elem.name, size.width)
+      : 0;
+
+    const realH = subprocessHeight || Math.max(size.height, labelH);
     const w = subprocessWidth || size.width;
 
     return {
@@ -2098,6 +2107,19 @@ export class BpmnLayoutGenerator {
       maxY = Math.max(maxY, box.y + box.height);
     }
 
+    // Трассы — тоже контент. Пока в габарит входили только фигуры и подписи,
+    // обходная стрелка, идущая ниже всех фигур (шлюз → слияние в обход задачи),
+    // ложилась ровно на нижнюю границу пула: она отстояла от фигур на
+    // `contentPadding`, а пул рисовался по фигурам плюс тот же отступ.
+    for (const [, edge] of this.edgesParams) {
+      for (const [x, y] of edge.waypoints || []) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+
     if (minX === Infinity) {
       minX = 0; minY = 0; maxX = 0; maxY = 0;
     }
@@ -2226,10 +2248,16 @@ export class BpmnLayoutGenerator {
       }
     }
 
+    // Ширина полосы под имя процесса: короткое имя оставляет штатные 30 px,
+    // длинное расширяет полосу — иначе текст шапки не помещается. Считается по
+    // фактической высоте пула: имя рисуется повёрнутым, и длина строки
+    // ограничена именно высотой.
+    const band = poolHeaderWidth(process.name || process.id, gridH);
+
     process.bounds = {
-      x: -LAYOUT.poolElemShift,
+      x: -band,
       y: 0,
-      width: gridW + LAYOUT.poolElemShift,
+      width: gridW + band,
       height: gridH,
     };
   }

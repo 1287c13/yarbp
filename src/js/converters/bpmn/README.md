@@ -131,14 +131,14 @@ algorithm, not a generic graph layout followed by BPMN patches»*. У них т�
 | --- | --- | --- |
 | сбор | `collectNodes`, `collectLaneIndexes`, `buildRepr`, `collectSubprocesses`, `collectArtifactsAbove` | узлы, потоки, дорожки, подпроцессы, резерв под артефакты над задачей |
 | ветки и колонки | `addStructureAttrs`, `calcGridStructure` | DFS от входных узлов даёт номер ветки (ряда); волна BFS — номер колонки, узел с 2+ источниками ждёт все |
-| размеры | `calcGridSizes`, `calcElementGridParams`, `updateGrid`, `applyLabelReserves` | `w/h` из `sizeFor(tag)`, ширина клетки с подписью (`cellW`), полоса под подпись потока/шлюза, `labelsBelow` под подписью события |
+| размеры | `calcGridSizes`, `calcElementGridParams`, `updateGrid`, `applyLabelReserves` | `w/h` из `sizeFor(tag)`; ширина задачи всегда 100, высота растёт по числу строк подписи (`taskLabelHeight`), ширина клетки с подписью (`cellW`), полоса под подпись потока/шлюза, `labelsBelow` под подписью события |
 | координаты | `calcElemsCoords` | `x` из ширин столбцов, `y` = центр полосы ряда; фигуры ряда стоят на одной линии |
 | подписи фигур | `attachNodeLabels`, `placeEventLabel`, `attachBoundaryParams` | подпись шлюза над ромбом, подпись события под кружком, boundary на нижнюю грань владельца |
 | трассы | `calcEdges` → `twoSegmentRoute` / `jointRoute` / `faceEntryRoute` / `corridorRoute` / `freeCorridor` / `freeCorridorsByGeometry` | тип стрелки по (c,r): `rl`, `bl`, `rt`, `rb`, `rlv`, `bb`, `tt`; waypoints и плашка подписи (`placeFlowLabel`), коридор — по фактическим препятствиям |
 | усадка | `optimizeLayout`, `realignByLogicalColumns`, `resolveColumnOverlaps`, `spreadForFlowLabels`, `spreadForEventLabels`, `compactDeadColumns`, `compactDeadRows` | пустые промежутки по `X`, выравнивание подколонки, раздвижка столбцов под плашки; в конце конвейера — сжатие **фактических** мёртвых полос по X и Y (D21) |
 | рамки подпроцессов | `syncSubprocessContents`, `fitSubprocessFrame` | содержимое едет вместе с рамкой, рамка подгоняется **до** расчёта трасс |
 | пересчёт | `calcEdges` повторно | waypoints **всегда** из финальных координат, анкер — центр грани |
-| дорожки и пул | `padLaneRows`, `updatePool` | нормализация `min → contentPadding`, размер пула, нарезка дорожек по узлам |
+| дорожки и пул | `padLaneRows`, `updatePool` | нормализация `min → contentPadding`, размер пула (габарит включает и трассы, поэтому обходная стрелка не ложится на границу), полоса под имя процесса по числу строк (`poolHeaderWidth`), нарезка дорожек по узлам |
 | выгрузка | `applyToModel`, `applyToSubprocess` | `node.bounds`, `flow.waypoints`, `lane.bounds` |
 
 Ключевая математика — §1.3 там же: ветка → ряд, `B = numOfBrunches`, размеры

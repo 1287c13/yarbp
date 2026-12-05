@@ -1,6 +1,11 @@
 import { sizeFor, LABEL_CHAR_WIDTH } from '../shared/bpmnModel/definitions.js';
 import { LAYOUT } from './layoutConfig.js';
 
+// Поля подписи внутри задачи: столько же, сколько проверяет раскладка
+// (`LABEL_MIN_MARGIN` в tests/converters/run_tests.py). Ширина переноса —
+// `width - 2 * TASK_LABEL_PADDING`, высота — строки × строка + столько же.
+const TASK_LABEL_PADDING = 8;
+
 
 export function collectAllNodes(nodes) {
   const result = [];
@@ -122,6 +127,49 @@ function wrapLines(text, perLine) {
   return lines;
 }
 
+
+/**
+ * Ширина полосы под имя пула.
+ *
+ * Имя участника bpmn.io рисует повёрнутым на 90°: по горизонтали умещается
+ * число СТРОК подписи, а длина строки ограничена высотой пула. Отсюда формула:
+ * ширина полосы = строки × высота строки + поля. Короткое имя оставляет
+ * штатную полосу (`poolElemShift`), длинное — расширяет её, иначе текст
+ * «не помещается».
+ */
+export function poolHeaderWidth(name, availableLength) {
+  const base = LAYOUT.poolElemShift;
+  const text = String(name === null || name === undefined ? '' : name).trim();
+  if (!text) return base;
+
+  const pad = LAYOUT.contentPadding / 3;
+  const perLine = Math.max(1,
+    Math.floor((availableLength - 2 * pad) / LABEL_CHAR_WIDTH));
+  const lines = wrapLines(text, perLine).length;
+  return Math.max(base, lines * LAYOUT.labelLineHeight + 2 * pad);
+}
+
+/**
+ * Высота задачи по её подписи.
+ *
+ * Ширина задачи фиксированная (100 px, как в bpmn.io): длинный текст не
+ * растягивает фигуру и всю схему вширь, а переносится внутри. Но и обрезать
+ * его нельзя — поэтому высота растёт на столько строк, сколько нужно тексту.
+ * Ширина при этом не меняется.
+ *
+ * Оценщик тот же, что у плашек (`LABEL_CHAR_WIDTH`, тот же `wrapLines`), и
+ * те же поля, что проверяет раскладка: 8 px с каждой стороны по горизонтали и
+ * 8 px по вертикали.
+ */
+export function taskLabelHeight(text, width) {
+  const source = String(text === null || text === undefined ? '' : text).trim();
+  if (!source) return 0;
+
+  const perLine = Math.max(1,
+    Math.floor((width - 2 * TASK_LABEL_PADDING) / LABEL_CHAR_WIDTH));
+  const lines = wrapLines(source, perLine).length;
+  return lines * LAYOUT.labelLineHeight + 2 * (TASK_LABEL_PADDING / 2);
+}
 
 /**
  * Размер текстовой плашки: длинный текст переносится, ширина не растёт.
