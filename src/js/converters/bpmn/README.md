@@ -191,6 +191,21 @@ algorithm, not a generic graph layout followed by BPMN patches»*. У них т�
 5. **Язык не меняем.** Если схеме нужен новый ключ, он описывается в конвертере
    (`definitions.js`, `buildModel.js`, подсказки) — лексер и парсер не правятся.
 
+## Режим «Схема» (просмотр через bpmn-js)
+
+Панель результата умеет показывать не только XML, но и **саму схему** — тем же
+движком, что и bpmn.io. Кнопка «Схема» в полосе действий переключает панель:
+
+* `Схема` — слой `.bpmn-diagram` с холстом bpmn-js; `XML` — обратно текст;
+* библиотека лежит в `src/vendor/bpmn-js/bpmn-viewer.js` (189 КБ, MIT,
+  `bpmn-js@17.11.1`) и грузится **лениво**, только при первом включении режима:
+  первый экран редактора не толстеет;
+* раскладку это не меняет — bpmn-js **рисует** готовый DI, а считает его наш
+  `BpmnLayoutGenerator` (почему не `bpmn-auto-layout` — запись B-13 в
+  `notes/design/bpmn-backlog.md`);
+* правка текста перерисовывает схему в том же режиме; `destroy()` гасит вьюер и
+  снимает слой, чтобы следующий рендерер не унаследовал чужую картинку.
+
 ## Файлы
 
 | Файл | Роль |
@@ -203,7 +218,8 @@ algorithm, not a generic graph layout followed by BPMN patches»*. У них т�
 | `layoutConfig.js` | все числа раскладки (`LAYOUT`): отступы, размеры плашек, коридоры |
 | `layoutUtils.js` | расчёт размеров текста (`annotationSize`, `edgeLabelSize`, `gatewayLabelSize`, `eventLabelSize`), `simplifyWaypoints`, ассоциации |
 | `suggestions.js` | словарь подсказок `! как бпмн` (ключи, значения, `.роль`, `.ид`) |
-| `renderer.js` | панель результата: XML, подсветка, `.bpmn-status`, дебаунс 2 с, кнопки «обновить»/«скачать» |
+| `renderer.js` | панель результата: XML, подсветка, `.bpmn-status`, дебаунс 2 с, кнопки «Схема»/«обновить»/«скачать» |
+| `BpmnDiagram.js` | режим «Схема»: ленивая загрузка `vendor/bpmn-js/bpmn-viewer.js` и показ нашего DI движком bpmn.io |
 
 Модель процесса (`buildModel`, классы узлов, `definitions.js` со словарями и
 `SIZES`) лежит в `../shared/bpmnModel/` — её же использует конвертер Mermaid.

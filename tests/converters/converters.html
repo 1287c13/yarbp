@@ -674,10 +674,32 @@
   check('BPMN: перерисовка без изменения документа ничего не планирует',
     renderTextarea.value === stableXML && !refreshBtn.classList.contains('is-stale'));
 
+  // Режим «Схема»: панель переключается на слой bpmn-js и обратно. Сам рендер
+  // асинхронный (189 КБ библиотеки), здесь проверяем синхронную часть —
+  // переключение режима, слой и подпись кнопки; картинку проверяет глазом
+  // человек и `tests/bpmn-*` не требуется.
+  const viewBtn = renderPane.querySelector('.bpmn-view-btn');
+  check('BPMN: кнопка «Схема» в полосе действий',
+    !!viewBtn && bpmnToolbar.contains(viewBtn) && viewBtn.textContent === 'Схема');
+
+  if (viewBtn) viewBtn.click();
+  check('BPMN: режим схемы показывает слой bpmn-js',
+    renderPane.classList.contains('bpmn-view-diagram') &&
+    !!renderPane.querySelector('.bpmn-diagram') &&
+    viewBtn.textContent === 'XML');
+
+  if (viewBtn) viewBtn.click();
+  check('BPMN: возврат к XML скрывает слой',
+    !renderPane.classList.contains('bpmn-view-diagram') &&
+    viewBtn.textContent === 'Схема');
+
   bpmnRenderer.destroy();
   check('BPMN: destroy убирает кнопки',
-    renderPane.querySelectorAll('.bpmn-refresh-btn, .bpmn-download-btn, .bpmn-actions')
+    renderPane.querySelectorAll('.bpmn-refresh-btn, .bpmn-download-btn, .bpmn-view-btn, .bpmn-actions')
       .length === 0);
+  check('BPMN: destroy убирает слой схемы',
+    !renderPane.querySelector('.bpmn-diagram') &&
+    !renderPane.classList.contains('bpmn-view-diagram'));
   check('BPMN: destroy освобождает полосу действий',
     !!bpmnToolbar && bpmnToolbar.children.length === 0 &&
     !renderTextarea.style.top && !renderTextarea.style.height &&

@@ -290,6 +290,16 @@ body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 #render-pane > .editor-container,
 #render-pane > .ui-render-container { flex: 1 1 auto; min-height: 0; }
 #render-pane > .editor-container { height: auto; }
+
+/* Режим «Схема»: bpmn-js рисует DI в отдельном слое панели, XML-редактор
+   скрывается. Слой занимает остаток высоты и не скроллит саму панель —
+   прокрутку делает холст bpmn-js. */
+#render-pane > .bpmn-diagram { flex: 1 1 auto; min-height: 0; position: relative;
+  overflow: hidden; background: #ffffff; }
+#render-pane > .bpmn-diagram .bjs-container { width: 100%; height: 100%; }
+#render-pane.bpmn-view-diagram > .editor-container { display: none; }
+.bpmn-diagram--error { padding: 15px; font: 12px/1.5 'JetBrains Mono', monospace;
+  color: #b00020; white-space: pre-wrap; overflow: auto; }
 #code-pane { overflow: visible; }
 /* Плашка «Загрузка предпросмотра…» (app.js, showRenderLoading): пока модуль
    рендерера едет, панель пустая, и переключение на тяжёлый флейвор выглядит как

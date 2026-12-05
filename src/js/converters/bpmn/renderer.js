@@ -2,6 +2,7 @@ import { YarbpBasicRenderer, paneButton } from '../shared/renderer.js';
 import { YarbpBPMNConverter } from './converter.js';
 import { XMLHighlighter } from '../shared/XMLHighlighter.js';
 import { Ticker } from '../../utils/Ticker.js';
+import { BpmnDiagram } from './BpmnDiagram.js';
 
 // Пауза автообновления схемы.
 const BPMN_RENDER_DELAY_MS = 2000;
@@ -16,11 +17,19 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     super(...args);
     this.downloadButton = null;
     this.refreshButton = null;
+    this.viewButton = null;
     this.statusBox = null;
     this.ticker = new Ticker(BPMN_RENDER_DELAY_MS);
     this.lastXML = '';
     this.lastTokens = null;
     this.rendered = false;
+
+    // Режим панели результата: XML (как было) или схема через bpmn-js.
+    // По умолчанию XML — превью грузит 189 КБ библиотеки только по кнопке.
+    this.viewMode = false;
+    this.diagram = null;
+    this.diagramHost = null;
+    this.diagramSeq = 0;
   }
 
   // Вызывается на каждый ввод (observer лексера).
@@ -62,6 +71,68 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     this.renderHighlightDiv.innerHTML = new XMLHighlighter(XML).highlight();
     this.syncRenderScroll();
     this.mountButtons();
+    if (this.viewMode) this.showDiagram(XML);
+  }
+
+  /**
+   * Режим «Схема»: bpmn-js рисует наш DI прямо в панели результата — то же, что
+   * пользователь увидит, открыв `diagram.bpmn` в bpmn.io. Раскладку не трогает,
+   * только показывает.
+   */
+  setViewMode(on) {
+    this.viewMode = !!on;
+
+    const pane = this.pane();
+    if (!pane) return;
+
+    pane.classList.toggle('bpmn-view-diagram', this.viewMode);
+
+    if (this.viewButton) {
+      this.viewButton.textContent = this.viewMode ? 'XML' : 'Схема';
+      this.viewButton.title = this.viewMode ? 'Показать XML' : 'Показать схему (bpmn.io)';
+      this.viewButton.setAttribute('aria-pressed', this.viewMode ? 'true' : 'false');
+    }
+
+    if (!this.viewMode) return;
+
+    this.ensureDiagramHost(pane);
+    if (this.lastXML) this.showDiagram(this.lastXML);
+  }
+
+  toggleViewMode() {
+    this.setViewMode(!this.viewMode);
+  }
+
+  pane() {
+    return this.renderTextarea && this.renderTextarea.closest
+      ? this.renderTextarea.closest('#render-pane')
+      : null;
+  }
+
+  ensureDiagramHost(pane) {
+    if (this.diagramHost && this.diagramHost.isConnected) return this.diagramHost;
+
+    const host = document.createElement('div');
+    host.className = 'bpmn-diagram';
+    host.setAttribute('role', 'img');
+    host.setAttribute('aria-label', 'Схема BPMN');
+    pane.appendChild(host);
+
+    this.diagramHost = host;
+    this.diagram = new BpmnDiagram(host);
+    return host;
+  }
+
+  showDiagram(xml) {
+    if (!this.diagram) return;
+
+    const seq = ++this.diagramSeq;
+    this.diagram.show(xml).catch((error) => {
+      if (seq !== this.diagramSeq || !this.diagramHost) return;
+      // Схема не разобралась — говорим об этом в панели, а не молчим пустотой.
+      this.diagramHost.textContent = 'Не удалось построить схему: ' + error.message;
+      this.diagramHost.classList.add('bpmn-diagram--error');
+    });
   }
 
   // Строка диагностики панели BPMN (B-1).
@@ -104,6 +175,19 @@ export class BPMNRenderer extends YarbpBasicRenderer {
   mountButtons() {
     const toolbar = this.toolbar();
     if (!toolbar) return;
+
+    if (!this.viewButton || !this.viewButton.isConnected) {
+      const btn = paneButton({
+        className: 'bpmn-view-btn',
+        label: this.viewMode ? 'XML' : 'Схема',
+        title: this.viewMode ? 'Показать XML' : 'Показать схему (bpmn.io)',
+        ariaLabel: 'Показать схему BPMN',
+      });
+      btn.setAttribute('aria-pressed', this.viewMode ? 'true' : 'false');
+      btn.addEventListener('click', () => this.toggleViewMode());
+      toolbar.insertBefore(btn, toolbar.firstChild);
+      this.viewButton = btn;
+    }
 
     if (!this.refreshButton || !this.refreshButton.isConnected) {
       const btn = paneButton({
@@ -157,11 +241,27 @@ export class BPMNRenderer extends YarbpBasicRenderer {
 
     // Кнопки живут в полосе действий панели результата: убираем свои и
     // освобождаем строку, если других кнопок в ней нет.
-    for (const button of [this.refreshButton, this.downloadButton]) {
+    for (const button of [this.viewButton, this.refreshButton, this.downloadButton]) {
       if (button) button.remove();
     }
+    this.viewButton = null;
     this.downloadButton = null;
     this.refreshButton = null;
+
+    // Режим схемы: гасим вьюер и снимаем с панели свой слой, иначе следующий
+    // рендерер унаследует чужую схему и класс режима.
+    this.viewMode = false;
+    this.diagramSeq += 1;
+    if (this.diagram) {
+      this.diagram.destroy();
+      this.diagram = null;
+    }
+    if (this.diagramHost) {
+      this.diagramHost.remove();
+      this.diagramHost = null;
+    }
+    const pane = this.pane();
+    if (pane) pane.classList.remove('bpmn-view-diagram');
 
     if (this.statusBox) {
       this.statusBox.remove();
