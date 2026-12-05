@@ -21,6 +21,7 @@
     "bpmn_event_label_column",
     "bpmn_autoend",
     "bpmn_collapsed_lanes",
-    "bpmn_bypass_lane"
+    "bpmn_bypass_lane",
+    "bpmn_parallel_subprocess"
   ]
 }

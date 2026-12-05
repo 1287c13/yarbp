@@ -173,17 +173,27 @@ export class BpmnLayoutGenerator {
     this.compactDeadColumns();
     this.compactDeadRows(process);
 
-    // D22: после сжатия подколонки ветвей могли «съехаться» в одну визуальную
-    // колонку. `optimizeLayout` тянет полосы по фактическим `x` и о подколонках
-    // не знает, а `realignByLogicalColumns` уже отработал (и работает по сетке).
-    // Столбцы определяются заново по итоговым координатам, центры выравниваются;
-    // затем снова закрываются полосы, которые открылись справа от сдвинутых
-    // фигур, и раздвигаются столбцы, если выравнивание свело их внахлёст.
+    // D24: ветки одного шлюза — в одном визуальном столбце. Сетка разводит их по
+    // подколонкам (`c = (col−1)*B + branch`), и «лесенку» съедает сжатие; внутри
+    // подпроцесса сжатия нет, а полоса между ветками не пустая (в ней кадр
+    // соседней ветки) — кадры вставали по диагонали.
+    this.alignLogicalColumns(this.repr, null);
+    for (const sp of this.subprocesses) this.alignLogicalColumns(sp.repr, sp.id);
+
+    // D22 идёт следом: он сводит к общему центру фигуры, которые после сведения
+    // веток оказались почти в одной полосе (два конца с подписями разной ширины
+    // стоят по левому краю содержимого и расходятся центрами на 3–13 px).
     this.alignVisualColumns(this.repr, null);
     for (const sp of this.subprocesses) this.alignVisualColumns(sp.repr, sp.id);
 
     this.resolveColumnOverlaps(this.repr);
     for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
+
+    // Подписи потоков пересчитываются ДО финального сжатия: после сведения
+    // ветвей старые `labelBox` стоят в уже пустой полосе и не дают её убрать
+    // (`bpmn_fanout`: оставалась полоса 49 px до закрывающего шлюза).
+    this.calcEdges(this.repr);
+    for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
     this.compactDeadColumns();
 
@@ -2064,6 +2074,61 @@ export class BpmnLayoutGenerator {
         const dx = target - centre(p);
         if (Math.abs(dx) < 0.5) continue;
         p.x += dx;
+        changed = true;
+      }
+    }
+
+    return changed;
+  }
+
+
+  /**
+   * D24: ветки одного шлюза стоят в одном визуальном столбце.
+   *
+   * Сетка нумерует подколонки ветвей отдельно (`c = (col−1)*B + branch`), поэтому
+   * вторая ветка оказывается правее первой на ширину её клетки. Для мелких фигур
+   * эту «лесенку» съедало горизонтальное сжатие, но **внутри подпроцесса**
+   * `optimizeLayout` не работает, а `compactDeadColumns` полосу не видит: она не
+   * пустая — в ней стоит кадр первой ветки (зазор между кадрами всего
+   * `2*visualIndent`). В итоге два подпроцесса одной логической колонки вставали
+   * по диагонали (`bpmn_parallel_subprocess`: 362..970 и 1006..1614).
+   *
+   * Пасс группирует элементы контейнера по **логической** колонке (`elem.col`) и
+   * сводит их левый край содержимого к общему — так же, как
+   * `realignByLogicalColumns`, но по логической колонке и в конце конвейера.
+   * Выравнивание по левому краю, а не по центру: в колонке может стоять широкая
+   * рамка подпроцесса, и центрирование узкой задачи уводило бы её на пол-рамки
+   * вправо. Полоса, которая остаётся справа после сведения веток, пустая — её
+   * убирает `compactDeadColumns`.
+   */
+  alignLogicalColumns(repr, processId) {
+    const owner = processId || null;
+    const byCol = new Map();
+
+    for (const [id, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+      if (elem.tag === 'boundaryEvent') continue;
+      if (elem.col === undefined) continue;
+
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined || p.spec) continue;
+      if ((p.p || null) !== owner) continue;
+
+      if (!byCol.has(elem.col)) byCol.set(elem.col, []);
+      byCol.get(elem.col).push(p);
+    }
+
+    const contentLeft = e => e.x - ((e.cellW || e.w || 0) - (e.w || 0)) / 2;
+    let changed = false;
+
+    for (const [, elems] of byCol) {
+      if (elems.length < 2) continue;
+      const target = Math.min(...elems.map(contentLeft));
+      for (const e of elems) {
+        const dx = target - contentLeft(e);
+        if (Math.abs(dx) < 0.5) continue;
+        e.x += dx;
         changed = true;
       }
     }
