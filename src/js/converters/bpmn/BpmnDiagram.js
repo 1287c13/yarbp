@@ -7,6 +7,19 @@
 
 const SCRIPT_URL = new URL('../../../vendor/bpmn-js/bpmn-viewer.js', import.meta.url).href;
 
+// Тёмная тема: bpmn-js рисует фигуры своими цветами по умолчанию (белая
+// заливка, чёрный контур, тёмный текст). В тёмной теме редактора они читаются
+// как белые пятна, поэтому цвета передаются в рендерер при создании вьюера —
+// это его штатный конфиг `bpmnRenderer`, а не подмена CSS с `!important`.
+const THEMES = {
+  light: {},
+  dark: {
+    defaultFillColor: '#2d2d2d',      // фон редактора (--s-bg-dark)
+    defaultStrokeColor: '#c8ccd4',
+    defaultLabelColor: '#e6e6e6',
+  },
+};
+
 let loading = null;
 
 /** Загрузить UMD-сборку один раз на страницу. */
@@ -34,14 +47,26 @@ export class BpmnDiagram {
   constructor(host) {
     this.host = host;
     this.viewer = null;
+    this.theme = null;
     this.seq = 0;
+  }
+
+  /** Тема редактора: `body.dark` ставит переключатель темы в `app.js`. */
+  currentTheme() {
+    return document.body && document.body.classList.contains('dark') ? 'dark' : 'light';
   }
 
   /**
    * Показать схему. Повторный вызов перерисовывает ту же панель: bpmn-js
    * импортирует документ заново, отдельный экземпляр на каждую правку не нужен.
+   *
+   * При смене темы вьюер пересоздаётся: цвета фигур задаются в его конфиге при
+   * создании, на лету их не поменять.
    */
   show(xml) {
+    const theme = this.currentTheme();
+    if (this.viewer && this.theme !== theme) this.reset();
+
     const seq = ++this.seq;
 
     return (async () => {
@@ -49,7 +74,11 @@ export class BpmnDiagram {
       if (seq !== this.seq) return;                 // пришла более свежая схема
 
       if (!this.viewer) {
-        this.viewer = new BpmnJS({ container: this.host });
+        this.viewer = new BpmnJS({
+          container: this.host,
+          bpmnRenderer: THEMES[theme] || {},
+        });
+        this.theme = theme;
       }
 
       await this.viewer.importXML(xml);
@@ -59,11 +88,24 @@ export class BpmnDiagram {
     })();
   }
 
-  destroy() {
-    this.seq += 1;
+  /** SVG текущей схемы — то же, что видно в панели. */
+  async saveSVG() {
+    if (!this.viewer) throw new Error('схема ещё не построена');
+    const { svg } = await this.viewer.saveSVG();
+    return svg;
+  }
+
+  /** Погасить вьюер, не сдвигая номер запроса (пересоздание из-за темы). */
+  reset() {
     if (this.viewer) {
       this.viewer.destroy();
       this.viewer = null;
     }
+    this.theme = null;
+  }
+
+  destroy() {
+    this.seq += 1;
+    this.reset();
   }
 }

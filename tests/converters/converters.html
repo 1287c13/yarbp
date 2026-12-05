@@ -674,24 +674,30 @@
   check('BPMN: перерисовка без изменения документа ничего не планирует',
     renderTextarea.value === stableXML && !refreshBtn.classList.contains('is-stale'));
 
-  // Режим «Схема»: панель переключается на слой bpmn-js и обратно. Сам рендер
-  // асинхронный (189 КБ библиотеки), здесь проверяем синхронную часть —
-  // переключение режима, слой и подпись кнопки; картинку проверяет глазом
-  // человек и `tests/bpmn-*` не требуется.
+  // Режим панели: по умолчанию схема (bpmn-js), по кнопке — XML. Сам рендер
+  // асинхронный (189 КБ библиотеки), поэтому проверяем синхронную часть:
+  // умолчание, слой, подписи кнопок; картинку смотрит человек.
   const viewBtn = renderPane.querySelector('.bpmn-view-btn');
-  check('BPMN: кнопка «Схема» в полосе действий',
-    !!viewBtn && bpmnToolbar.contains(viewBtn) && viewBtn.textContent === 'Схема');
-
-  if (viewBtn) viewBtn.click();
-  check('BPMN: режим схемы показывает слой bpmn-js',
+  check('BPMN: схема показывается по умолчанию',
+    !!viewBtn && viewBtn.textContent === 'XML' &&
     renderPane.classList.contains('bpmn-view-diagram') &&
-    !!renderPane.querySelector('.bpmn-diagram') &&
-    viewBtn.textContent === 'XML');
+    !!renderPane.querySelector('.bpmn-diagram'));
+
+  check('BPMN: скачивание отдаёт то, что видно (схема)',
+    !!downloadBtn && downloadBtn.title === 'Скачать схему (SVG)',
+    downloadBtn ? downloadBtn.title : 'нет кнопки');
 
   if (viewBtn) viewBtn.click();
-  check('BPMN: возврат к XML скрывает слой',
-    !renderPane.classList.contains('bpmn-view-diagram') &&
-    viewBtn.textContent === 'Схема');
+  check('BPMN: переключение на XML скрывает схему',
+    viewBtn.textContent === 'Схема' &&
+    !renderPane.classList.contains('bpmn-view-diagram'));
+  check('BPMN: скачивание отдаёт то, что видно (XML)',
+    downloadBtn.title === 'Скачать XML', downloadBtn.title);
+
+  if (viewBtn) viewBtn.click();
+  check('BPMN: возврат к схеме показывает слой',
+    viewBtn.textContent === 'XML' &&
+    renderPane.classList.contains('bpmn-view-diagram'));
 
   bpmnRenderer.destroy();
   check('BPMN: destroy убирает кнопки',

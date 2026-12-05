@@ -12,6 +12,11 @@ const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none
   'stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M20 11a8 8 0 1 0-2.4 5.9"/><path d="M20 4v7h-7"/></svg>';
 
+const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
+  'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+  'stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>';
+
 export class BPMNRenderer extends YarbpBasicRenderer {
   constructor(...args) {
     super(...args);
@@ -24,12 +29,13 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     this.lastTokens = null;
     this.rendered = false;
 
-    // Режим панели результата: XML (как было) или схема через bpmn-js.
-    // По умолчанию XML — превью грузит 189 КБ библиотеки только по кнопке.
-    this.viewMode = false;
+    // Режим панели результата: схема через bpmn-js (по умолчанию) или XML.
+    // Просмотрщик грузится лениво — 189 КБ библиотеки при первом показе.
+    this.viewMode = true;
     this.diagram = null;
     this.diagramHost = null;
     this.diagramSeq = 0;
+    this.themeObserver = null;
   }
 
   // Вызывается на каждый ввод (observer лексера).
@@ -71,7 +77,7 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     this.renderHighlightDiv.innerHTML = new XMLHighlighter(XML).highlight();
     this.syncRenderScroll();
     this.mountButtons();
-    if (this.viewMode) this.showDiagram(XML);
+    if (this.viewMode) this.setViewMode(true);
   }
 
   /**
@@ -92,11 +98,44 @@ export class BPMNRenderer extends YarbpBasicRenderer {
       this.viewButton.title = this.viewMode ? 'Показать XML' : 'Показать схему (bpmn.io)';
       this.viewButton.setAttribute('aria-pressed', this.viewMode ? 'true' : 'false');
     }
+    this.syncDownloadTitle();
 
-    if (!this.viewMode) return;
+    if (!this.viewMode) {
+      this.unwatchTheme();
+      return;
+    }
 
     this.ensureDiagramHost(pane);
+    this.watchTheme();
     if (this.lastXML) this.showDiagram(this.lastXML);
+  }
+
+  /** Подпись кнопки скачивания: панель отдаёт то, что показывает. */
+  syncDownloadTitle() {
+    if (!this.downloadButton) return;
+    const text = this.viewMode ? 'Скачать схему (SVG)' : 'Скачать XML';
+    this.downloadButton.title = text;
+    this.downloadButton.setAttribute('aria-label', text);
+  }
+
+  /**
+   * Смена темы редактора: bpmn-js не умеет менять цвета на лету, поэтому
+   * пересоздаём вьюер с новым конфигом. Наблюдаем за `body.dark`.
+   */
+  watchTheme() {
+    if (this.themeObserver || typeof MutationObserver === 'undefined') return;
+    if (!document.body) return;
+
+    this.themeObserver = new MutationObserver(() => {
+      if (this.viewMode && this.lastXML) this.showDiagram(this.lastXML);
+    });
+    this.themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  unwatchTheme() {
+    if (!this.themeObserver) return;
+    this.themeObserver.disconnect();
+    this.themeObserver = null;
   }
 
   toggleViewMode() {
@@ -203,12 +242,12 @@ export class BPMNRenderer extends YarbpBasicRenderer {
 
     if (!this.downloadButton || !this.downloadButton.isConnected) {
       const btn = paneButton({
-        className: 'bpmn-download-btn',
-        label: 'BPMN',
-        title: 'Скачать BPMN',
-        ariaLabel: 'Скачать BPMN',
+        className: 'bpmn-download-btn pane-btn--icon',
+        icon: DOWNLOAD_ICON,
+        title: this.viewMode ? 'Скачать схему (SVG)' : 'Скачать XML',
+        ariaLabel: this.viewMode ? 'Скачать схему (SVG)' : 'Скачать XML',
       });
-      btn.addEventListener('click', () => this.download());
+      btn.addEventListener('click', () => { this.download(); });
       toolbar.appendChild(btn);
       this.downloadButton = btn;
     }
@@ -224,12 +263,30 @@ export class BPMNRenderer extends YarbpBasicRenderer {
       : 'Обновить схему';
   }
 
-  download() {
-    const blob = new Blob([this.lastXML], { type: 'application/xml' });
+  /**
+   * Скачать то, что видно: в режиме схемы — SVG из вьюера, в режиме XML — сам
+   * XML. Пока схема ещё строится (или не построилась), молча отдаём XML: пустой
+   * файл хуже, чем исходник.
+   */
+  async download() {
+    if (this.viewMode && this.diagram) {
+      try {
+        const svg = await this.diagram.saveSVG();
+        this.saveFile(svg, 'diagram.svg', 'image/svg+xml');
+        return;
+      } catch (error) {
+        // схемы нет — ниже отдадим XML
+      }
+    }
+    this.saveFile(this.lastXML, 'diagram.bpmn', 'application/xml');
+  }
+
+  saveFile(text, fileName, type) {
+    const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'diagram.bpmn';
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -251,6 +308,7 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     // Режим схемы: гасим вьюер и снимаем с панели свой слой, иначе следующий
     // рендерер унаследует чужую схему и класс режима.
     this.viewMode = false;
+    this.unwatchTheme();
     this.diagramSeq += 1;
     if (this.diagram) {
       this.diagram.destroy();
