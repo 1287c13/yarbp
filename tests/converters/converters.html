@@ -847,6 +847,16 @@
     check('golden: список кейсов прочитан', false, String(e && e.message || e));
   }
 
+  // Принятые человеком эталоны (`expected/<имя>.bpmn`). В отличие от снимков
+  // `golden/*.json` они НЕ переснимаются `--update`: это контракт, его меняют
+  // только правкой файла в ревью. Пока такой эталон есть только у первого
+  // настоящего кейса — дальше список будет расти.
+  let expectedNames = [];
+  try {
+    expectedNames = (JSON.parse(await fetchText('expected/index.json')).files) || [];
+  } catch (e) { /* набора эталонов может не быть — тогда проверка не нужна */ }
+  const expectedSet = new Set(expectedNames);
+
   for (const name of caseNames) {
     let source = '';
     try {
@@ -858,6 +868,16 @@
 
     const xml = new YarbpBPMNConverter(buildAST(source).ast).convert();
     const stats = bpmnStats(xml);
+
+    if (expectedSet.has(name)) {
+      try {
+        const expected = (await fetchText('expected/' + name + '.bpmn')).replace(/\s+$/, '');
+        check('эталон ' + name + ': XML совпадает с принятым (буква в букву)',
+          expected === xml.replace(/\s+$/, ''), firstDifference(expected, xml));
+      } catch (e) {
+        check('эталон ' + name + ': файл прочитан', false, String(e && e.message || e));
+      }
+    }
 
     if (UPDATE) {
       goldenOut[name] = { source: name, stats, xml };
