@@ -75,13 +75,37 @@ DEFAULT_CONTENT_TYPE = 'application/octet-stream'
 
 
 def prepare_stdout():
-    """Windows-консоль в cp1251 иначе падает на кириллице и тире."""
-    stream = getattr(sys, 'stdout', None)
-    if stream is not None and hasattr(stream, 'reconfigure'):
-        try:
-            stream.reconfigure(encoding='utf-8', errors='replace')
-        except (ValueError, OSError):
-            pass
+    """Консоль: UTF-8 вместо cp1251 и заглушка, если консоли нет вовсе.
+
+    Второй случай не экзотика: при двойном клике по `.py` Windows может
+    запустить `pythonw.exe`, где `sys.stdout is None`. Любой `print` тогда
+    падает с AttributeError, окно мигает и закрывается — редактор «не
+    запускается». Поэтому потоки подменяются заглушкой, а не проверяются в
+    каждом выводе.
+    """
+    for name in ('stdout', 'stderr'):
+        stream = getattr(sys, name)
+        if stream is None:
+            setattr(sys, name, _NullStream())
+            continue
+        if hasattr(stream, 'reconfigure'):
+            try:
+                stream.reconfigure(encoding='utf-8', errors='replace')
+            except (ValueError, OSError):
+                pass
+
+
+class _NullStream(object):
+    """Приёмник вывода, когда консоли нет (pythonw, запуск из проводника)."""
+
+    def write(self, text):
+        return 0
+
+    def flush(self):
+        return None
+
+    def isatty(self):
+        return False
 
 
 class EditorHandler(BaseHTTPRequestHandler):
@@ -226,8 +250,20 @@ def open_browser(url):
             return
         except OSError:
             pass
+
+    # На Windows os.startfile — самый предсказуемый путь: он отдаёт URL
+    # оболочке, и та открывает браузер по умолчанию. `webbrowser` иногда
+    # молча возвращает False (нет ассоциации), и окно редактора не появляется.
+    if os.name == 'nt':
+        try:
+            os.startfile(url)
+            return
+        except (OSError, AttributeError):
+            pass
+
     try:
-        webbrowser.open(url)
+        if not webbrowser.open(url):
+            print('  браузер не открылся сам — откройте адрес вручную')
     except Exception:
         print('  браузер не открылся сам — откройте адрес вручную')
 
@@ -281,4 +317,20 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    prepare_stdout()
+    try:
+        code = main(sys.argv[1:])
+    except SystemExit:
+        raise
+    except Exception:
+        # Двойной клик: без трассировки причина «окно мигнуло и закрылось»
+        # остаётся невидимой. Печатаем стек и держим окно, если попросили.
+        import traceback
+        traceback.print_exc()
+        code = 1
+        if os.environ.get('YARBP_SERVE_PAUSE') == '1':
+            try:
+                input('Enter — закрыть окно')
+            except Exception:
+                pass
+    sys.exit(code)
