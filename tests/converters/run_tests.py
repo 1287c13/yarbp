@@ -217,7 +217,15 @@ def write_snapshots(output):
         payload = snapshots[name]
         path = os.path.join(GOLDEN_DIR, name + '.json')
         data = json.dumps(payload, ensure_ascii=False, indent=2) + '\n'
-        with io.open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        # EOL берём у существующего файла: иначе `--update` переписывает ВСЕ
+        # снимки (LF против CRLF в репозитории) и диф выглядит как правка
+        # двадцати кейсов там, где изменился один.
+        eol = '\n'
+        if os.path.exists(path):
+            with io.open(path, 'rb') as probe:
+                if b'\r\n' in probe.read():
+                    eol = '\r\n'
+        with io.open(path, 'w', encoding='utf-8', newline=eol) as handle:
             handle.write(data)
         print('  записан golden/%s.json (%d символов XML)' % (name, len(payload.get('xml', ''))))
 
@@ -442,7 +450,10 @@ def check_layout():
     failed = check_flow_anchors(paths)
     if failed:
         return failed
-    return check_dead_bands(paths)
+    failed = check_dead_bands(paths)
+    if failed:
+        return failed
+    return check_visual_columns(paths)
 
 
 def check_labels(paths):
@@ -1355,6 +1366,87 @@ def check_dead_bands(paths):
 
     if failed:
         print('  FAIL есть пустые полосы шире 2*contentPadding')
+        return 1
+    return 0
+
+
+def visual_column_problems(xml):
+    """Фигуры одного визуального столбца без общего центра: [(описание, …)].
+
+    «Один столбец» — центр одной фигуры лежит внутри другой
+    (`|Δцентров| < половины меньшей ширины`). Ветви одного шлюза по сетке стоят
+    в разных подколонках, и горизонтальное сжатие сводит их вплотную; после
+    `alignVisualColumns` (D22) такие пары обязаны иметь общий центр, иначе они
+    дают «лесенку» на полширины фигуры (`bpmn_features`: 45 px, `bpmn_types`:
+    46.75 px).
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+    owners = node_owners(root)
+
+    groups = {}
+    for element_id, rect in rects.items():
+        tag = (elements.get(element_id) or ('', ''))[0]
+        if not tag or tag in LAYOUT_SKIP_TAGS or tag in ARTIFACT_TAGS:
+            continue
+        # Столбец существует внутри своего контейнера: подпроцесса и **процесса**.
+        # Без процесса пулы стопкой дают ложные пары: фигуры разных пулов могут
+        # стоять на одной вертикали, но раскладка их друг о друга не выравнивает.
+        container = (owners.get(element_id, ''),
+                     container_of(element_id, rect, rects, elements))
+        groups.setdefault(container, []).append((element_id, rect))
+
+    problems = []
+    for items in groups.values():
+        for i in range(len(items)):
+            first_id, first = items[i]
+            for j in range(i + 1, len(items)):
+                second_id, second = items[j]
+                limit = min(first[2], second[2]) / 2.0
+                if limit <= 0.5:
+                    continue
+                first_center = first[0] + first[2] / 2.0
+                second_center = second[0] + second[2] / 2.0
+                delta = abs(first_center - second_center)
+                if 0.5 < delta < limit - 0.5:
+                    problems.append((describe(first_id, elements), first_center,
+                                     describe(second_id, elements), second_center,
+                                     delta))
+    return problems
+
+
+def check_visual_columns(paths):
+    """Проверка №12: «съехавшиеся» подколонки выровнены по центру (D22)."""
+    print('')
+    print('12. визуальные столбцы BPMN: у слипшихся фигур общий центр')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = visual_column_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: столбцов без общего центра %d:' % (name, len(problems)))
+            for first, first_center, second, second_center, delta in problems[:5]:
+                print('        %s (центр %.1f) ↔ %s (центр %.1f): %.1f px'
+                      % (first, first_center, second, second_center, delta))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: столбцы выровнены' % name)
+
+    if failed:
+        print('  FAIL есть фигуры одного столбца с разными центрами')
         return 1
     return 0
 

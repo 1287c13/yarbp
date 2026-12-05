@@ -173,6 +173,20 @@ export class BpmnLayoutGenerator {
     this.compactDeadColumns();
     this.compactDeadRows();
 
+    // D22: после сжатия подколонки ветвей могли «съехаться» в одну визуальную
+    // колонку. `optimizeLayout` тянет полосы по фактическим `x` и о подколонках
+    // не знает, а `realignByLogicalColumns` уже отработал (и работает по сетке).
+    // Столбцы определяются заново по итоговым координатам, центры выравниваются;
+    // затем снова закрываются полосы, которые открылись справа от сдвинутых
+    // фигур, и раздвигаются столбцы, если выравнивание свело их внахлёст.
+    this.alignVisualColumns(this.repr, null);
+    for (const sp of this.subprocesses) this.alignVisualColumns(sp.repr, sp.id);
+
+    this.resolveColumnOverlaps(this.repr);
+    for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
+
+    this.compactDeadColumns();
+
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
     // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
     // отдельное поле, которое иначе осталось бы на старом месте.
@@ -1936,6 +1950,112 @@ export class BpmnLayoutGenerator {
         e.x += dx;
       }
     }
+  }
+
+
+  /**
+   * D22: выравнивание центров по **фактическим** визуальным столбцам.
+   *
+   * Сетка разводит ветви одного шлюза по разным подколонкам (`c = (col−1)*B + branch`),
+   * и это правильно. Но `optimizeLayout` сжимает полосы по фактическим `x` и о
+   * подколонках не знает: после него две подколонки одной логической колонки
+   * встают вплотную (в `bpmn_collapsed_lanes` — 136 px → 25 px). `realignByLogicalColumns`
+   * это не исправляет и не может: он работает по `c` **до** сдвигов и в каждой
+   * подколонке видит по одному элементу.
+   *
+   * Пасс группирует фигуры контейнера по итоговым интервалам: две фигуры
+   * попадают в один столбец, если **центр одной лежит внутри другой**
+   * (`|Δцентров| < половины меньшей ширины`). Широкая рамка подпроцесса (1080 px)
+   * так не «затягивает» задачу соседней ветки — её центр далеко от центра рамки,
+   * и столбцы остаются разными.
+   *
+   * Внутри столбца центры сводятся к центру **самой широкой** фигуры (при
+   * равной ширине — левой): широкая фигура задаёт столбец, узкие (событие, шлюз)
+   * центрируются по ней, а не наоборот. Сдвигаются только `x` фигур: подписи и
+   * трассы пересчитываются после пасса (`attachNodeLabels`, `calcEdges`).
+   */
+  alignVisualColumns(repr, processId) {
+    const owner = processId || null;
+
+    const params = [];
+    for (const [id, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+      // boundary-событие стоит на углу владельца: его x считается из x владельца
+      // (`attachBoundaryParams`), отдельное выравнивание только разорвало бы пару.
+      if (elem.tag === 'boundaryEvent') continue;
+
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined || p.w === undefined) continue;
+      // Дорожки и laneSet живут в `elemParams` с флагом `spec`: их ширина равна
+      // пулу, и «центр внутри соседа» стянул бы к ним весь столбец.
+      if (p.spec) continue;
+      if ((p.p || null) !== owner) continue;
+      params.push(p);
+    }
+
+    if (params.length < 2) return false;
+
+    const centre = p => p.x + (p.w || 0) / 2;
+
+    // Связные компоненты по правилу «центр внутри соседа»: так группировка не
+    // зависит от порядка перебора, а «лесенка» из трёх фигур собирается в один
+    // столбец за один проход.
+    const roots = new Map(params.map(p => [p.id, p.id]));
+    const find = (id) => {
+      let root = id;
+      while (roots.get(root) !== root) root = roots.get(root);
+      while (roots.get(id) !== root) {
+        const next = roots.get(id);
+        roots.set(id, root);
+        id = next;
+      }
+      return root;
+    };
+    const union = (firstId, secondId) => {
+      const firstRoot = find(firstId);
+      const secondRoot = find(secondId);
+      if (firstRoot !== secondRoot) roots.set(firstRoot, secondRoot);
+    };
+
+    for (let i = 0; i < params.length; i++) {
+      for (let j = i + 1; j < params.length; j++) {
+        const first = params[i];
+        const second = params[j];
+        const limit = Math.min(first.w || 0, second.w || 0) / 2;
+        if (limit <= 0) continue;
+        if (Math.abs(centre(first) - centre(second)) < limit) union(first.id, second.id);
+      }
+    }
+
+    const columns = new Map();
+    for (const p of params) {
+      const root = find(p.id);
+      if (!columns.has(root)) columns.set(root, []);
+      columns.get(root).push(p);
+    }
+
+    let changed = false;
+    for (const [, column] of columns) {
+      if (column.length < 2) continue;
+
+      let anchor = column[0];
+      for (const p of column) {
+        const wider = (p.w || 0) > (anchor.w || 0) + 0.5;
+        const sameWidth = Math.abs((p.w || 0) - (anchor.w || 0)) <= 0.5;
+        if (wider || (sameWidth && p.x < anchor.x)) anchor = p;
+      }
+
+      const target = centre(anchor);
+      for (const p of column) {
+        const dx = target - centre(p);
+        if (Math.abs(dx) < 0.5) continue;
+        p.x += dx;
+        changed = true;
+      }
+    }
+
+    return changed;
   }
 
 
