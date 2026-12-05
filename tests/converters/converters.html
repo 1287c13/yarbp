@@ -45,6 +45,7 @@
   import { UIGenerator } from '../../src/js/converters/ui/generator.js';
   import { YarbpFlavor } from '../../src/js/converters/registry.js';
   import { BPMNRenderer } from '../../src/js/converters/bpmn/renderer.js';
+  import { BpmnDiagram } from '../../src/js/converters/bpmn/BpmnDiagram.js';
   import { XMLHighlighter } from '../../src/js/converters/shared/XMLHighlighter.js';
   import { FileManager } from '../../src/js/modules/FileManager.js';
 
@@ -698,6 +699,36 @@
   check('BPMN: возврат к схеме показывает слой',
     viewBtn.textContent === 'XML' &&
     renderPane.classList.contains('bpmn-view-diagram'));
+
+  /* Свёрнутый подпроцесс: bpmn-js рисует на нём кнопку Drilldown («Open …»).
+     По клику она делает `canvas.setRootElement` и уходит внутрь подпроцесса, а
+     содержимого в схеме нет (`.свернутый` не экспортирует детей) — просмотр
+     оставался пустым. Кнопка не нужна: схема статичная, сворачивает автор
+     разметки. Проверяем на живом DI, что `BpmnDiagram` её убирает. */
+  const collapsedXml = new YarbpBPMNConverter(buildAST([
+    '! как бпмн',
+    'процесс = Свёрнутый',
+    '  событие = Начало',
+    '  подпроцесс = Внутри .свернутый да',
+    '  событие = Конец'
+  ].join('\n')).ast).convert();
+
+  const diagramHost = document.createElement('div');
+  diagramHost.className = 'bpmn-diagram';
+  diagramHost.style.width = '480px';
+  diagramHost.style.height = '320px';
+  renderPane.append(diagramHost);
+
+  const diagram = new BpmnDiagram(diagramHost);
+  await diagram.show(collapsedXml);
+
+  check('BPMN: свёрнутый подпроцесс без кнопки Drilldown («Open …»)',
+    !!diagramHost.querySelector('.bjs-container') &&
+    !diagramHost.querySelector('.bjs-drilldown'),
+    diagramHost.innerHTML.slice(0, 160));
+
+  diagram.destroy();
+  diagramHost.remove();
 
   bpmnRenderer.destroy();
   check('BPMN: destroy убирает кнопки',

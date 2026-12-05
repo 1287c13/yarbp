@@ -78,6 +78,11 @@ export class BpmnDiagram {
           container: this.host,
           bpmnRenderer: THEMES[theme] || {},
         });
+        // Drilldown добавляет свои оверлеи на `import.render.complete`, поэтому
+        // убираем их тем же событием — см. `dropDrilldownOverlays`.
+        this.viewer.get('eventBus').on('import.render.complete', () => {
+          this.dropDrilldownOverlays();
+        });
         this.theme = theme;
       }
 
@@ -85,7 +90,23 @@ export class BpmnDiagram {
       if (seq !== this.seq) return;
 
       this.viewer.get('canvas').zoom('fit-viewport');
+      this.dropDrilldownOverlays();
     })();
+  }
+
+  /**
+   * Убрать кнопку Drilldown («Open <имя>») со свёрнутых подпроцессов.
+   *
+   * bpmn-js вешает на свёрнутый подпроцесс HTML-кнопку со стрелкой: по клику она
+   * делает `canvas.setRootElement(...)` и уводит холст внутрь подпроцесса. Наш
+   * просмотр статичный, а содержимого свёрнутого подпроцесса в схеме нет
+   * (`.свернутый` не экспортирует детей) — клик оставлял пустой холст. Сворачивает
+   * и разворачивает автор разметки, а не клик по картинке. На экспорт SVG/XML
+   * кнопка не влияет: это HTML-оверлей, в SVG он не попадает.
+   */
+  dropDrilldownOverlays() {
+    const overlays = this.viewer && this.viewer.get('overlays');
+    if (overlays) overlays.remove({ type: 'drilldown' });
   }
 
   /** SVG текущей схемы — то же, что видно в панели. */
