@@ -171,7 +171,7 @@ export class BpmnLayoutGenerator {
     // внутрь задачи. Здесь сдвигается сразу вся правая часть полосы, поэтому
     // относительное положение фигур (и конец процесса) не меняется.
     this.compactDeadColumns();
-    this.compactDeadRows();
+    this.compactDeadRows(process);
 
     // D22: после сжатия подколонки ветвей могли «съехаться» в одну визуальную
     // колонку. `optimizeLayout` тянет полосы по фактическим `x` и о подколонках
@@ -1693,7 +1693,7 @@ export class BpmnLayoutGenerator {
    * сдвигается вверх целиком, поэтому относительное положение фигур
    * сохраняется.
    */
-  compactDeadRows() {
+  compactDeadRows(process) {
     const threshold = 2 * LAYOUT.visualIndent;
     const params = [...this.elemParams.values()].filter(
       p => p.id && !p.p && p.y !== undefined && p.h !== undefined);
@@ -1708,6 +1708,19 @@ export class BpmnLayoutGenerator {
       const label = edge && edge.labelBox;
       if (!label) continue;
       intervals.push([label.y, label.y + (label.height || 0)]);
+    }
+
+    // Обводная трасса идёт ниже фигур своей дорожки — это тоже контент (D23):
+    // без неё сжатие считало полосу под фигурами мёртвой и съедало зазор,
+    // который `padLaneRows` оставил под линию обхода. Берём **расчётную**
+    // горизонталь (`laneBypassBottom`), а не `edgesParams`: трассы после сжатия
+    // пересчитываются, и старая геометрия заблокировала бы лишние полосы
+    // (`bpmn_lanes_gateway` и ещё шесть снимков уезжали на 14 px вниз).
+    if (process && process.lanes.length) {
+      for (const lane of process.lanes) {
+        const bottom = this.laneBypassBottom(lane);
+        if (bottom > 0) intervals.push([bottom, bottom]);
+      }
     }
 
     intervals.sort((a, b) => a[0] - b[0]);
@@ -2103,6 +2116,51 @@ export class BpmnLayoutGenerator {
 
 
   /**
+   * Низ «обводной» трассы внутри дорожки (0 — такой трассы нет).
+   *
+   * Поток шлюз→шлюз, который не является верхней веткой, рисуется типом `bb`:
+   * горизонталь идёт по низу ряда плюс `visualIndent` (`calcEdges`). Это такой
+   * же контент дорожки, как фигура и подпись, и в зазор между дорожками он
+   * обязан входить: пока трасса контентом не считалась, её горизонталь попадала
+   * ровно на середину зазора `2 * contentPadding` — то есть на линию-разделитель
+   * (`bpmn_bypass_lane`: y = 179 при разделителе 179, зазор 0).
+   */
+  laneBypassBottom(lane) {
+    let bottom = 0;
+
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target || !source.id || !target.id) continue;
+      if (source.p || target.p) continue;        // дети подпроцесса — своя сетка
+
+      // Обводная ветка — внутри своей дорожки; поток между дорожками рисуется
+      // по-другому (rb/rt) и границы дорожек не касается.
+      const sourceLane = source.node && source.node.laneId;
+      const targetLane = target.node && target.node.laneId;
+      if (sourceLane !== lane.id || targetLane !== lane.id) continue;
+
+      // Условия ровно те же, что в `calcEdges` для типа `bb`.
+      if (source.r !== target.r || (source.c || 0) >= (target.c || 0)) continue;
+      if (!this.isGatewayId(source.id) || !this.isGatewayId(target.id)) continue;
+      if (this.isUpperBranchOfGateway(source.id, id)) continue;
+
+      const rowElems = [...this.elemParams.values()]
+        .filter(x => x.r === source.r && x.id && !x.spec);
+      const deepest = rowElems.reduce((acc, x) => (
+        (x.y || 0) + (x.realH || x.h || 0) > (acc.y || 0) + (acc.realH || acc.h || 0)
+          ? x : acc), rowElems[0] || source);
+      const y = (deepest.y || 0) + (deepest.realH || deepest.h || 0) + LAYOUT.visualIndent;
+      bottom = Math.max(bottom, y);
+    }
+
+    return bottom;
+  }
+
+
+  /**
    * Доводит зазор между содержимым соседних дорожек до `2 * contentPadding`.
    *
    * Линия-разделитель стоит посередине зазора, поэтому от контента каждой из двух
@@ -2110,6 +2168,10 @@ export class BpmnLayoutGenerator {
    * Двойка здесь не «удвоение отступа», а два отступа соседних дорожек: пока
    * зазор был `4 * contentPadding`, между содержимым дорожек получалось вдвое
    * больше, чем от пула до контента.
+   *
+   * Контент дорожки — фигуры, их подписи, артефакты **и обводные трассы**
+   * (`laneBypassBottom`): линия обхода идёт ниже фигур и без этого запаса
+   * ложилась ровно на линию-разделитель.
    *
    * Место добавляется ряду, в котором дорожка начинается, поэтому фигуры не
    * меняют взаимного расположения: дорожка просто съезжает вниз.
@@ -2131,6 +2193,7 @@ export class BpmnLayoutGenerator {
         top = top === null ? t : Math.min(top, t);
         bottom = bottom === null ? b : Math.max(bottom, b);
       }
+      if (bottom !== null) bottom = Math.max(bottom, this.laneBypassBottom(lane));
       spans.push({ top, bottom });
     }
 
@@ -2366,6 +2429,8 @@ export class BpmnLayoutGenerator {
           top = top === null ? t : Math.min(top, t);
           bottom = bottom === null ? b : Math.max(bottom, b);
         }
+        // Обводная трасса идёт ниже фигур — это тоже контент дорожки (D23).
+        if (bottom !== null) bottom = Math.max(bottom, this.laneBypassBottom(lane));
         return { top, bottom };
       });
 

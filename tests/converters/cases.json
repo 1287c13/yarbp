@@ -20,6 +20,7 @@
     "bpmn_join_shifted",
     "bpmn_event_label_column",
     "bpmn_autoend",
-    "bpmn_collapsed_lanes"
+    "bpmn_collapsed_lanes",
+    "bpmn_bypass_lane"
   ]
 }

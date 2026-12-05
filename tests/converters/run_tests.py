@@ -875,6 +875,18 @@ def edge_labels(root):
     return result
 
 
+def flow_segments(root):
+    """Отрезки трасс: [(id потока, (x1, y1), (x2, y2))]."""
+    result = []
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        edge_id = edge.get('bpmnElement') or '?'
+        points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
+                  for p in edge.iter(DDDI_NS + 'waypoint')]
+        for index in range(len(points) - 1):
+            result.append((edge_id, points[index], points[index + 1]))
+    return result
+
+
 def lane_refs(root):
     """{id узла: id дорожки} по `flowNodeRef`."""
     result = {}
@@ -952,6 +964,18 @@ def padding_problems(xml):
         if not inside(label, lanes[lane_id], tolerance=0.5):
             problems.append('подпись %s выходит за дорожку %s' %
                             (describe(element_id, elements), lane_id))
+
+    # Горизонтальные отрезки трасс — тоже контент дорожки (D23): обводная линия
+    # идёт по низу своей дорожки, и от неё до разделителя обязан остаться
+    # `contentPadding`. Вертикальные отрезки не берём: они соединяют контент
+    # разных дорожек и по определению пересекают разделитель.
+    for _edge_id, first, second in flow_segments(root):
+        if abs(first[1] - second[1]) > 0.5:
+            continue
+        y = first[1]
+        for lane_id, lane in lanes.items():
+            if lane[1] - 0.5 <= y <= lane[1] + lane[3] + 0.5:
+                content[lane_id].append((first[0], y, 0.0, 0.0))
 
     for lane_id, items in content.items():
         if not items:
