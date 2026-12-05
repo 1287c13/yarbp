@@ -1,5 +1,6 @@
 {
   "files": [
-    "bpmn_autoend"
+    "bpmn_autoend",
+    "bpmn_collapsed_lanes"
   ]
 }
