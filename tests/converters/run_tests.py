@@ -946,12 +946,20 @@ def padding_problems(xml):
         if not items:
             continue
         x, y, width, height = lanes[lane_id]
-        gaps = (('сверху', min(item[1] for item in items) - y),
-                ('снизу', (y + height) - max(item[1] + item[3] for item in items)))
-        for name, value in gaps:
-            if abs(value - CONTENT_PADDING) > PADDING_TOLERANCE:
-                problems.append('дорожка %s: отступ %s %.1f, ожидалось %.0f' %
+        top_gap = min(item[1] for item in items) - y
+        bottom_gap = (y + height) - max(item[1] + item[3] for item in items)
+
+        # Пул может быть выше контента: место под длинное имя участника
+        # добавляется высотой, и контент центрируется в своей дорожке.
+        # Поэтому требование — «не меньше contentPadding и симметрично», а не
+        # «ровно contentPadding».
+        for name, value in (('сверху', top_gap), ('снизу', bottom_gap)):
+            if value < CONTENT_PADDING - PADDING_TOLERANCE:
+                problems.append('дорожка %s: отступ %s %.1f меньше %.0f' %
                                 (lane_id, name, value, CONTENT_PADDING))
+        if abs(top_gap - bottom_gap) > 2 * PADDING_TOLERANCE:
+            problems.append('дорожка %s: отступы несимметричны (сверху %.1f, снизу %.1f)' %
+                            (lane_id, top_gap, bottom_gap))
 
     process_of = {}
     for process in root.iter(MODEL_NS + 'process'):

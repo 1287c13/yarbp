@@ -2177,6 +2177,48 @@ export class BpmnLayoutGenerator {
       participant.name = poolLines.join('\n');
     }
 
+    // Пул вырос под имя — контент ставится по центру СВОЕЙ дорожки, а не
+    // липнет к верху с пустотой снизу. Дорожка вырастает на `extra / lanes`,
+    // значит её содержимое едет на (i + 0.5) от этой доли: поля сверху и снизу
+    // остаются равными. Это не переверстка — единый сдвиг блока, как и
+    // нормализация `min → padding` выше; трассы пересчитываются из новых
+    // координат, потому что у ребра между дорожками концы едут по-разному.
+    const extra = poolH - gridH;
+    if (extra > 0.5) {
+      const lanesCount = Math.max(1, process.lanes.length);
+      const laneDy = (laneNo) => (lanesCount === 1
+        ? extra / 2
+        : ((laneNo - 1) + 0.5) * extra / lanesCount);
+
+      const dyById = new Map();
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec || p.x === undefined) continue;
+        if (p.p) continue;                       // дети подпроцесса — вместе с рамкой
+        const laneNo = (p.node && p.node.laneId && this.laneIndexById.get(p.node.laneId)) || 1;
+        dyById.set(p.id, laneDy(laneNo));
+      }
+
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec || p.x === undefined) continue;
+        let dy = dyById.get(p.id);
+        if (dy === undefined) dy = dyById.get(p.p) || 0;
+        dyById.set(p.id, dy);
+        p.y += dy;
+      }
+
+      const shiftLabel = (elem) => {
+        if (!elem.node || !elem.node.labelPos) return;
+        elem.node.labelPos.y += dyById.get(elem.id) || 0;
+      };
+      for (const [, elem] of this.repr) shiftLabel(elem);
+      for (const sp of this.subprocesses) {
+        for (const [, elem] of sp.repr) shiftLabel(elem);
+      }
+
+      this.calcEdges(this.repr);
+      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+    }
+
     if (process.lanes.length) {
       const lanesCount = process.lanes.length;
 

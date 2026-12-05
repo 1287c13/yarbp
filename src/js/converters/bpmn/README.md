@@ -138,7 +138,7 @@ algorithm, not a generic graph layout followed by BPMN patches»*. У них т�
 | усадка | `optimizeLayout`, `realignByLogicalColumns`, `resolveColumnOverlaps`, `spreadForFlowLabels`, `spreadForEventLabels`, `compactDeadColumns`, `compactDeadRows` | пустые промежутки по `X`, выравнивание подколонки, раздвижка столбцов под плашки; в конце конвейера — сжатие **фактических** мёртвых полос по X и Y (D21) |
 | рамки подпроцессов | `syncSubprocessContents`, `fitSubprocessFrame` | содержимое едет вместе с рамкой, рамка подгоняется **до** расчёта трасс |
 | пересчёт | `calcEdges` повторно | waypoints **всегда** из финальных координат, анкер — центр грани |
-| дорожки и пул | `padLaneRows`, `updatePool`, `poolNameHeight` | нормализация `min → contentPadding`, размер пула (габарит включает и трассы, поэтому обходная стрелка не ложится на границу), длинное имя процесса переносится на две строки и добавляет ВЫСОТУ пула (bpmn.io переносит имя по высоте), нарезка дорожек по узлам |
+| дорожки и пул | `padLaneRows`, `updatePool`, `poolNameHeight` | нормализация `min → contentPadding`, размер пула (габарит включает и трассы, поэтому обходная стрелка не ложится на границу), длинное имя процесса переносится на две строки и добавляет высоту пула, контент центрируется в своей дорожке (трассы пересчитываются), нарезка дорожек по узлам |
 | выгрузка | `applyToModel`, `applyToSubprocess` | `node.bounds`, `flow.waypoints`, `lane.bounds` |
 
 Ключевая математика — §1.3 там же: ветка → ряд, `B = numOfBrunches`, размеры
