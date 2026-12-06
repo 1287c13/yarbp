@@ -1624,14 +1624,15 @@ export class BpmnLayoutGenerator {
       const [x1, y1] = waypoints[0];
       const [, y2] = waypoints[1];
       if (Math.abs(y1 - y2) <= 0.5) {
-        const startX = Math.max(x1, right) + gapX;
-        nearGateway.push(box(startX, y1 - gap - size.height));
-        nearGateway.push(box(startX, y1 + gap));
+        // Ветвь вправо: плашка вплотную к линии и к грани ромба — «у вэйпойнта».
+        const startX = Math.max(x1, right) + 2;
+        nearGateway.push(box(startX, y1 - 2 - size.height));
+        nearGateway.push(box(startX, y1 + 2));
       } else {
         // Ветви вниз: подпись стоит у СВОЕЙ ветки — над её горизонтальным
         // отрезком, сразу за вертикалью. Столбик у ромба — только запасной
         // вариант, если место у ветки занято.
-        const x = x1 + gapX;
+        const x = x1 + 2;
         let branchY = null;
         for (let i = waypoints.length - 2; i >= 0; i--) {
           const [, ay] = waypoints[i];
@@ -1639,15 +1640,15 @@ export class BpmnLayoutGenerator {
           if (Math.abs(ay - by) <= 0.5) { branchY = ay; break; }
         }
         if (branchY !== null) {
-          nearGateway.push(box(x, branchY - gap - size.height));
-          nearGateway.push(box(x, branchY + gap));
+          nearGateway.push(box(x, branchY - 2 - size.height));
+          nearGateway.push(box(x, branchY + 2));
         }
         const slot = this.gatewayBranchSlot(id, elem.sourceRef);
         const step = size.height + gapX;
         for (let k = 0; k < 4; k++) {
-          nearGateway.push(box(x, y1 + gap + (slot + k) * step));
+          nearGateway.push(box(x, y1 + 2 + (slot + k) * step));
         }
-        nearGateway.push(box(x, y1 - gap - size.height));
+        nearGateway.push(box(x, y1 - 2 - size.height));
       }
     }
 
@@ -2901,7 +2902,12 @@ export class BpmnLayoutGenerator {
 
     const padding = LAYOUT.contentPadding;
 
-    const shiftX = -minX + padding;
+    // Полоса под повёрнутое имя дорожки: bpmn.io рисует роль слева ВНУТРИ
+    // дорожки, и без запаса текст роли наезжает на первое событие. Резерв
+    // добавляется к ширине пула, поэтому правый отступ не меняется.
+    const laneLabelW = process.lanes.length ? LAYOUT.laneLabelWidth : 0;
+
+    const shiftX = -minX + padding + laneLabelW;
     const shiftY = -minY + padding;
 
     for (const p of this.elemParams.values()) {
@@ -2935,7 +2941,7 @@ export class BpmnLayoutGenerator {
       }
     }
 
-    const gridW = (maxX - minX) + 2 * padding;
+    const gridW = (maxX - minX) + 2 * padding + laneLabelW;
     const gridH = (maxY - minY) + 2 * padding;
 
     // Высота пула может быть больше контента: bpmn.io переносит имя участника
@@ -3039,6 +3045,9 @@ export class BpmnLayoutGenerator {
       for (let k = 0; k + 1 < marked.length; k++) {
         const upper = spans[marked[k]];
         const lower = spans[marked[k + 1]];
+        // Разделитель — посередине промежутка: отступ сверху и снизу одинаков
+        // (проверка №8 требует симметрии). Сам промежуток выравнивает
+        // `padLaneRows` до `2*contentPadding`.
         const mid = (upper.bottom + lower.top) / 2;
         for (let i = marked[k] + 1; i <= marked[k + 1]; i++) bounds[i] = mid;
       }

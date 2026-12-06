@@ -54,7 +54,7 @@
       <bpmndi:BPMNShape id="Gateway_1_di" bpmnElement="Gateway_1" isMarkerVisible="true">
         <dc:Bounds x="309" y="94.39999999999998" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="287.5" y="54.39999999999998" width="93" height="32" />
+          <dc:Bounds x="287.5" y="59.39999999999998" width="93" height="32" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Activity_2_di" bpmnElement="Activity_2">
@@ -79,7 +79,7 @@
         <di:waypoint x="359" y="119.39999999999998" />
         <di:waypoint x="489" y="119.39999999999998" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="369" y="94.39999999999998" width="110" height="19" />
+          <dc:Bounds x="361" y="98.39999999999998" width="110" height="19" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3">

@@ -69,5 +69,10 @@ export const LAYOUT = Object.freeze({
   labelLineHeight:        15,
 
   gatewayLabelMaxWidth:   120,
-  gatewayLabelAbove:      8,
+  gatewayLabelAbove:      3,
+
+  // Полоса под повёрнутое имя дорожки (роль): bpmn.io рисует его слева внутри
+  // дорожки, поэтому контент процесс с дорожками начинается на эту полосу
+  // правее. Глобальный `contentPadding` не трогаем.
+  laneLabelWidth:         30,
 });
