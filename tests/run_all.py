@@ -25,7 +25,6 @@ ROOT = os.path.dirname(HERE)
 
 SUITES = [
     ('lexer', 'lexer'),
-    ('grammar', 'grammar'),
     ('lint', 'lint'),
     ('security', 'security'),
     ('files', 'files'),

@@ -6,7 +6,6 @@ app.js                 точка входа: события, отрисовка
 core/
   YarbpLexer.js        текст → токены
   YarbpParser.js       токены → AST (key, #id и type — отдельные поля)
-  yarbp.peg            PEG-структура над токенами; проверка — tests/grammar
   macroPostprocess.js  раскрытие макросов после парсинга
   languageDirectives.js `! разбор-сахара`, `! импорт`, `! отключить идентификаторы`
 
