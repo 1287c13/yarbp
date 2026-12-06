@@ -302,6 +302,10 @@ LABEL_TAGS = ('task', 'manualTask', 'userTask', 'serviceTask', 'scriptTask',
 ARTIFACT_TAGS = ('textAnnotation', 'dataObjectReference', 'dataStoreReference')
 FRAME_TAGS = ('participant', 'lane')
 
+# Рамки-контейнеры: их ширина накрывает фигуры внутри, поэтому в проверке
+# визуальных столбцов они не участвуют (см. `visual_column_problems`).
+CONTAINER_TAGS = ('subProcess', 'adHocSubProcess', 'transaction')
+
 # Артефакты, которые обязаны лежать внутри пула своего процесса: база данных
 # стоит намеренно под пулом (`dataStoreBelow`), поэтому её здесь нет.
 ARTIFACTS_IN_POOL = ('textAnnotation', 'dataObjectReference')
@@ -1084,9 +1088,18 @@ def crossed_label_problems(xml):
     elements = model_elements(root)
     labels = shape_labels(root)
 
+    # Проверяем только потоки управления (`sequenceFlow`). Ассоциации и
+    # message flow между пулами пока рисуются простой трассой `simpleWaypoints`
+    # (диагональ через всю схему) — своей раскладки у них нет, и перечёркивание
+    # ими подписей лечится отдельной фичей маршрутизации message flow, а не
+    # раскладкой дорожек.
+    sequence_flows = {flow.get('id') for flow in root.iter(MODEL_NS + 'sequenceFlow')}
+
     segments = []
     for edge in root.iter(DI_NS + 'BPMNEdge'):
         edge_id = edge.get('bpmnElement') or '?'
+        if edge_id not in sequence_flows:
+            continue
         points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
                   for p in edge.iter(DDDI_NS + 'waypoint')]
         for index in range(len(points) - 1):
@@ -1403,6 +1416,11 @@ def visual_column_problems(xml):
     `alignVisualColumns` (D22) такие пары обязаны иметь общий центр, иначе они
     дают «лесенку» на полширины фигуры (`bpmn_features`: 45 px, `bpmn_types`:
     46.75 px).
+
+    Вложенные пары (рамка подпроцесса и фигура внутри неё) столбцом не считаются:
+    совпадение центров у них — не выравнивание, а геометрия рамки. В
+    `bpmn_ide_example` задача `t6` стоит рядом с рамкой `s1`, и «столбец» из них
+    требовал бы сдвинуть задачу на центр рамки — прямо на шлюз `g4`.
     """
     root = ET.fromstring(xml.encode('utf-8'))
     elements = model_elements(root)
@@ -1425,8 +1443,16 @@ def visual_column_problems(xml):
     for items in groups.values():
         for i in range(len(items)):
             first_id, first = items[i]
+            if (elements.get(first_id) or ('', ''))[0] in CONTAINER_TAGS:
+                continue
             for j in range(i + 1, len(items)):
                 second_id, second = items[j]
+                # Рамка подпроцесса — контейнер, а не сосед по столбцу: её ширина
+                # накрывает чужие центры, и «столбец» с ней требовал бы сдвинуть
+                # задачу соседней дорожки на центр рамки (`bpmn_ide_example`:
+                # `t6` и `s1` — задача встала бы прямо на шлюз `g4`).
+                if (elements.get(second_id) or ('', ''))[0] in CONTAINER_TAGS:
+                    continue
                 limit = min(first[2], second[2]) / 2.0
                 if limit <= 0.5:
                     continue

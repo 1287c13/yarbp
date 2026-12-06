@@ -177,7 +177,7 @@ export class BpmnLayoutGenerator {
     // логическая колонка (см. `calcElementGridParams`), и ветки стоят в одном
     // столбце с самого начала. Позднее выравнивание только мешало: оно тянуло
     // ветку назад к общей колонке, съедая промежуток, который
-    // `spreadForFlowLabels` reserve под подпись потока.
+    // `spreadForFlowLabels` держит под подпись потока.
 
     // D22: «слипшиеся» фигуры (два конца с подписями разной ширины) сводятся к
     // общему центру; проверка №12 следит, чтобы центры совпадали.
@@ -186,6 +186,19 @@ export class BpmnLayoutGenerator {
 
     this.resolveColumnOverlaps(this.repr);
     for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
+
+    // D25: подтягивание узлов влево к своим предшественникам (см. `pullNodesLeft`).
+    // Колонки общие на все дорожки, поэтому широкая фигура одной дорожки уводит
+    // следующую колонку и там, где в другой дорожке пусто. Пасс идёт ПОСЛЕ
+    // `resolveColumnOverlaps`: тот снова сводит колонку к общему левому краю и
+    // отменил бы подтягивание (а заодно вытолкнул соседнюю дорожку вправо).
+    this.pullNodesLeft(null, this.repr);
+    for (const sp of this.subprocesses) this.pullNodesLeft(sp.id, sp.repr);
+
+    // D26: события конца снова на одной правой границе процесса (подтягивание
+    // расставляет их лесенкой — каждый сразу за своей веткой).
+    this.alignEndEventRight(null, this.repr);
+    for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
 
     // Подписи потоков пересчитываются ДО финального сжатия: после сведения
     // ветвей старые `labelBox` стоят в уже пустой полосе и не дают её убрать
@@ -2106,6 +2119,190 @@ export class BpmnLayoutGenerator {
 
     return changed;
   }
+
+
+  /**
+   * D26: события конца — на одной правой границе процесса.
+   *
+   * `pullNodesLeft` ставит каждый узел сразу за своей веткой, поэтому концы
+   * разъезжаются лесенкой (`bpmn_ide_example`: 394, 682.5, 906). Конвенция схемы
+   * другая: все концы стоят на правом краю процесса, и именно этот край задаёт
+   * правый отступ пула (18 px). Пасс ставит концы контейнера по общей правой
+   * границе — по самому правому из них; трассы пересчитываются следом
+   * (`calcEdges`), коридорный роутер обводит их вокруг фигур.
+   */
+  alignEndEventRight(processId, repr) {
+    const owner = processId || null;
+
+    const ends = [];
+    for (const [id, elem] of repr) {
+      if (elem.tag !== 'endEvent') continue;
+
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined || p.spec) continue;
+      if ((p.p || null) !== owner) continue;
+      ends.push(p);
+    }
+
+    if (ends.length < 2) return;
+
+    let right = -Infinity;
+    for (const p of ends) right = Math.max(right, p.x + (p.w || 0));
+    for (const p of ends) p.x = right - (p.w || 0);
+  }
+
+
+  /**
+   * D25: подтянуть узлы влево к своим предшественникам.
+   *
+   * Колонки сетки общие на все дорожки. Широкая фигура одной дорожки растягивает
+   * колонку и уводит следующую — даже там, где в другой дорожке пусто:
+   * `bpmn_ide_example`, колонка 3 шириной 508 px (подпроцесс `s1` на 472), из-за
+   * неё `g4` и `e5` второй дорожки стоят на 684, хотя `t3` кончается на 276.
+   * `compactDeadColumns` этого не лечит: полоса не пустая, в ней фигура соседней
+   * дорожки.
+   *
+   * Предел для узла — «правый край содержимого источника + `2*visualIndent`» и то
+   * же для соседа по ряду; двигаем только влево. Пределы берутся от текущих
+   * координат, поэтому пасс идёт раундами до неподвижной точки: подтянутый
+   * источник меняет предел своей цели.
+   *
+   * Фигуры одной логической колонки (`elem.col`), чьи черновые центры близки,
+   * встают на ОДНУ линию, и линия выбирается по самой широкой из них: иначе
+   * задача (100 px) садится на линию шлюза (50 px) и левым краем наезжает на
+   * предыдущую фигуру на (100−50)/2 = 25 px — ровно случай `bpmn_ide_example`
+   * (`t6` ↔ `g4`). Дальние фигуры одной колонки (там же `t2` первой дорожки и
+   * `g4` второй) остаются разными линиями: поэтому колонка целиком сдвинуться не
+   * может, и нужен подетальный подтяг.
+   */
+  pullNodesLeft(processId, repr) {
+    const owner = processId || null;
+
+    const nodes = [];
+    for (const [id, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+      if (elem.tag === 'boundaryEvent') continue;      // x считается от владельца
+      if (elem.col === undefined) continue;
+
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined || p.spec) continue;
+      if ((p.p || null) !== owner) continue;
+      nodes.push({ elem, params: p });
+    }
+
+    if (nodes.length < 2) return;
+
+    // Раунды до неподвижной точки: цепочка `g4 → t6 → параллельный блок → …`
+    // подтягивается шаг за шагом, каждый узел от уже сдвинутого источника.
+    for (let round = 0; round < 6; round++) {
+      if (!this.pullNodesLeftRound(nodes, repr)) break;
+    }
+  }
+
+  /** Один раунд `pullNodesLeft`; `true` — что-то сдвинулось. */
+  pullNodesLeftRound(nodes, repr) {
+    const gap = 2 * LAYOUT.visualIndent;
+    const rightOf = p => p.x + (p.w || 0);
+    // Правый край содержимого клетки: фигура + рамка подписи (подпись шлюза шире
+    // ромба, подпись события — кружка). Без этого подтягивание сжимало колонку
+    // под текст и подписи ложились на соседей.
+    const contentRightOf = p => rightOf(p) + ((p.cellW || p.w || 0) - (p.w || 0)) / 2;
+    const contentPadOf = p => ((p.cellW || p.w || 0) - (p.w || 0)) / 2;
+
+    // 1. Минимальный левый край содержимого: источники входящих потоков (по
+    //    графу) и соседи по ряду.
+    const drafts = [];
+    for (const node of nodes) {
+      const p = node.params;
+      let minLeft = -Infinity;
+
+      for (const flowId of node.elem.incoming || []) {
+        const flow = repr.get(flowId);
+        if (!flow) continue;
+        const source = this.elemParams.get(flow.sourceRef);
+        if (!source || source.x === undefined) continue;
+
+        // Подпись потока резервирует промежуток шире `2*indent`
+        // (`spreadForFlowLabels`), подтягивание не должно его съедать.
+        let distance = gap;
+        if (flow.name && source.r === p.r) {
+          distance = Math.max(distance,
+            edgeLabelSize(flow.name).width + 2 * LAYOUT.edgeLabelGapX);
+        }
+        minLeft = Math.max(minLeft, contentRightOf(source) + distance);
+      }
+
+      for (const other of nodes) {
+        if (other === node) continue;
+        if (other.params.r !== p.r) continue;
+        if (other.params.x + (other.params.w || 0) > p.x + 0.5) continue;
+        minLeft = Math.max(minLeft, contentRightOf(other.params) + gap);
+      }
+
+      if (minLeft === -Infinity) continue;
+      drafts.push({
+        p,
+        col: node.elem.col,
+        minLeft,
+        centre: minLeft + contentPadOf(p) + (p.w || 0) / 2
+      });
+    }
+
+    if (drafts.length === 0) return false;
+
+    // 2. Линии колонок: одна логическая колонка и близкие черновые центры.
+    //    Порог — ширина более широкой фигуры: задача и шлюз одной колонки должны
+    //    попасть в общую линию даже при разнице черновых центров в ползадачи.
+    const roots = new Map(drafts.map(d => [d.p.id, d.p.id]));
+    const find = (id) => {
+      let root = id;
+      while (roots.get(root) !== root) root = roots.get(root);
+      while (roots.get(id) !== root) {
+        const next = roots.get(id);
+        roots.set(id, root);
+        id = next;
+      }
+      return root;
+    };
+
+    for (let i = 0; i < drafts.length; i++) {
+      for (let j = i + 1; j < drafts.length; j++) {
+        const first = drafts[i];
+        const second = drafts[j];
+        if (first.col !== second.col) continue;
+        if (Math.abs(first.centre - second.centre) >= Math.max(first.p.w || 0, second.p.w || 0)) continue;
+        const firstRoot = find(first.p.id);
+        const secondRoot = find(second.p.id);
+        if (firstRoot !== secondRoot) roots.set(firstRoot, secondRoot);
+      }
+    }
+
+    // 3. Линия встаёт по самой широкой фигуре (у неё самый большой полуразмер),
+    //    поэтому узкая фигура не вылезает левым краем на предыдущую.
+    const lines = new Map();
+    for (const draft of drafts) {
+      const root = find(draft.p.id);
+      if (!lines.has(root)) lines.set(root, []);
+      lines.get(root).push(draft);
+    }
+
+    let moved = false;
+    for (const [, line] of lines) {
+      let target = -Infinity;
+      for (const draft of line) target = Math.max(target, draft.centre);
+      for (const draft of line) {
+        const p = draft.p;
+        const targetX = Math.max(target - (p.w || 0) / 2, draft.minLeft + contentPadOf(p));
+        if (targetX >= p.x - 0.5) continue;
+        p.x = targetX;
+        moved = true;
+      }
+    }
+
+    return moved;
+  }
+
 
 
   /**
