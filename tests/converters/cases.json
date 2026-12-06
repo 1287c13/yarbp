@@ -25,6 +25,7 @@
     "bpmn_parallel_subprocess",
     "bpmn_subprocess_template",
     "bpmn_ide_example",
-    "bpmn_artifacts_placement"
+    "bpmn_artifacts_placement",
+    "bpmn_message_up"
   ]
 }

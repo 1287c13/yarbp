@@ -411,6 +411,28 @@ function routeAssoc(exit, exitSide, anchor, anchorSide) {
 
 
 /**
+ * Трасса message flow между пулами.
+ *
+ * Связь объявлена на задаче, а пул-приёмник выставлен под её колонку
+ * (`alignMessageFlowTargets` в `BpmnDiGenerator`), поэтому линия идёт **строго
+ * вниз** (или вверх) по центру колонки источника. Если концы не совпали по X
+ * (несколько связей, ручная геометрия), остаётся прежняя ортогональная трасса.
+ */
+export function messageFlowWaypoints(source, target) {
+  const s = boundsOf(source);
+  const t = boundsOf(target);
+  const sx = s.x + s.width / 2;
+  const tx = t.x + t.width / 2;
+
+  if (Math.abs(sx - tx) < 0.5) {
+    if (t.y >= s.y + s.height) return [[sx, s.y + s.height], [sx, t.y]];
+    if (t.y + t.height <= s.y) return [[sx, s.y], [sx, t.y + t.height]];
+  }
+  return simpleWaypoints(source, target);
+}
+
+
+/**
  * Трасса ассоциации «узел ↔ артефакт».
  *
  * Линия входит в артефакт со стороны, обращённой к владельцу: объект данных

@@ -2,7 +2,8 @@ import { BpmnLayoutGenerator } from './BpmnLayoutGenerator.js';
 import { LAYOUT } from './layoutConfig.js';
 import {
   collectAllNodes, collectNodesById, collectNodeIds,
-  findAssocOwner, findAssocOwnerAll, simpleWaypoints, assocWaypoints,
+  findAssocOwner, findAssocOwnerAll, simpleWaypoints, messageFlowWaypoints,
+  assocWaypoints,
   annotationSize, artifactLabelSide, artifactJointSide, eventLabelSize,
 } from './layoutUtils.js';
 
@@ -214,6 +215,9 @@ export function recalculateDi(model) {
 
   stackProcesses(model);
 
+  // D28: пул-приёмник сообщения сдвигается под вертикаль связи.
+  alignMessageFlowTargets(model);
+
   for (const process of model.processes) {
     applyGroupBounds(process);
   }
@@ -265,6 +269,46 @@ function placeArtifactLabel(ref, owner) {
     width: size.width,
     height: size.height,
   };
+}
+
+
+/**
+ * Мешает ли коридор сообщения артефакту на стороне `side` узла.
+ *
+ * Линия уходит от источника вниз (если приёмник ниже) или вверх; в приёмник она
+ * приходит с противоположной стороны. Артефакт, стоящий на этой грани, линия
+ * перечеркнёт — его уводят в сторону, как от вертикального потока.
+ */
+function artifactCorridorConflict(model, nodeId, side) {
+  const collab = model.collaboration;
+  if (!collab || !collab.messageFlows.length) return false;
+  if (side !== 't' && side !== 'b') return false;
+
+  const processIndex = (id) => {
+    for (let i = 0; i < model.processes.length; i++) {
+      const ids = new Set();
+      collectNodeIds(model.processes[i].flowNodes, ids);
+      if (ids.has(id)) return i;
+    }
+    return null;
+  };
+
+  for (const flow of collab.messageFlows) {
+    const from = processIndex(flow.sourceRef);
+    const to = processIndex(flow.targetRef);
+    if (from === null || to === null || from === to) continue;
+    const dir = to > from ? 'down' : 'up';
+
+    if (flow.sourceRef === nodeId) {
+      if (dir === 'down' && side === 'b') return true;
+      if (dir === 'up' && side === 't') return true;
+    }
+    if (flow.targetRef === nodeId) {
+      if (dir === 'down' && side === 't') return true;
+      if (dir === 'up' && side === 'b') return true;
+    }
+  }
+  return false;
 }
 
 
@@ -464,8 +508,9 @@ function applyArtifactBounds(model, process) {
   for (const flow of process.sequenceFlows) flowsById.set(flow.id, flow);
 
   for (const group of groups.values()) {
+    const corridorConflict = artifactCorridorConflict(model, group.owner.id, group.side);
     placeArtifactGroup(group, pool, annotationSpace,
-      hasVerticalPort(group.owner, nodesById, flowsById, group.side !== 'b'));
+      corridorConflict || hasVerticalPort(group.owner, nodesById, flowsById, group.side !== 'b'));
 
     for (const item of group.items) {
       // подпись — явными Bounds на стороне, противоположной входу ассоциации:
@@ -638,7 +683,7 @@ function applyCollaborationArtifacts(model) {
     const s = nodesById.get(mf.sourceRef);
     const t = nodesById.get(mf.targetRef);
     if (!s || !t || !s.bounds || !t.bounds) continue;
-    mf.waypoints = simpleWaypoints(s, t);
+    mf.waypoints = messageFlowWaypoints(s, t);
   }
 }
 
@@ -674,14 +719,63 @@ function stackProcesses(model) {
             p.bounds.y += dy;
           }
         }
-        shiftProcessTextAnnotations(model, process, dy);
+        shiftProcessTextAnnotations(model, process, 0, dy);
       }
     }
     y = process.bounds.y + process.bounds.height + LAYOUT.poolStackGap;
   }
 }
 
-function shiftProcessTextAnnotations(model, process, dy) {
+/**
+ * Пул-приёмник сообщения встаёт под вертикаль связи (D28).
+ *
+ * Связь объявлена на задаче источника. Если целевой процесс объявлен **ниже**,
+ * линия от задачи идёт вниз по её колонке, если выше — вверх. Колонка источника
+ * своя (раскладка держит её свободной, `keepMessageCorridors`), поэтому весь
+ * целевой процесс сдвигается по X так, чтобы узел приёмника встал на эту
+ * вертикаль — линия получается прямой.
+ */
+function alignMessageFlowTargets(model) {
+  const collab = model.collaboration;
+  if (!collab || !collab.messageFlows.length) return;
+
+  const nodesById = new Map();
+  const processOf = new Map();
+  for (const process of model.processes) {
+    collectNodesById(process.flowNodes, nodesById);
+    const walk = (nodes) => {
+      for (const node of nodes) {
+        processOf.set(node.id, process);
+        if (node.children && node.children.length) walk(node.children);
+      }
+    };
+    walk(process.flowNodes);
+  }
+
+  for (const flow of collab.messageFlows) {
+    const source = nodesById.get(flow.sourceRef);
+    const target = nodesById.get(flow.targetRef);
+    const sourceProcess = processOf.get(flow.sourceRef);
+    const targetProcess = processOf.get(flow.targetRef);
+    if (!source || !target || !source.bounds || !target.bounds) continue;
+    if (!sourceProcess || !targetProcess || sourceProcess === targetProcess) continue;
+
+    const dx = (source.bounds.x + source.bounds.width / 2) -
+               (target.bounds.x + target.bounds.width / 2);
+    if (Math.abs(dx) < 0.5) continue;
+
+    shiftProcessBy(targetProcess, dx, 0);
+    shiftProcessTextAnnotations(model, targetProcess, dx, 0);
+    for (const participant of collab.participants) {
+      if (participant.processRef === targetProcess.id && participant.bounds) {
+        participant.bounds.x += dx;
+      }
+    }
+  }
+}
+
+
+function shiftProcessTextAnnotations(model, process, dx, dy) {
   const collab = model.collaboration;
   if (!collab || !collab.textAnnotations.length) return;
 
@@ -700,6 +794,7 @@ function shiftProcessTextAnnotations(model, process, dy) {
 
   for (const ta of collab.textAnnotations) {
     if (taIds.has(ta.id) && ta.bounds) {
+      ta.bounds.x += dx;
       ta.bounds.y += dy;
     }
   }
@@ -745,6 +840,7 @@ function shiftProcessBy(process, dx, dy) {
   }
   for (const ref of process.dataStores) {
     if (ref.bounds) { ref.bounds.x += dx; ref.bounds.y += dy; }
+    if (ref.labelPos) { ref.labelPos.x += dx; ref.labelPos.y += dy; }
   }
   for (const node of allNodes) {
     for (const a of node.dataOutputAssocs || []) {
@@ -835,6 +931,6 @@ function refreshCollaborationWaypoints(model) {
     const s = nodesById.get(mf.sourceRef);
     const t = nodesById.get(mf.targetRef);
     if (!s || !t || !s.bounds || !t.bounds) continue;
-    mf.waypoints = simpleWaypoints(s, t);
+    mf.waypoints = messageFlowWaypoints(s, t);
   }
 }

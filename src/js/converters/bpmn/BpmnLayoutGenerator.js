@@ -66,9 +66,83 @@ export class BpmnLayoutGenerator {
   }
 
   generate() {
+    this.collectMessageCorridors();
     for (const process of this.model.processes) {
       this.generateForProcess(process);
     }
+  }
+
+  /**
+   * Коридоры сообщений: от какой задачи и в какую сторону пойдёт линия.
+   *
+   * `связь = --> <узел>` объявлена на задаче. Если целевой процесс объявлен
+   * **ниже**, линия идёт вниз по колонке этой задачи, если выше — вверх.
+   * Колонка задачи своя на этапе раскладки, поэтому коридор свободен по
+   * построению; постпроцессинг обязан считать его препятствием — для этого
+   * коридор попадает в виртуальные точки (`getVirtualWaypoints`) и в интервалы
+   * сжатия (`compactDeadColumns`), а фигуры под ним отводятся
+   * (`keepMessageCorridors`).
+   */
+  collectMessageCorridors() {
+    this.messageCorridors = new Map();
+    const collab = this.model.collaboration;
+    if (!collab || !collab.messageFlows.length) return;
+
+    const processOf = new Map();
+    const indexOf = new Map();
+    const walk = (nodes, processId) => {
+      for (const node of nodes) {
+        processOf.set(node.id, processId);
+        if (node.children && node.children.length) walk(node.children, processId);
+      }
+    };
+    this.model.processes.forEach((proc, index) => {
+      indexOf.set(proc.id, index);
+      walk(proc.flowNodes, proc.id);
+    });
+
+    for (const flow of collab.messageFlows) {
+      const from = processOf.get(flow.sourceRef);
+      const to = processOf.get(flow.targetRef);
+      if (!from || !to || from === to) continue;
+      const dir = (indexOf.get(to) || 0) > (indexOf.get(from) || 0) ? 'down' : 'up';
+      this.messageCorridors.set(flow.sourceRef, { dir, targetRef: flow.targetRef });
+    }
+  }
+
+  /** Коридор сообщения от узла: вертикальная линия по центру его колонки. */
+  messageCorridorOf(nodeId) {
+    if (!this.messageCorridors) return null;
+    const item = this.messageCorridors.get(nodeId);
+    if (!item) return null;
+
+    const p = this.elemParams.get(nodeId);
+    if (!p || p.x === undefined || p.y === undefined) return null;
+
+    const realH = p.realH || p.h || 0;
+    return {
+      nodeId,
+      dir: item.dir,
+      x: p.x + (p.w || 0) / 2,
+      from: item.dir === 'down' ? p.y + realH : p.y,
+      sourceTop: p.y,
+      sourceBottom: p.y + realH,
+    };
+  }
+
+  /** Коридоры сообщений текущего процесса (`owner` — контейнер, иначе все). */
+  messageCorridorsFor(owner) {
+    const result = [];
+    if (!this.messageCorridors) return result;
+    for (const nodeId of this.messageCorridors.keys()) {
+      const p = this.elemParams.get(nodeId);
+      // Источник другого процесса: в этой раскладке его параметров нет.
+      if (!p) continue;
+      if (owner && (p.p || null) !== owner) continue;
+      const corridor = this.messageCorridorOf(nodeId);
+      if (corridor) result.push(corridor);
+    }
+    return result;
   }
 
   generateForProcess(process) {
@@ -203,6 +277,10 @@ export class BpmnLayoutGenerator {
     // расставляет их лесенкой — каждый сразу за своей веткой).
     this.alignEndEventRight(null, this.repr);
     for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
+
+    // D28: коридор сообщения свободен — перекрывающие его фигуры отводятся
+    // вправо вместе со всей правой частью.
+    this.keepMessageCorridors();
 
     // Подписи потоков пересчитываются ДО финального сжатия: после сведения
     // ветвей старые `labelBox` стоят в уже пустой полосе и не дают её убрать
@@ -1772,6 +1850,12 @@ export class BpmnLayoutGenerator {
       intervals.push([label.x, label.x + (label.width || 0)]);
     }
 
+    // Коридор сообщения — препятствие: по этой вертикали пойдёт линия связи
+    // между пулами, и сжатие не должно сдвинуть фигуры ей навстречу (D28).
+    for (const corridor of this.messageCorridorsFor(null)) {
+      intervals.push([corridor.x - 0.5, corridor.x + 0.5]);
+    }
+
     // Зарезервированное место под подпись потока — тоже контент, и считать его
     // надо по **ширине текста**, а не по текущей плашке: плашка пересчитывается
     // уже после сжатия, и по «старым» рамкам сжатие съедало ровно тот промежуток,
@@ -2031,6 +2115,19 @@ export class BpmnLayoutGenerator {
         }
       }
     }
+
+    // Коридоры сообщений — такие же виртуальные точки: они держат вертикаль
+    // свободной при сжатии по X (D28). Координата берётся из `elemParams`,
+    // поэтому точка едет вместе с источником.
+    if (axis === 'cols') {
+      for (const corridor of this.messageCorridorsFor(null)) {
+        result.push({
+          is_label: false, parent: null, idx: null, add_gap: true,
+          is_virtual: true, x: corridor.x, y: corridor.from,
+        });
+      }
+    }
+
     return result;
   }
 
@@ -2219,6 +2316,43 @@ export class BpmnLayoutGenerator {
 
 
   /**
+   * Коридор сообщения свободен по всей высоте пула.
+   *
+   * Линия сообщения идёт по центру колонки источника — колонка у задачи своя
+   * (свойство раскладки), поэтому вертикаль не должна пересекать фигуры. Фигуры,
+   * которые её перекрывают, сдвигаются вправо **вместе со всей правой частью**:
+   * относительное положение столбцов сохраняется (иначе соседние дорожки
+   * разъезжаются на полширины и проверка №12 видит «лесенку»).
+   */
+  keepMessageCorridors() {
+    const corridors = this.messageCorridorsFor(null);
+    if (!corridors.length) return;
+
+    const params = [...this.elemParams.values()].filter(
+      p => p.id && !p.p && !p.spec && p.x !== undefined && p.y !== undefined);
+
+    for (const corridor of corridors) {
+      let need = 0;
+      let leftMost = Infinity;
+      for (const p of params) {
+        const realH = p.realH || p.h || 0;
+        if (p.x + (p.w || 0) <= corridor.x + 0.5) continue;      // целиком левее
+        if (corridor.dir === 'down' && p.y < corridor.sourceBottom - 0.5) continue;
+        if (corridor.dir === 'up' && p.y + realH > corridor.sourceTop + 0.5) continue;
+        if (p.x >= corridor.x - 0.5) continue;                   // целиком правее
+        // Перекрывает коридор: нужен сдвиг и запоминаем, откуда двигать.
+        need = Math.max(need, corridor.x + LAYOUT.visualIndent - p.x);
+        leftMost = Math.min(leftMost, p.x);
+      }
+      if (need <= 0.5) continue;
+      for (const p of params) {
+        if (p.x >= leftMost - 0.5) p.x += need;
+      }
+    }
+  }
+
+
+  /**
    * D26: события конца — на одной правой границе процесса.
    *
    * `pullNodesLeft` ставит каждый узел сразу за своей веткой, поэтому концы
@@ -2293,12 +2427,12 @@ export class BpmnLayoutGenerator {
     // Раунды до неподвижной точки: цепочка `g4 → t6 → параллельный блок → …`
     // подтягивается шаг за шагом, каждый узел от уже сдвинутого источника.
     for (let round = 0; round < 6; round++) {
-      if (!this.pullNodesLeftRound(nodes, repr)) break;
+      if (!this.pullNodesLeftRound(nodes, repr, owner)) break;
     }
   }
 
   /** Один раунд `pullNodesLeft`; `true` — что-то сдвинулось. */
-  pullNodesLeftRound(nodes, repr) {
+  pullNodesLeftRound(nodes, repr, owner) {
     const gap = 2 * LAYOUT.visualIndent;
     const rightOf = p => p.x + (p.w || 0);
     // Правый край содержимого клетки: фигура + её поля (рамка подписи и место
