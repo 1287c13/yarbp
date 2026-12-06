@@ -142,9 +142,9 @@ converters.md           подробные примеры конвертеров
 директивой `! as json` (русский вариант — `! как джейсон`), XML — `! as xml`
 (русский вариант — `! как хмл`).
 
-Остальные конвертеры — BPMN, XPM, UI, форма ТСД, OpenAPI, JSON Schema,
-Mermaid, Protobuf — вынесены в отдельный документ и в каталоги
-`src/js/converters/`. Ссылки — в разделе [Конвертеры](#converters).
+Остальные конвертеры — BPMN, XPM, UI, форма ТСД и Protobuf — вынесены в
+отдельный документ и в каталоги `src/js/converters/`. Ссылки — в разделе
+[Конвертеры](#converters).
 
 AST заметно подробнее JSON: в нём есть позиции, комментарии, директивы,
 пользовательские типы и идентификаторы. Поэтому в примерах ниже показан
@@ -643,8 +643,8 @@ order
 `src/js/converters/<id>/`. Канонические JSON и XML описаны выше; остальные
 конвертеры имеют собственные правила и примеры:
 
-- [Подробные примеры конвертеров](converters.md) — BPMN, OpenAPI, JSON Schema,
-  Mermaid, форма ТСД, UI-форма, XPM, Protobuf и прикладные примеры.
+- [Подробные примеры конвертеров](converters.md) — BPMN, форма ТСД,
+  UI-форма, XPM, Protobuf и прикладные примеры.
 - [Контракт конвертера](src/js/converters/README.md) — как добавить свой
   конвертер и не нарушить AST.
 - [README формы ТСД](src/js/converters/flexforms/README.md) и
@@ -661,9 +661,6 @@ order
 | `! as xpm` / `! как кпо` | карта процесса-опыта | `converters.md#xpm` |
 | `! as ui` / `! как форма` | UI-макет | `converters.md#ui-generator-guide` |
 | `! as flexforms` / `! как форма-тсд` | форма ТСД | `converters.md#tsd` |
-| `! as openapi` / `! как openapi` | OpenAPI 3.0 | `converters.md#openapi` |
-| `! as json-schema` / `! как схема` | JSON Schema | `converters.md#json-schema` |
-| `! as mermaid` / `! как мермейд` | Mermaid | `converters.md#mermaid` |
 
 Выбор конвертера — единственное, что связывает язык с конкретным выходным
 форматом. Всё, что находится в `children`, `directives` и `comments` дерева,
@@ -793,6 +790,7 @@ python tests/security/run_tests.py    # регрессии безопаснос�
 python tests/files/run_tests.py       # localStorage и экспорт/импорт файлов
 python tests/autocomplete/run_tests.py # словарь подсказок
 python tests/converters/run_tests.py  # smoke: json, xml, proto, ui, bpmn, форма
+python tests/structure/run_tests.py   # контракт каталогов конвертеров, запрет старых путей
 python tests/flexforms/run_tests.py   # флейвор «форма-ТСД»
 python tests/perf/run_tests.py        # пайплайн ~1000 строк против baseline (минимум, 10 прогонов)
 ```

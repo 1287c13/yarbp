@@ -6,8 +6,9 @@ perf.html загружает настоящий src/index.html в iframe и сн
   - pipeline: лексер → AST → подсветка → вставка в DOM для документа ~1000
     строк — синхронно, 10 прогонов, минимум/медиана/p95 и разбивка по этапам.
 
-Сравнивается минимум openapi с tests/perf/baseline.json (числа, снятые тем же
-стендом на базовом коммите): рост больше 20 % (и не меньше 5 мс) — провал.
+Сравнивается минимум большого документа (`paths`) с tests/perf/baseline.json
+(числа, снятые тем же стендом на базовом коммите): рост больше 20 % (и не
+меньше 5 мс) — провал.
 Минимум, а не медиана: медиана на общей машине гуляет на ±20 %. Обновлять
 baseline осознанно:
 
@@ -201,7 +202,7 @@ def parse_args(argv):
 
 
 def compare_baseline(measured_ms, path):
-    """Сравнить минимум openapi с базовым: рост больше 20 % — регрессия."""
+    """Сравнить минимум большого документа с базовым: рост >20 % — регрессия."""
     if not os.path.isfile(path):
         return {'verdict': 'missing', 'detail': 'нет tests/perf/baseline.json'}
 
@@ -211,11 +212,11 @@ def compare_baseline(measured_ms, path):
     except (IOError, ValueError) as error:
         return {'verdict': 'broken', 'detail': 'baseline.json не читается: %s' % error}
 
-    expected = (baseline.get('documents') or {}).get('openapi') or {}
+    expected = (baseline.get('documents') or {}).get('paths') or {}
     expected_ms = expected.get('totalMinMs') or expected.get('totalMedianMs')
     if not expected_ms:
         return {'verdict': 'no-document',
-                'detail': 'в baseline.json нет замера документа openapi'}
+                'detail': 'в baseline.json нет замера документа paths'}
 
     limit = max(expected_ms * REGRESSION_FACTOR, expected_ms + NOISE_FLOOR_MS)
     detail = 'минимум %s мс против %s мс (ref %s, порог %s мс)' % (
@@ -313,14 +314,14 @@ def main(argv):
     baseline_path = os.path.join(HERE, 'baseline.json')
     if options['update_baseline']:
         payload = write_baseline({'input': pipeline}, options['ref'], baseline_path)
-        print('  baseline обновлён: %s (ref %s, минимум openapi %s мс)' % (
+        print('  baseline обновлён: %s (ref %s, минимум paths %s мс)' % (
             os.path.relpath(baseline_path, REPO), payload['ref'],
-            (payload['documents'].get('openapi') or {}).get('totalMinMs')))
+            (payload['documents'].get('paths') or {}).get('totalMinMs')))
         return 0
 
-    measured = (pipeline.get('openapi') or {}).get('totalMinMs')
+    measured = (pipeline.get('paths') or {}).get('totalMinMs')
     if measured is None:
-        print('  FAIL стенд не снял документ openapi')
+        print('  FAIL стенд не снял документ paths')
         return 1
 
     if '<title>PERF PASS</title>' not in startup_output:

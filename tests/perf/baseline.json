@@ -3,7 +3,7 @@
   "ref": "abe2b3c",
   "comment": "Числа сняты tests/perf/pipeline.html на указанном коммите. Сравнивается минимум из 10 прогонов; обновлять baseline только осознанно: рост больше 20 % считается регрессией.",
   "documents": {
-    "openapi": {
+    "paths": {
       "lines": 1045,
       "rounds": 10,
       "totalMinMs": 32.7,

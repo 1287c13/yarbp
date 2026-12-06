@@ -70,10 +70,10 @@
     return sorted[index];
   }
 
-  /* Документ ~1000 строк: пути с методами и схемы с полями — тот же профиль,
-     что у реальных выгрузок OpenAPI. */
-  function makeOpenApiDoc(schemas, paths) {
-    const lines = ['! как openapi', '', 'api = Заказы .версия 1.0.0', '  ..пути'];
+  /* Документ ~1000 строк: пути с методами и схемы с полями — широкий плоский
+     профиль, как у реальных выгрузок данных. */
+  function makePathsDoc(schemas, paths) {
+    const lines = ['! as json', '', 'api = Заказы .версия 1.0.0', '  ..пути'];
     for (let i = 0; i < paths; i++) {
       lines.push(`    путь = /orders/${i} .описание "Заказ ${i}"`);
       lines.push(`      метод = get .операция "Чтение ${i}" .ответ 200 .ответ 404`);
@@ -121,7 +121,7 @@
   }
 
   const docs = {
-    openapi: makeOpenApiDoc(100, 60),
+    paths: makePathsDoc(100, 60),
     json: makeJsonDoc(300),
   };
 

@@ -21,10 +21,10 @@ src/js/converters/
   shared/                   только код, общий для 2+ конвертеров
     renderer.js             базовый класс рендерера панели
     DiagnosticsStatusRenderer.js
-    JsonDocumentRenderer.js OpenAPI + JSON Schema
+    JsonDocumentRenderer.js JSON-документ + строка диагностики
     XMLHighlighter.js       XML + BPMN
-    schemaFields.js         OpenAPI + JSON Schema
-    bpmnModel/              модель BPMN: BPMN + Mermaid
+    schemaFields.js         общая схема полей
+    bpmnModel/              модель BPMN
   lexer/                    лёгкий отладочный конвертер
     index.js
     renderer.js
@@ -60,9 +60,6 @@ src/js/converters/
     layoutConfig.js
     layoutUtils.js
     README.md
-  openapi/
-  json-schema/
-  mermaid/
   flexforms/                форма ТСД
     index.js
     converter.js
@@ -110,7 +107,7 @@ loadRenderer: () => import('./renderer.js').then(module => module.BPMNRenderer),
   `! как/as`, поэтому дубликаты раздваивают меню;
 - ровно одно из `renderer` / `loadRenderer`;
 - `suggestions` — необязательный словарь подсказок;
-- тяжёлый конвертер (BPMN, OpenAPI, Schema, Mermaid, FlexForms, UI, XPM)
+- тяжёлый конвертер (BPMN, FlexForms, UI, XPM)
   обязан быть ленивым, иначе он попадёт в первый экран редактора.
 
 «Ленивый» ≠ «по клику»: редактор после первой отрисовки сам догружает рендереры
@@ -142,7 +139,7 @@ export class MyConverter {
 - никакого DOM, `document`, `window`, `innerHTML`;
 - диагностика — в `warnings`/`diagnostics`, а не `console.log`;
 - конвертер не знает о других конвертерах;
-- если двум конвертерам нужна одна логика (например, `schemaFields`),
+- если двум конвертерам нужна одна логика (например, `XMLHighlighter`),
   она выносится в `shared/`, а не импортируется из соседнего каталога.
 
 ### 3. `renderer.js` — вывод в панель результата
@@ -226,11 +223,11 @@ export const mySuggestions = {
 | Модуль | Кто использует | Почему shared |
 | --- | --- | --- |
 | `shared/renderer.js` | все рендереры | база контракта |
-| `shared/DiagnosticsStatusRenderer.js` | OpenAPI, JSON Schema, Mermaid | строка диагностики |
-| `shared/JsonDocumentRenderer.js` | OpenAPI, JSON Schema | JSON + warnings |
+| `shared/DiagnosticsStatusRenderer.js` | конвертеры с диагностикой | строка диагностики |
+| `shared/JsonDocumentRenderer.js` | конвертеры с JSON-выходом | JSON + warnings |
 | `shared/XMLHighlighter.js` | XML, BPMN | подсветка XML |
-| `shared/schemaFields.js` | OpenAPI, JSON Schema | общая схема полей |
-| `shared/bpmnModel/` | BPMN, Mermaid | общая модель процесса |
+| `shared/schemaFields.js` | конвертеры со схемой полей | общая схема полей |
+| `shared/bpmnModel/` | BPMN | общая модель процесса |
 
 Если модуль используется одним конвертером — он обязан лежать в его каталоге,
 даже если кажется «общим по смыслу». При появлении второго потребителя модуль
@@ -240,7 +237,7 @@ export const mySuggestions = {
 
 - импортировать файлы из `converters/<другой-id>/`;
 - складывать новые конвертеры в `classes/`, `renderers/`, `suggestions/`;
-- дублировать `schemaFields`/`bpmnModel` в своём каталоге.
+- дублировать `bpmnModel` в своём каталоге.
 
 ## Тесты и примеры
 
@@ -282,9 +279,6 @@ export const mySuggestions = {
 | `classes/ast-converters/XMLConvertor.js` | `converters/xml/converter.js` |
 | `classes/ast-converters/ProtobufConvertor.js` | `converters/protobuf/converter.js` |
 | `classes/ast-converters/XPMConverter.js` | `converters/xpm/converter.js` |
-| `classes/ast-converters/OpenAPIConvertor.js` | `converters/openapi/converter.js` |
-| `classes/ast-converters/JsonSchemaConvertor.js` | `converters/json-schema/converter.js` |
-| `classes/ast-converters/MermaidConvertor.js` | `converters/mermaid/converter.js` |
 | `classes/ast-converters/FlexFormsConvertor.js` | `converters/flexforms/converter.js` |
 | `classes/ast-converters/schemaFields.js` | `converters/shared/schemaFields.js` |
 | `classes/ast-converters/bpmn/*` | `converters/{bpmn,shared/bpmnModel}/` |

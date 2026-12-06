@@ -56,8 +56,7 @@ converters/
   ui/                    UI-макет формы: converter.js (AST → IR),
                          markup.js (IR → HTML), styles.js, runtime.js,
                          generator.js, exporter.js, renderer.js, suggestions.js
-  xpm/ bpmn/ openapi/    конвертеры со словарями/раскладкой
-  json-schema/ mermaid/
+  xpm/ bpmn/             конвертеры со словарями и раскладкой
   flexforms/             форма ТСД: converter.js, renderer.js, page.js,
                          markup.js, runtime.js, styles.js, suggestions.js
 

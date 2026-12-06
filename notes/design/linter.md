@@ -34,7 +34,7 @@
 | `tokens[].error` / `UNPARSED` | токен | точная позиция и фрагмент синтаксической ошибки |
 | `YarbpParser.lastDiagnostics` | `{message, start}` | макросы, подстановки, импорт, сахар, дубли директив |
 | `UIGenerator.diagnostics()` | `{level, code, text, path}` | неизвестные ключи UI, `code-language`; **линии пока нет — нужно добавить** |
-| converter `warnings[]` | `{line, message}` / строки | OpenAPI, JSON Schema, Mermaid, BPMN, FlexForms |
+| converter `warnings[]` | `{line, message}` / строки | BPMN, FlexForms, UI |
 | `YarbpFlavor` / registry | `flavorData.id`, names | определение флейвора и его правил |
 | suggestions-словари | `nodes[].variants` | временный источник известных ключей до манифеста T-11 |
 
@@ -58,7 +58,7 @@
 ### 3.1. Линтер и конвертеры: где граница
 
 Ядро линтера **не импортирует** `converters/registry` и ничего не знает про
-ТСД, UI, BPMN или OpenAPI. Это проверяется архитектурно:
+ТСД, UI или BPMN. Это проверяется архитектурно:
 
 - `src/js/lint/*` зависит только от `core/*` (лексер/парсер) и собственных
   правил;
@@ -101,7 +101,7 @@ src/js/lint/
   rules/
     core/           синтаксис, директивы, id, ключи, макросы, числа, табы
     style/          отступы, пробелы, final newline, длина строки
-    flavor/         ui.js, flexforms.js, bpmn.js, openapi.js, schema.js, ...
+    flavor/         ui.js, flexforms.js, bpmn.js, xpm.js, ...
   README.md         как добавить правило и не сломать отчёт
 ```
 
@@ -267,8 +267,8 @@ scope-токенам лексера для массивов врала — по�
 - `tsd/missing-client-id` — у корня формы нет `ид` (тип клиента; warning
   конвертера).
 
-**BPMN/OpenAPI/JSON Schema/Mermaid/XPM** — сначала **агрегировать** уже
-существующие `warnings[]` конвертеров (`bpmn/…`, `openapi/…` и т.д.), затем
+**BPMN/XPM** — сначала **агрегировать** уже
+существующие `warnings[]` конвертеров (`bpmn/…` и т.д.), затем
 добавлять то, чего конвертер не проверяет (недостижимые узлы, ссылки XPM,
 неизвестные ключи по манифесту).
 
@@ -416,7 +416,7 @@ yarbp lint <файлы/glob> [--json] [--fix] [--fix-dry-run]
 | **1. MVP** | 2–3 дня | `core`-правила §6.1, три базовых `style`, панель U-1, browser CLI, `tests/lint`, `run_all` | Линтер в редакторе и CLI; 0 error на примерах; коды возврата |
 | **2. Стиль и фиксы** | 2–4 дня | конфиг, disable-комментарии, `--fix`, quick fix, CI-пример | Безопасные автофиксы, настраиваемые severity, документация правил |
 | **3. UI/ТСД** | 3–5 дней | `ui/*`, `tsd/*`: unknown-key, dangling-ref, duplicate-id, bad-enum, URL/handler | Ловит битые ссылки и опечатки в самой ценной разметке |
-| **4. Остальные флейворы** | 1–2 недели | BPMN/OpenAPI/Schema/Mermaid/XPM warnings, SARIF, LSP, workspace | Единая диагностика по всем конвертерам; CI и VS Code |
+| **4. Остальные флейворы** | 1–2 недели | BPMN/XPM warnings, SARIF, LSP, workspace | Единая диагностика по всем конвертерам; CI и VS Code |
 
 **MVP = этапы 0–1.** Полный продуктовый линтер — этапы 2–4.
 
