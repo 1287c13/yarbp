@@ -1,0 +1,20 @@
+; ЯРБП: PEG над потоком токенов.
+;
+; Почему не по символам: язык indentation-sensitive, а вложенность и границы
+; блоков лексер уже кодирует токенами SCOPE_IN / SCOPE_OUT. Поэтому PEG здесь
+; описывает структуру токенов; лексические правила (кавычки, code fences,
+; комментарии, префиксы) живут в `YarbpLexer.js`.
+;
+; Семантика после разбора — макросы, `! разбор-сахара`, `! импорт` — в
+; грамматику не входит: это отдельные проходы над AST.
+;
+; Проверка: `python tests/grammar/run_tests.py` (валидные golden-кейсы и все `.yarbp`).
+
+document  <- START top* END
+top       <- directive / comment / entry / scope / value
+entry     <- PREFIX* key TYPE? scope / PREFIX* key TYPE? value / PREFIX* key TYPE?
+scope     <- SCOPE_IN top* SCOPE_OUT
+directive <- PREFIX* DIRECTIVE
+comment   <- COMMENT / TODO / IMPORTANT / DELETED
+key       <- "KEY(OBJ)" / "KEY(ARR)" / KEY
+value     <- VALUE / CODE_BLOCK / "STRING" / NUMBER / BOOL / NULL
