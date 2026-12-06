@@ -290,6 +290,19 @@ export class BpmnLayoutGenerator {
 
     this.compactDeadColumns();
 
+    // D30: промежуток между дорожками — ровно `2*contentPadding`. `padLaneRows`
+    // добивается этого размерами рядов, но упирается в контент (рамка
+    // подпроцесса с резервами), и лишний зазор остаётся; тогда разделитель
+    // встаёт в его середину, и «сверху 25, снизу 18». Остаток снимается сдвигом
+    // содержимого нижней дорожки и всех, что ниже: фигуры едут вместе с рамками
+    // (`syncSubprocessContents`), трассы и подписи пересчитываются позже.
+    this.compactLaneGaps(process);
+
+    // Финальное сведение «слипшихся» фигур: сжатие по вертикали/горизонтали
+    // могло сблизить столбцы на несколько пикселей (проверка №12).
+    this.alignVisualColumns(this.repr, null);
+    for (const sp of this.subprocesses) this.alignVisualColumns(sp.repr, sp.id);
+
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
     // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
     // отдельное поле, которое иначе осталось бы на старом месте.
@@ -843,7 +856,7 @@ export class BpmnLayoutGenerator {
     for (const [, elem] of this.repr) {
       if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
       if (elem.sourceRef !== nodeId) continue;
-      const width = edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX;
+      const width = edgeLabelSize(elem.name).width + 4;
       widest = Math.max(widest, width);
     }
     return widest;
@@ -2433,6 +2446,21 @@ export class BpmnLayoutGenerator {
       for (const p of column) {
         const dx = target - centre(p);
         if (Math.abs(dx) < 0.5) continue;
+
+        // Защита: сдвиг не должен прижать фигуру к соседу по ряду — иначе
+        // подпись конца «уезжала» на рамку подпроцесса (`bpmn_ide_example`:
+        // t2 вставала в 4 px от рамки s1).
+        const minGap = 2 * LAYOUT.visualIndent - 0.5;
+        let blocked = false;
+        for (const other of this.elemParams.values()) {
+          if (other === p || !other.id || other.spec || other.x === undefined) continue;
+          if (other.r !== p.r || (other.p || null) !== (p.p || null)) continue;
+          const left = other.x + (other.w || 0);
+          if (left <= p.x + 0.5 && (p.x + dx) - left < minGap) blocked = true;
+          if (other.x >= p.x + (p.w || 0) - 0.5 && other.x - (p.x + dx + (p.w || 0)) < minGap) blocked = true;
+        }
+        if (blocked) continue;
+
         p.x += dx;
         changed = true;
       }
@@ -2474,6 +2502,66 @@ export class BpmnLayoutGenerator {
       if (need <= 0.5) continue;
       for (const p of params) {
         if (p.x >= leftMost - 0.5) p.x += need;
+      }
+    }
+  }
+
+
+  /**
+   * D30: промежуток между дорожками — ровно `2*contentPadding`.
+   *
+   * `padLaneRows` выравнивает его размерами рядов и упирается в контент: у
+   * рамки подпроцесса есть резервы под артефакты/подписи, сжать ряд ниже них
+   * нельзя, и между содержимым дорожек остаётся лишний зазор. Тогда разделитель
+   * встаёт в середину этого зазора, и отступ дорожки получается «сверху 25,
+   * снизу 18» вместо 18/18. Здесь остаток снимается сдвигом содержимого нижней
+   * дорожки и всех, что ниже (рамки подпроцессов едут вместе с содержимым в
+   * `syncSubprocessContents`, трассы и подписи пересчитываются после).
+   */
+  compactLaneGaps(process) {
+    if (!process || process.lanes.length < 2) return;
+
+    const index = new Map();
+    process.lanes.forEach((lane, i) => index.set(lane.id, i));
+
+    const spans = process.lanes.map(() => ({ top: null, bottom: null }));
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.spec || p.p || p.y === undefined) continue;
+      const node = p.node;
+      if (!node || !node.laneId || !index.has(node.laneId)) continue;
+      const i = index.get(node.laneId);
+      const top = this.contentTop(p);
+      const bottom = this.contentBottom(p);
+      spans[i].top = spans[i].top === null ? top : Math.min(spans[i].top, top);
+      spans[i].bottom = spans[i].bottom === null ? bottom : Math.max(spans[i].bottom, bottom);
+    }
+    // Обводная трасса — тоже контент дорожки (D23): по ней и меряется низ.
+    process.lanes.forEach((lane, i) => {
+      const bypass = this.laneBypassBottom(lane);
+      if (spans[i].bottom !== null) spans[i].bottom = Math.max(spans[i].bottom, bypass);
+    });
+
+    const target = 2 * LAYOUT.contentPadding;
+    for (let i = 1; i < process.lanes.length; i++) {
+      const upper = spans[i - 1];
+      const lower = spans[i];
+      if (upper.bottom === null || lower.top === null) continue;
+
+      // Только сжимаем: если промежуток меньше нормы, его растит `padLaneRows`
+      // размерами ряда, а не сдвиг контента.
+      const need = (lower.top - upper.bottom) - target;
+      if (need <= 0.5) continue;
+
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec || p.p || p.y === undefined) continue;
+        const node = p.node;
+        if (!node || !node.laneId || !index.has(node.laneId)) continue;
+        if (index.get(node.laneId) < i) continue;
+        p.y -= need;
+      }
+      for (let k = i; k < spans.length; k++) {
+        if (spans[k].top !== null) spans[k].top -= need;
+        if (spans[k].bottom !== null) spans[k].bottom -= need;
       }
     }
   }
