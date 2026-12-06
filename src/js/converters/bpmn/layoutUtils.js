@@ -222,6 +222,10 @@ export function textBlockSize(text, options = {}) {
   const padY       = options.paddingY   || 0;
   const minWidth   = options.minWidth   || 0;
   const maxWidth   = options.maxWidth   || LAYOUT.edgeLabelMaxWidth;
+  // Подписи на схеме верстаются «широко»: меньше строк важнее компактной
+  // площади. Минимум площади выбирал узкую колонку для коротких повторяющихся
+  // слов — «тест тест тест» превращалось в столбик 36×49 и ломало рендер.
+  const preferFewLines = options.preferFewLines === true;
 
   const perLineMax = Math.max(1, Math.floor((maxWidth - 2 * padX) / charWidth));
   const source = String(text === null || text === undefined ? '' : text);
@@ -241,8 +245,13 @@ export function textBlockSize(text, options = {}) {
     const height = wrapped.length * lineHeight + 2 * padY;
     const area = width * height;
 
-    if (!best || area < best.area - 0.5 ||
-        (Math.abs(area - best.area) <= 0.5 && wrapped.length < best.lines)) {
+    const better = !best || (preferFewLines
+      ? (wrapped.length < best.lines ||
+         (wrapped.length === best.lines && width < best.width - 0.5))
+      : (area < best.area - 0.5 ||
+         (Math.abs(area - best.area) <= 0.5 && wrapped.length < best.lines)));
+
+    if (better) {
       best = { area, width, height, lines: wrapped.length };
     }
   }
@@ -287,6 +296,7 @@ export function edgeLabelSize(text) {
     paddingX:   LAYOUT.edgeLabelPaddingX,
     paddingY:   LAYOUT.edgeLabelPaddingY,
     maxWidth:   LAYOUT.edgeLabelMaxWidth,
+    preferFewLines: true,
   });
 }
 
@@ -298,6 +308,7 @@ export function gatewayLabelSize(text) {
     paddingX:   2,
     paddingY:   1,
     maxWidth:   LAYOUT.gatewayLabelMaxWidth,
+    preferFewLines: true,
   });
 }
 
@@ -316,6 +327,7 @@ export function eventLabelSize(text) {
     paddingX:   0,
     paddingY:   0,
     maxWidth:   LAYOUT.eventLabelMaxWidth,
+    preferFewLines: true,
   });
 }
 

@@ -1354,6 +1354,21 @@ import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.
     check('артефакт: неизвестное .внутри-дорожки — предупреждение',
       badPlacement.some(item => /неизвестное \.внутри-дорожки/.test(item.message)),
       JSON.stringify(badPlacement));
+
+    // D29: подпись ветви из коротких повторяющихся слов не должна верстаться
+    // узкой колонкой («тест тест тест» → 36×49 и сломанный рендер). Правило —
+    // «меньше строк важнее компактной площади».
+    const repeatedXml = new YarbpBPMNConverter(buildAST(['! как бпмн', 'процесс = П',
+      '  событие = Начало', '    шлюз = Выбор',
+      '      ветка = тест тест тест', '        задача = Делать',
+      '      ветка = нет', '        событие .расположение конец',
+      '    событие .расположение конец'].join('\n')).ast).convert();
+    const labelBoxes = [...String(repeatedXml).matchAll(
+      /<bpmndi:BPMNLabel>\s*<dc:Bounds x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)"/g)]
+      .map(match => ({ width: Number(match[1]), height: Number(match[2]) }));
+    check('подпись ветви из коротких слов — одна строка, а не колонка',
+      labelBoxes.some(box => box.height <= 20 && box.width >= 90),
+      JSON.stringify(labelBoxes));
   }
 
   /* ------------------------------------------------------------------ */
