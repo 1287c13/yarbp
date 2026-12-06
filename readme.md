@@ -6,6 +6,7 @@
   <a href="https://yarbp.tech/"><img alt="Песочница - yarbp.tech" src="https://img.shields.io/badge/playground-yarbp.tech-0984E3?style=for-the-badge"></a>
   <img alt="Версия 2.0" src="https://img.shields.io/badge/version-2.0-6C5CE7?style=for-the-badge">
   <img alt="Vanilla JS" src="https://img.shields.io/badge/vanilla-JS-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black">
+  <a href="LICENSE"><img alt="Лицензия MIT" src="https://img.shields.io/badge/license-MIT-00B894?style=for-the-badge"></a>
   <img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-E84393?style=for-the-badge">
 </p>
 
@@ -51,6 +52,7 @@
   - [Архитектура](#architecture)
   - [Разработка](#workflow)
 - [Сообщество](#community)
+- [Лицензия](#license)
 
 ---
 
@@ -148,6 +150,7 @@ converters.md           подробные примеры конвертеров
 | [`flexforms/README.md`](src/js/converters/flexforms/README.md) | форма ТСД и кэш-сервис |
 | [`CONTRACT-1C.md`](src/js/converters/flexforms/CONTRACT-1C.md) | контракт конфига для расширения 1С |
 | [`ui/README.md`](src/js/converters/ui/README.md) | UI-конвертер и runtime |
+| [`LICENSE`](LICENSE) | лицензия MIT: что можно делать и что нужно сохранять |
 
 <a id="sandbox"></a>
 
@@ -862,3 +865,15 @@ runtime-зависимостей.
 ## Сообщество
 
 - [Telegram-канал](https://t.me/analyst_writes_things) — новости проекта
+
+<a id="license"></a>
+
+## Лицензия
+
+Проект — код, документация и примеры — распространяется по
+[MIT License](LICENSE): можно всё, включая использование в закрытых продуктах,
+изменение и продажу. Условие одно: сохранять уведомление об авторстве и текст
+лицензии в копиях и существенных частях проекта.
+
+Источник: <https://github.com/1287c13/yarbp> — ссылка на репозиторий в
+производных работах приветствуется.

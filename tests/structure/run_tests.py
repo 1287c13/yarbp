@@ -158,6 +158,23 @@ def check_test_catalog():
           all(name == folder for name, folder in suites))
 
 
+def check_license():
+    """Лицензия MIT: файл на месте, README ссылается на него."""
+    license_path = os.path.join(ROOT, 'LICENSE')
+    check('лицензия: LICENSE на месте', os.path.isfile(license_path))
+
+    if os.path.isfile(license_path):
+        text = read(license_path)
+        check('лицензия: это MIT', text.startswith('MIT License'),
+              'первая строка должна быть «MIT License»')
+        check('лицензия: уведомление об авторстве заполнено',
+              'Copyright (c)' in text)
+
+    readme = read(os.path.join(ROOT, 'readme.md'))
+    check('лицензия: README ссылается на LICENSE',
+          '[MIT License](LICENSE)' in readme)
+
+
 def main():
     registry = read(os.path.join(CONVERTERS, 'registry.js'))
     ids = sorted(set(re.findall(r"""from\s+['"]\./([a-z0-9-]+)/index\.js['"]""", registry)))
@@ -220,6 +237,7 @@ def main():
 
     check_font_serving()
     check_test_catalog()
+    check_license()
 
     print('\n'.join(checks))
     print('')
