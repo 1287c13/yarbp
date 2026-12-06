@@ -258,7 +258,7 @@ export function buildFormPage(ir, options = {}) {
     .replace(FLEX_FORMS_STYLES_MARKER, () => FLEX_FORMS_STYLES)
     .replace(FLEX_FORMS_RUNTIME_MARKER, () => FLEX_FORMS_RUNTIME)
     // IR — данные пользователя: `<`/`&` уходят в \u-escape, иначе значение
-    // с тегом становится живым элементом страницы (D-01, refactoring.md).
+    // с тегом становится живым элементом страницы.
     .replace(FLEX_FORMS_IR_MARKER, () => escJsonForHtml(serializeFormIR(ir)));
 
   // CSP ставится после сборки, чтобы пометить nonce-ом и служебные скрипты

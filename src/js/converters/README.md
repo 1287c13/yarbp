@@ -49,6 +49,9 @@ src/js/converters/
     suggestions.js
     README.md
   xpm/
+  openapi/
+  json-schema/
+  mermaid/
   bpmn/
     index.js
     converter.js
@@ -71,6 +74,7 @@ src/js/converters/
     mock-server.js
     suggestions.js
     tools/                  конвертер-специфичные утилиты (Python-мок)
+    CONTRACT-1C.md          контракт конфига для расширения 1С
     README.md
 ```
 
@@ -184,7 +188,7 @@ export const mySuggestions = {
 ### 5. `README.md` конвертера (желательно)
 
 Коротко: что за формат, какие узлы поддержаны, ограничения, как проверить.
-Большая пользовательская документация может оставаться в корневом `readme.md`.
+Пользовательская документация — в `converters.md`.
 
 ## Реестр
 
@@ -203,12 +207,6 @@ export const mySuggestions = {
 `YarbpFlavor` и `prefetchFlavors` — публичный API для `app.js` и тестов;
 ломать его сигнатуры нельзя. `flavorData` — это замороженное описание из
 `index.js` (`renderer`, `loadRenderer`, `suggestions`, `names`, `id`).
-
-> TODO (бэклог Q3-10): контракт сейчас размазан по этому README,
-> `contract.js`, `registry.js` и чек-листу. Решить, оставить ли явный
-> `CONVERTER_DEFINITIONS` единственным манифестом (рекомендуется для
-> статической сборки без бандлера) или генерировать его; свести инструкцию
-> в один раздел и добавить structure-тест на соответствие списка каталогам.
 
 ## `shared/`: когда код переезжает туда
 
@@ -271,26 +269,10 @@ export const mySuggestions = {
 - [ ] `readme.md` (раздел конвертеров) и `src/js/README.md` обновлены.
 - [ ] `git diff --check` чист; все наборы тестов зелёные.
 
-## Куда переехало старое
-
-| Было | Стало |
-| --- | --- |
-| `classes/ast-converters/JSONConvertor.js` | `converters/json/converter.js` |
-| `classes/ast-converters/XMLConvertor.js` | `converters/xml/converter.js` |
-| `classes/ast-converters/ProtobufConvertor.js` | `converters/protobuf/converter.js` |
-| `classes/ast-converters/XPMConverter.js` | `converters/xpm/converter.js` |
-| `classes/ast-converters/FlexFormsConvertor.js` | `converters/flexforms/converter.js` |
-| `classes/ast-converters/schemaFields.js` | `converters/shared/schemaFields.js` |
-| `classes/ast-converters/bpmn/*` | `converters/{bpmn,shared/bpmnModel}/` |
-| `classes/renderers/*Renderer.js` | `converters/<id>/renderer.js` |
-| `classes/renderers/flexforms/*` | `converters/flexforms/*` |
-| `classes/ui/*` | `converters/ui/*` |
-| `classes/UIGenerator.js`, `HTMLExporter.js` | `converters/ui/{generator,exporter}.js` |
-| `classes/YarbpBasicRenderer.js` | `converters/shared/renderer.js` |
-| `classes/YarbpFlavor.js` | `converters/registry.js` |
-| `classes/highlighters/XMLHighlighter.js` | `converters/shared/XMLHighlighter.js` |
-| `suggestions/{uiForm,bpmn,xpm,flexForms}Suggestions.js` | `converters/<id>/suggestions.js` |
-
 Общие подсказки (`SuggestionProvider`, `SuggestionUI`, `contextResolver`,
-`commonDirectives`) остались в `src/js/suggestions/`: это движок, а не
-конвертер.
+`commonDirectives`) живут в `src/js/suggestions/`: это движок, а не конвертер.
+
+Документация форматов — [`converters.md`](../../../converters.md); устройство
+конкретных конвертеров —
+[`bpmn/README.md`](bpmn/README.md), [`flexforms/README.md`](flexforms/README.md),
+[`ui/README.md`](ui/README.md).

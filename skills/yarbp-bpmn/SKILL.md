@@ -15,10 +15,10 @@ description: Пишет и проверяет схемы BPMN 2.0 на разм�
 
 | Что | Где |
 |---|---|
-| синтаксис для пользователя | `converters.md`, § «Конвертер BPMN» |
+| синтаксис для пользователя | `converters.md`, раздел BPMN |
 | словари конвертера | `src/js/converters/shared/bpmnModel/definitions.js` |
 | семантика сборки (цепочки, ветки, слияния) | `src/js/converters/shared/bpmnModel/buildModel.js` |
-| дефекты автораскладки | `notes/design/bpmn-layout.md` |
+| автораскладка и ограничения | `src/js/converters/bpmn/README.md` |
 | рабочие примеры | `tests/converters/cases/bpmn_*.yarbp` |
 
 Правило: **язык (лексер/парсер) не трогаем**. Всё, чего нет в списке ключей
@@ -198,7 +198,7 @@ description: Пишет и проверяет схемы BPMN 2.0 на разм�
 |---|---|
 | семантика неверна | правим разметку; если ошибка повторяющаяся — правим этот скилл (§5), а не только схему |
 | bpmn.io: XML невалиден | правило в §5 + правка конвертера, если дело в нём |
-| bpmn.io: валидно, раскладка некрасива | дефект в `notes/design/bpmn-layout.md` (с координатами из снимка); разметку под раскладку **не подгоняем** |
+| bpmn.io: валидно, раскладка некрасива | дефект в `notes/backlog.md` (B-12/B-14) или в `src/js/converters/bpmn/README.md`; разметку под раскладку **не подгоняем** |
 | схема принята | фиксируем как тест: `tests/converters/cases/bpmn_<тема>.yarbp`, имя в `tests/converters/cases.json`, `python tests/converters/run_tests.py --update`, затем обычный прогон без `--update` |
 
 Проверка после правок (из корня репозитория `yarbp/`):

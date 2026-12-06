@@ -25,5 +25,4 @@ suggestions.js — атомарные подсказки: `форма`, `гру�
 - `exporter.js` читает `./runtime.js` через `new URL(..., import.meta.url)` —
   путь менять только вместе с файлом.
 
-Пользовательская документация: корневой `readme.md`, раздел
-[«Гайд по генератору форм»](../../../../readme.md#ui-generator-guide).
+Пользовательская документация — [`converters.md`, раздел UI-формы](../../../../converters.md#ui-generator-guide).

@@ -43,12 +43,13 @@
     - [JSON и XML из одного AST](#example-json-xml)
   - [Конвертеры](#converters)
   - [Синтаксис в PEG](#peg)
+- [Документация](#docs)
 - [Подробные примеры конвертеров](converters.md)
 - [Реализация](#implementation)
   - [Запуск](#run)
   - [Тесты](#tests)
-  - [Ветки, коммиты и пуш](#workflow)
   - [Архитектура](#architecture)
+  - [Разработка](#workflow)
 - [Сообщество](#community)
 
 ---
@@ -62,18 +63,20 @@
 аналитиков, который легко писать и читать. Сверхкомпактный, дружелюбный к 
 русскоязычной раскладке, человекочитаемый.
 
-Его главная задача - быть, простым способом разметить данные и передать их в конвертер,
-чтобы автоматически сгенерировать что угодно,
-от JSON или XML до BPMN схем и целых приложений.
+Его главная задача — быть простым способом разметить данные и передать их в
+конвертер, чтобы автоматически сгенерировать что угодно: от JSON или XML до
+BPMN-схем и целых приложений.
 
 <a id="ideas"></a>
 
 ### Идеи:
 - Удобство набора (в том числе при работе в русской раскладке)
-- Удобство чтения (минимум спцсимволов, близость к естественному языку)
-- Низкий порог входа и плавное погружение. Хотим писать просто - пишем просто, разметка валидна. 
-Хотим записать то же самое но более компактно - изучаем фичи.
-- Один синтаксис -> одно универсальное AST, совместимое с большинством языков разметки -> множество целевых представлений
+- Удобство чтения (минимум спецсимволов, близость к естественному языку)
+- Низкий порог входа и плавное погружение. Хотим писать просто — пишем
+  просто, разметка валидна. Хотим записать то же самое, но компактнее —
+  изучаем фичи.
+- Один синтаксис → одно универсальное AST, совместимое с большинством языков
+  разметки → множество целевых представлений
 - Широкий набор фич для максимально гибкой разметки целевых представлений и разработки:
   - настраиваемые сокращения (синтаксический сахар)
   - ссылки
@@ -86,15 +89,17 @@
 
 ### Итого
 
-ЯРБП будет полезен вам если вы:
-- используете docs-as-code
-- хотите использвоать ИИ для генерации артефактов и приложений
-- пишете много разметки руками на JSON / XML / Protobuf и т.п. и устали от набора спецсимволов
-- хотите сделать свой DSL
-- не хотите отвлекаться на "рисование" пока описываете UI / бизнес-процесс
+ЯРБП будет полезен, если вы:
+- используете docs-as-code;
+- хотите использовать ИИ для генерации артефактов и приложений;
+- пишете много разметки руками на JSON / XML / Protobuf и устали от набора
+  спецсимволов;
+- хотите сделать свой DSL;
+- не хотите отвлекаться на «рисование», пока описываете UI или бизнес-процесс.
 
 ## Песочница
-Песочница с актуальной версией:
+
+Актуальная версия:
 https://yarbp.tech/
 
 <a id="structure"></a>
@@ -108,18 +113,41 @@ src/                    рантайм редактора
   js/                   см. src/js/README.md
 
 notes/                  материалы вне рантайма
+  README.md             что где лежит
+  backlog.md            текущий бэклог
   cases/                входные кейсы golden-тестов
-  design/               макеты, схемы, скриншоты
+  design/               эталон UI-формы, разметка и картинки
   examples/             примеры, не встроенные в редактор
 
+skills/                 инструкции для ИИ-агента по конвертерам
 tests/                  браузерные и golden-тесты
 tools/                  утилиты командной строки
 converters.md           подробные примеры конвертеров (приложение к README)
 ```
 
-Подробная карта JavaScript-модулей — в `src/js/README.md`.
+Подробная карта JavaScript-модулей — [`src/js/README.md`](src/js/README.md).
 Конвертеры живут в `src/js/converters/<id>/`; контракт нового конвертера —
-`src/js/converters/README.md`.
+[`src/js/converters/README.md`](src/js/converters/README.md).
+
+<a id="docs"></a>
+
+## Документация
+
+| Документ | О чём |
+| --- | --- |
+| [`converters.md`](converters.md) | синтаксис и правила конвертеров: XPM, UI, BPMN, ТСД, OpenAPI, JSON Schema, Mermaid |
+| [`notes/README.md`](notes/README.md) | кейсы, примеры и материалы вне рантайма |
+| [`notes/backlog.md`](notes/backlog.md) | единственный текущий бэклог |
+| [`tests/README.md`](tests/README.md) | 13 наборов тестов и запуск |
+| [`tools/README.md`](tools/README.md) | линтер, импортёры OpenAPI и JSON Schema |
+| [`skills/README.md`](skills/README.md) | инструкции для ИИ-агента по конвертерам |
+| [`src/js/README.md`](src/js/README.md) | карта модулей и направление зависимостей |
+| [`src/js/lint/README.md`](src/js/lint/README.md) | линтер, форматтер и CLI |
+| [`src/js/converters/README.md`](src/js/converters/README.md) | контракт конвертера и чек-лист |
+| [`bpmn/README.md`](src/js/converters/bpmn/README.md) | BPMN-модель и автораскладка |
+| [`flexforms/README.md`](src/js/converters/flexforms/README.md) | форма ТСД и кэш-сервис |
+| [`CONTRACT-1C.md`](src/js/converters/flexforms/CONTRACT-1C.md) | контракт конфига для расширения 1С |
+| [`ui/README.md`](src/js/converters/ui/README.md) | UI-конвертер и runtime |
 
 <a id="sandbox"></a>
 
@@ -142,9 +170,9 @@ converters.md           подробные примеры конвертеров
 директивой `! as json` (русский вариант — `! как джейсон`), XML — `! as xml`
 (русский вариант — `! как хмл`).
 
-Остальные конвертеры — BPMN, XPM, UI, форма ТСД и Protobuf — вынесены в
-отдельный документ и в каталоги `src/js/converters/`. Ссылки — в разделе
-[Конвертеры](#converters).
+Остальные конвертеры — XPM, UI, BPMN, форма ТСД, OpenAPI, JSON Schema,
+Mermaid и Protobuf — вынесены в отдельный документ и в каталоги
+`src/js/converters/`. Ссылки — в разделе [Конвертеры](#converters).
 
 AST заметно подробнее JSON: в нём есть позиции, комментарии, директивы,
 пользовательские типы и идентификаторы. Поэтому в примерах ниже показан
@@ -643,8 +671,8 @@ order
 `src/js/converters/<id>/`. Канонические JSON и XML описаны выше; остальные
 конвертеры имеют собственные правила и примеры:
 
-- [Подробные примеры конвертеров](converters.md) — BPMN, форма ТСД,
-  UI-форма, XPM, Protobuf и прикладные примеры.
+- [Подробные примеры конвертеров](converters.md) — XPM, UI-форма, BPMN,
+  форма ТСД, OpenAPI, JSON Schema и Mermaid.
 - [Контракт конвертера](src/js/converters/README.md) — как добавить свой
   конвертер и не нарушить AST.
 - [README формы ТСД](src/js/converters/flexforms/README.md) и
@@ -661,6 +689,9 @@ order
 | `! as xpm` / `! как кпо` | карта процесса-опыта | `converters.md#xpm` |
 | `! as ui` / `! как форма` | UI-макет | `converters.md#ui-generator-guide` |
 | `! as flexforms` / `! как форма-тсд` | форма ТСД | `converters.md#tsd` |
+| `! as openapi` / `! как openapi` | OpenAPI 3.0 | `converters.md#openapi` |
+| `! as json-schema` / `! как схема` | JSON Schema | `converters.md#json-schema` |
+| `! as mermaid` / `! как мермейд` | Mermaid flowchart | `converters.md#mermaid` |
 
 Выбор конвертера — единственное, что связывает язык с конкретным выходным
 форматом. Всё, что находится в `children`, `directives` и `comments` дерева,
@@ -753,21 +784,12 @@ CRLF              <- [\n\r]
 python src/serve.py
 ```
 
-Это точка входа десктопного запуска: скрипт раздаёт свой каталог (`src/`),
-сам открывает браузер на `http://127.0.0.1:8000/` и останавливается по
-Ctrl+C. Порт занят — возьмёт следующий и напишет какой. Флаги: `--port
-8080`, `--host 0.0.0.0`, `--no-open`, `-v` (печать всех запросов).
-Кэш отключён, поэтому правка файла видна по F5, а MIME-типы заданы явно:
-`python -m http.server` на Windows берёт их из реестра и иногда отдаёт
-`.js` как `text/plain` — Chrome такой модуль не исполняет, и редактор
-остаётся пустым.
+Скрипт раздаёт `src/`, сам открывает браузер на `http://127.0.0.1:8000/` и
+останавливается по Ctrl+C. Порт занят — возьмёт следующий. Флаги: `--port`,
+`--host`, `--no-open`, `-v`. Двойной клик по `src/serve.cmd` делает то же
+самое без консоли.
 
-Двойной клик по `src/serve.cmd` делает то же самое без консоли: батник сам
-находит Python 3 (`py -3`, затем `python`), запускает `serve.py` и держит
-окно открытым, если что-то упало, — иначе при запуске из проводника окно
-закрывается вместе с сообщением об ошибке.
-
-Любой другой сервер тоже подойдёт, если он отдаёт `.js` как JavaScript:
+Любой другой сервер подойдёт, если он отдаёт `.js` как JavaScript:
 
 ```powershell
 python -m http.server 8000 --directory src
@@ -782,231 +804,61 @@ python -m http.server 8000 --directory src
 headless Chrome/Edge. Node не нужен.
 
 ```powershell
-python tests/lexer/run_tests.py       # 47 golden-кейсов лексера/парсера
-python tests/lint/run_tests.py       # линтер, автоформаттер, CLI и панель редактора
-python tests/features/run_tests.py    # подстановка, код-блоки, новая строка, подсветка, UI-рантайм
-python tests/ui-parity/run_tests.py   # UI-форма буква-в-букву как в notes/design/target.html
-python tests/security/run_tests.py    # регрессии безопасности (экранирование)
-python tests/files/run_tests.py       # localStorage и экспорт/импорт файлов
-python tests/autocomplete/run_tests.py # словарь подсказок
-python tests/converters/run_tests.py  # smoke: json, xml, proto, ui, bpmn, форма
-python tests/structure/run_tests.py   # контракт каталогов конвертеров, запрет старых путей
-python tests/flexforms/run_tests.py   # флейвор «форма-ТСД»
-python tests/perf/run_tests.py        # пайплайн ~1000 строк против baseline (минимум, 10 прогонов)
+python tests/run_all.py
 ```
 
-У `tests/flexforms` внешних зависимостей нет: только Python 3 и Chrome/Edge для
-браузерного дыма. Генерация ассетов из внешнего `редизайн/`, сравнение с ним и
-JS-прогоны через `quickjs` удалены — проект и тесты живут на чистом JS и
-стандартной библиотеке Python.
-
-<a id="workflow"></a>
-
-### Ветки, коммиты и пуш
-
-Правило простое: **сделал — закоммитил — запушил**. Репозиторий нужен, чтобы
-управлять изменениями, а не чтобы их бояться: незакоммиченная работа — это
-состояние, которого нет.
-
-- Ветка на задачу (`feature/…`), `main` двигается только осмысленными порциями.
-- Перед коммитом — `python tests/run_all.py` (13 наборов, ~ минута). Красный
-  набор не коммитится: сначала правка или явная D-запись в `notes/design/`.
-- Коммит — один смысловой шаг; в сообщении **почему**, а не «что поменялось»
-  (что видно из диффа). Ссылки на дефекты (`D1`, `D2`) — из
-  `notes/design/<тема>.md`.
-- Сразу после коммита — `git push`. Состояние удалёнки обязано совпадать с
-  локальным: если `git status` показывает расхождение ветки с `origin/…`,
-  это недоделанная работа.
-- Работа в ветке, которая ушла вперёд `main`, не должна оставлять ветку
-  сломанной: после правок в `main` ветку синхронизируют (`git merge main`),
-  иначе её собственный прогон тестов перестаёт быть правдой.
+Полный список наборов, требования к браузеру и отдельные команды —
+[`tests/README.md`](tests/README.md).
 
 <a id="architecture"></a>
 
 ### Архитектура
 
-#### Целевая схема компонентов
-
-![компоненты](notes/design/render_examples/components.png)
-
-#### Сиквенс текущей реализации редактора
-
-![сиквенс](notes/design/render_examples/seq.png)
-
-#### Структура конвертеров
-
-Конвертер — это самостоятельный каталог `src/js/converters/<id>/`:
+`src/` раздаётся HTTP-сервером; весь код — ES-модули без сборки и
+runtime-зависимостей.
 
 ```text
-converters/<id>/
-  index.js       паспорт: id, names, renderer / loadRenderer, suggestions
-  converter.js   AST → целевой формат (без DOM и мутации AST)
-  renderer.js    вывод в панель результата (наследует shared/renderer.js)
-  suggestions.js словарь подсказок (если нужен)
-  README.md      ограничения и особенности формата
+текст → лексер → токены → парсер → AST
+                                  ├─ подсветка и подсказки
+                                  └─ конвертер → результат → рендерер панели
 ```
 
-Общий код, который используют два и более конвертера, лежит только в
-`src/js/converters/shared/`; конвертер не импортирует соседний каталог.
-Реестр `converters/registry.js` строит карту «имя директивы → конвертер»,
-`YarbpFlavor` и `prefetchFlavors` — его публичный API.
+- **Ядро** (`src/js/core/`) не знает про DOM и конвертеры: лексер, парсер,
+  макросы, директивы, сахар и импорт.
+- **Конвертер** — отдельный каталог `src/js/converters/<id>/` с паспортом
+  `index.js`, чистым `converter.js` (AST → формат, без мутации) и рендерером
+  панели. Общий код — только в `converters/shared/`.
+- **Реестр** `converters/registry.js` строит карту «директива → конвертер».
+  Тяжёлые рендереры подключаются через `loadRenderer` и догружаются фоном
+  после первого кадра; «ленивый» не значит «по клику».
+- **Редактор** (`app.js`) связывает ввод, подсветку, AST, конвертер и панель
+  результата. Подсказки — отдельный слой `suggestions/`.
+- **Линтер** (`src/js/lint/`) получает уже готовые токены и AST, не делает
+  второй проход; правила и CLI описаны в
+  [`src/js/lint/README.md`](src/js/lint/README.md).
 
-Тяжёлые рендереры подключаются через `loadRenderer` (динамический `import`),
-но «ленивый» здесь не значит «по клику»: после первой отрисовки редактор
-догружает рендереры всех конвертеров фоном, параллельно, — иначе переключение на
-«Форму ТСД» (~300 КБ модулей) выглядело как зависание панели результата.
+Нетривиальные алгоритмы вынесены в отдельные документы:
 
-Полный контракт, правила `shared/`, чек-лист нового конвертера и таблица
-переезда старых путей: [`src/js/converters/README.md`](src/js/converters/README.md).
+- автораскладка BPMN —
+  [`src/js/converters/bpmn/README.md`](src/js/converters/bpmn/README.md);
+- контракт формы ТСД и кэш-сервис —
+  [`src/js/converters/flexforms/README.md`](src/js/converters/flexforms/README.md)
+  и [`CONTRACT-1C.md`](src/js/converters/flexforms/CONTRACT-1C.md);
+- UI-форма — [`src/js/converters/ui/README.md`](src/js/converters/ui/README.md).
 
+<a id="workflow"></a>
 
-<details>
-<summary>Исходники PlantUML</summary>
+### Разработка
 
-```plantuml
-@startuml
-!include <C4/C4_Container>
-
-skinparam ranksep 10
-
-actor Пользователь
-
-component "Текст" as Text
-component "Лексер" as Lexer
-component "AST Парсер" as ASTParser
-
-package "Конверторы" <<Контейнер>> {
-    component "json" as JSONVanilla
-    component "json5-strict" as JSON5Strict
-    component "json5-friendly" as JSON5Friendly
-    component "XML" as XML
-    component "BPMN" as BPMN
-    component "UI-mockup-SVG" as SVG
-    component "UI-mockup-HTML" as HTML
-    component "flex-form" as FlexForm
-    component "Protobuf" as Protobuf
-}
-
-component "Подсветка (Highlighter)" as Highlighter
-component "DOM" as DOM
-component "SuggestionProvider" as SuggestionProvider
-
-Пользователь --> Text : вводит текст
-Text --> Lexer : передаём текст
-Lexer --> ASTParser : токены
-Lexer --> Highlighter
-ASTParser --> "Конверторы" : AST
-
-Highlighter --> DOM : оборачивает токены в классы и рендерит DOM
-DOM --> SuggestionProvider : flavor (контекст привязанный к директивам конвертера)
-SuggestionProvider --> Пользователь : контекстные подсказки,\nдокументация
-"Конверторы" --> DOM : "рендер целевого представления"
-
-@enduml
-```
-
-```plantuml
-@startuml
-!theme plain
-actor User
-participant "App" as App
-participant "YarbpLexer" as Lexer
-participant "YarbpHighlighter" as Highlighter
-participant "YarbpFlavor" as Flavor
-participant "Renderer" as Renderer
-participant "Ticker" as Ticker
-participant "YarbpParser" as Parser
-
-User -> App ++: запуск приложения
-App -> App: создание лексера, \nпарсера, хайлайтера и тикера\nв контексте приложения
-
-App -> Lexer: setInitialState()
-activate Lexer
-deactivate Lexer
-
-User -> App: ввод текста
-
-deactivate Lexer
-
-App -> Lexer: tokenize(text)
-activate Lexer
-Lexer -> Lexer: формирование (полное \nили инкрементальное)\ntokens
-deactivate Lexer
-
-App -> Highlighter: highlight(text, tokens)
-activate Highlighter
-Highlighter <--> Lexer: чтение токенов \n(доступ через \nконтекст приложения)
-Highlighter -> Highlighter: генерация\nподсветки
-Highlighter --> App: HTML для подсветки
-App --> User: отображение подсветки
-deactivate Highlighter
-
-App -> Lexer: findFirstDirective()
-activate Lexer
-Lexer --> App: directiveToken
-deactivate Lexer
-
-alt директива найдена
-    App -> Flavor: new YarbpFlavor(directiveValue)
-    activate Flavor
-    Flavor -> Flavor: getFlavorData()
-    Flavor --> App: flavorData \n(содержит класс рендерера)
-    deactivate Flavor
-
-    alt флейвор изменился или отсутствует
-        App -> Renderer: создать или обновить \nэкземпляр рендерера
-        activate Renderer
-        Renderer --> App: renderer instance
-        deactivate Renderer
-
-        App -> Lexer: setObserver(renderer)
-        activate Lexer
-        Lexer -> Lexer: сохранить ссылку \nна renderer
-        Lexer --> App: ok
-        deactivate Lexer
-
-        App -> App: запомнить текущий флейвор и рендерер
-    else флейвор не изменился
-        App -> App: использовать существующий рендерер
-    end
-end
-
-activate Lexer
-...  ...
-Lexer -> Lexer ++ : при изменении tokens\nили внешнем вызове \nnotifyObservers()
-Lexer -> Renderer --++: call()
-
-alt тяжёлый рендеринг
-
-    Renderer -> Renderer: scheduleRender()\n(установить таймер, \nвзвести флаг)
-    ...  ...
-    Ticker -> Renderer : tick()
-
-end
-      Renderer -> Parser ++ : getAST()
-      Parser <--> Lexer : получить tokens
-      Parser -> Parser : generateAST()
-      Parser --> Renderer : вернуть AST
-
-    Renderer -> Renderer: performRender()
-
-Renderer -> Renderer: обновить представление
-Renderer --> App: HTML рендер
-deactivate Renderer
-deactivate Lexer
-
-App --> User: отображение обновлённого вывода
-deactivate App
-
-@enduml
-```
-
-</details>
-
----
+- Один пункт — один коммит и регрессионный тест; перед коммитом
+  `python tests/run_all.py`.
+- Сделанное не переписывается в отдельный «план»: текущие задачи — в
+  [`notes/backlog.md`](notes/backlog.md), история — в git.
+- Ветка на задачу, `main` двигается осмысленными порциями; после коммита —
+  push.
 
 <a id="community"></a>
 
 ## Сообщество
 
-- [Telegram-канал](https://t.me/analyst_writes_things) - новости проекта
+- [Telegram-канал](https://t.me/analyst_writes_things) — новости проекта
