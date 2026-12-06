@@ -579,7 +579,13 @@ export class BpmnLayoutGenerator {
 
   exploreNeighboringNodes(parentNodeId, repr, branch) {
     const targetNodesIds = this.getConnectedNodesIds(parentNodeId, repr, 'target');
-    if (targetNodesIds.length > 1) this.nodesToVisitIds.push(...targetNodesIds.slice(1));
+    // Стек (`pop`) разбирает хвост в обратном порядке: без `reverse` ветки
+    // получали ряды не по порядку объявления — у шлюза с тремя ветками вторая и
+    // третья менялись местами (`bpmn_ide_example`: w1, w3, w2). Порядок рядов
+    // обязан совпадать с порядком `ветка` в разметке.
+    if (targetNodesIds.length > 1) {
+      this.nodesToVisitIds.push(...targetNodesIds.slice(1).reverse());
+    }
     if (targetNodesIds.length === 0) return null;
     const first = targetNodesIds[0];
     const elem = repr.get(first);
@@ -1564,6 +1570,27 @@ export class BpmnLayoutGenerator {
 
 
   /**
+   * Номер ветви шлюза по порядку сверху вниз.
+   *
+   * Подписи ветвей встают столбиком в том же порядке, что и задачи веток
+   * (по Y цели), а не в порядке обхода графа: иначе «w2» оказывалась ниже «w3».
+   */
+  gatewayBranchSlot(flowId, gatewayId) {
+    const flows = [];
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+      if (elem.sourceRef !== gatewayId) continue;
+      const target = this.elemParams.get(elem.targetRef);
+      if (!target || target.y === undefined) continue;
+      flows.push({ id, y: target.y });
+    }
+    flows.sort((a, b) => a.y - b.y);
+    const index = flows.findIndex(item => item.id === flowId);
+    return index < 0 ? 0 : index;
+  }
+
+
+  /**
    * Место плашки подписи потока.
    *
    * Кандидаты в порядке предпочтения: над горизонтальным сегментом по центру
@@ -1601,13 +1628,16 @@ export class BpmnLayoutGenerator {
         nearGateway.push(box(startX, y1 - gap - size.height));
         nearGateway.push(box(startX, y1 + gap));
       } else {
-        // Несколько ветвей из одного шлюза вниз: плашки встают столбиком сразу
-        // под правым углом ромба — фиксированная точка, а не поиск по пролёту.
+        // Ветви вниз: плашки идут столбиком под ромбом в порядке ветвей
+        // (сверху вниз — как задачи веток), чуть левее правого угла и сразу под
+        // нижней гранью: так они читаются как подписи ЭТОГО шлюза.
+        const slot = this.gatewayBranchSlot(id, elem.sourceRef);
         const step = size.height + gapX;
-        for (let slot = 0; slot < 4; slot++) {
-          nearGateway.push(box(right + gapX, y1 + gapX + slot * step));
+        const x = x1 + gapX;
+        for (let k = 0; k < 4; k++) {
+          nearGateway.push(box(x, y1 + gap + (slot + k) * step));
         }
-        nearGateway.push(box(right + gapX, y1 - gapX - size.height));
+        nearGateway.push(box(x, y1 - gap - size.height));
       }
     }
 
