@@ -524,7 +524,14 @@ function buildTask(node, ctx, process, opts) {
   // Вложенные потоковые узлы задачи (кроме `событие` — это boundary) образуют
   // цепочку после задачи. Пример из readme ставит `шлюз` внутрь задачи, и
   // раньше развилка просто выпадала из схемы.
-  const nested = children.filter(child => child.key !== 'событие');
+  //
+  // Всё, что идёт ПОСЛЕ первого `событие`, принадлежит ветке граничного события
+  // (`buildBoundaryBranches` собирает сегмент «событие + хвост»). Раньше эти же
+  // узлы строились ещё и как цепочка после задачи, и `шлюз = g4` в примере
+  // редактора появлялся два раза — отдельным `Gateway_N` и в ветке boundary.
+  const boundaryIndex = children.findIndex(child => child.key === 'событие');
+  const tailChildren = boundaryIndex < 0 ? children : children.slice(0, boundaryIndex);
+  const nested = tailChildren.filter(child => child.key !== 'событие');
   if (!nested.length) {
     return { head: self, tail: self, branches };
   }
