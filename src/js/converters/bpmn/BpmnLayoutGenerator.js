@@ -307,6 +307,17 @@ export class BpmnLayoutGenerator {
     this.calcEdges(this.repr);
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
+    // Сходимость «подпись ↔ трасса»: подпись события уходит с вертикальных
+    // отрезков уже разложенных потоков, а трассы обходят рамки подписей. Одного
+    // прохода не хватает — сдвинутая подпись может попасть на коридор, который
+    // выберет следующий `calcEdges`, поэтому пара повторяется до устойчивости.
+    for (let pass = 0; pass < 2; pass++) {
+      this.attachNodeLabels(this.repr);
+      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+      this.calcEdges(this.repr);
+      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+    }
+
     this.updatePool(process);
 
     this.applyToModel(process);
@@ -813,6 +824,26 @@ export class BpmnLayoutGenerator {
     return changed;
   }
 
+  /**
+   * Ширина самой широкой подписи исходящего потока шлюза.
+   *
+   * Подписи ветвей стоят справа от открывающего шлюза (фиксированная точка
+   * старта, см. `placeFlowLabel`), поэтому их ширина — часть клетки шлюза:
+   * столбец становится шире, соседняя колонка отъезжает, и текст ни на что не
+   * наезжает. Возвращается уже с боковыми полями плашки.
+   */
+  outgoingFlowLabelWidth(nodeId) {
+    let widest = 0;
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+      if (elem.sourceRef !== nodeId) continue;
+      const width = edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX;
+      widest = Math.max(widest, width);
+    }
+    return widest;
+  }
+
+
   calcElementGridParams(elem, lane, processId) {
     let subprocessWidth = null;
     let subprocessHeight = null;
@@ -854,6 +885,9 @@ export class BpmnLayoutGenerator {
     const labelPad = Math.max(0, (labelW - w) / 2);
     const sideLeft = sideReserve ? sideReserve.left : 0;
     const sideRight = sideReserve ? sideReserve.right : 0;
+    // Подписи ветвей открывающего шлюза стоят справа от него — их ширина тоже
+    // часть клетки (столбец шире, подпись ни на что не наезжает).
+    const flowLabelW = this.isGatewayId(elem.id) ? this.outgoingFlowLabelWidth(elem.id) : 0;
 
     return {
       id: elem.id,
@@ -872,10 +906,11 @@ export class BpmnLayoutGenerator {
       // повисает над соседним столбцом — на вертикальной стрелке соседней ветки.
       // Сбоку стоящие артефакты (`.положение право/лево`) добавляют поля слева и
       // справа: фигура смещается внутри клетки так, чтобы артефакт встал ровно
-      // на `size + gap` от неё (см. `calcElemsCoords`).
-      cellW: labelW + sideLeft + sideRight,
+      // на `size + gap` от неё (см. `calcElemsCoords`). Подписи ветвей шлюза
+      // занимают правую часть клетки тем же полем.
+      cellW: labelW + sideLeft + sideRight + flowLabelW,
       contentLeft: labelPad + sideLeft,
-      contentRight: labelPad + sideRight,
+      contentRight: labelPad + sideRight + flowLabelW,
       h: realH + artifactsH + labelsBelow + artifactsBelow,
       realH,
       artifactsH,
@@ -1063,9 +1098,19 @@ export class BpmnLayoutGenerator {
     if (x + size.width > right) x = right - size.width;
     if (x < left) x = left;
 
+    // Подпись не должна ложиться на вертикальный отрезок уже разложенного
+    // потока (текст читался перечёркнутым): сдвигаем её вправо до свободного
+    // места. Влево нельзя — там межколоночный коридор.
+    const labelY = p.y + (p.realH || p.h) + LAYOUT.eventLabelGap;
+    for (const stroke of this.strokeRects(id)) {
+      const rect = { x, y: labelY, width: size.width, height: size.height };
+      if (!overlaps(rect, stroke)) continue;
+      x = Math.max(x, stroke.x + stroke.width + LAYOUT.visualIndent);
+    }
+
     return {
       x,
-      y: p.y + (p.realH || p.h) + LAYOUT.eventLabelGap,
+      y: labelY,
       width: size.width,
       height: size.height,
     };
@@ -1534,9 +1579,37 @@ export class BpmnLayoutGenerator {
 
     const size = edgeLabelSize(elem.name);
     const gap = LAYOUT.edgeLabelGap;
+    const gapX = LAYOUT.edgeLabelGapX;
     const box = (x, y) => ({ x, y, width: size.width, height: size.height });
     const centred = [];
     const atStart = [];
+    const nearGateway = [];
+
+    // Открывающий шлюз: подпись ветви стоит в фиксированной точке рядом с ним.
+    // Горизонтальный выход — над (или под) отрезком сразу за правой гранью
+    // ромба; вертикальный — справа от ромба на уровне выхода. Место под подпись
+    // зарезервировано в клетке шлюза (`outgoingFlowLabelWidth`), поэтому
+    // фиксированная точка не зависит от длины пролёта и не садится на линию.
+    const source = this.elemParams.get(elem.sourceRef);
+    if (this.isGatewayId(elem.sourceRef) && source && source.x !== undefined
+        && waypoints.length >= 2) {
+      const right = source.x + (source.w || 0);
+      const [x1, y1] = waypoints[0];
+      const [, y2] = waypoints[1];
+      if (Math.abs(y1 - y2) <= 0.5) {
+        const startX = Math.max(x1, right) + gapX;
+        nearGateway.push(box(startX, y1 - gap - size.height));
+        nearGateway.push(box(startX, y1 + gap));
+      } else {
+        // Несколько ветвей из одного шлюза вниз: плашки встают столбиком сразу
+        // под правым углом ромба — фиксированная точка, а не поиск по пролёту.
+        const step = size.height + gapX;
+        for (let slot = 0; slot < 4; slot++) {
+          nearGateway.push(box(right + gapX, y1 + gapX + slot * step));
+        }
+        nearGateway.push(box(right + gapX, y1 - gapX - size.height));
+      }
+    }
 
     for (let i = 0; i + 1 < waypoints.length; i++) {
       const [x1, y1] = waypoints[i];
@@ -1557,18 +1630,31 @@ export class BpmnLayoutGenerator {
     const ys = waypoints.map(point => point[1]);
     const middleX = (Math.min(...xs) + Math.max(...xs)) / 2;
 
-    const candidates = centred.concat(atStart, [
+    const candidates = nearGateway.concat(centred, atStart, [
       box(middleX - size.width / 2, Math.max(...ys) + gap),
       box(middleX - size.width / 2, Math.min(...ys) - gap - size.height),
       box(waypoints[0][0] + LAYOUT.edgeLabelOffsetX,
           waypoints[0][1] + LAYOUT.edgeLabelOffsetY),
     ]);
 
-    const occupied = this.occupiedRects().concat(this.strokeRects(id));
+    const occupied = this.occupiedRects()
+      .concat(this.strokeRects(id), this.flowLabelRects(id));
     for (const candidate of candidates) {
       if (!occupied.some(rect => overlaps(candidate, rect))) return candidate;
     }
     return candidates[0];
+  }
+
+
+  /** Уже поставленные плашки других потоков — тоже препятствие. */
+  flowLabelRects(skipId) {
+    const result = [];
+    for (const [flowId, edge] of this.edgesParams) {
+      if (flowId === skipId) continue;
+      const box = edge && edge.labelBox;
+      if (box) result.push(box);
+    }
+    return result;
   }
 
 
