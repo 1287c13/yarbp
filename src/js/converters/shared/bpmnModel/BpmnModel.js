@@ -52,6 +52,11 @@ export class BpmnTextAnnotation {
     this.id     = id;
     this.text   = text || null;
     this.bounds = null;
+
+    // `.положение` (t/r/b/l) и `.внутри-дорожки`: где стоит артефакт
+    // относительно владельца и входит ли он в полосу (см. buildModel).
+    this.side      = 't';
+    this.insideLane = true;
   }
 }
 
@@ -179,6 +184,10 @@ export class BpmnDataObjectReference {
     this.dataObjectRef = dataObjectRef;
     this.bounds        = null;
     this.labelPos      = null;
+
+    // `.положение` (t/r/b/l) и `.внутри-дорожки` (см. buildModel).
+    this.side       = 't';
+    this.insideLane = true;
   }
 }
 
@@ -187,5 +196,10 @@ export class BpmnDataStoreReference {
     this.id     = id;
     this.name   = name || null;
     this.bounds = null;
+    this.labelPos = null;
+
+    // По умолчанию база данных — под пулом (снаружи полосы).
+    this.side       = 'b';
+    this.insideLane = false;
   }
 }

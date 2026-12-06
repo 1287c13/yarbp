@@ -37,6 +37,7 @@
   import { YarbpXMLConverter } from '../../src/js/converters/xml/converter.js';
   import { YarbpProtoConverter } from '../../src/js/converters/protobuf/converter.js';
   import { YarbpBPMNConverter, getLayoutStats, resetLayoutStats } from '../../src/js/converters/bpmn/converter.js';
+import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.js';
   import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
   import { YarbpOpenAPIConverter } from '../../src/js/converters/openapi/converter.js';
   import { YarbpJsonSchemaConverter } from '../../src/js/converters/json-schema/converter.js';
@@ -1313,6 +1314,46 @@
     check('артефакт без «=» — предупреждение, а не тишина',
       noEqArtifact.some(item => /нет значения.*данные = /.test(item.message)),
       JSON.stringify(noEqArtifact));
+
+    // Размещение артефактов: `.положение` и `.внутри-дорожки`.
+    const placementSrc = ['! как бпмн', 'процесс = П', '  событие = Начало',
+      '    задача = Собрать',
+      '      данные = Договор .положение право .внутри-дорожки нет',
+      '      база-данных = Склад .положение низ .внутри-дорожки да',
+      '    событие .расположение конец'].join('\n');
+    const placementModel = buildModel(buildAST(placementSrc).ast, { source: placementSrc });
+    const dataRef = placementModel.processes[0].dataObjectRefs[0];
+    const storeRef = placementModel.processes[0].dataStores[0];
+    check('артефакт: .положение право разобрано', dataRef.side === 'r', String(dataRef.side));
+    check('артефакт: .внутри-дорожки нет разобрано',
+      dataRef.insideLane === false, String(dataRef.insideLane));
+    check('база данных: явные «низ» и «внутри дорожки» разобраны',
+      storeRef.side === 'b' && storeRef.insideLane === true,
+      storeRef.side + '/' + String(storeRef.insideLane));
+
+    const defaultPlacement = buildModel(buildAST(['! как бпмн', 'процесс = П',
+      '  событие = Начало', '    задача = Собрать',
+      '      данные = Товар', '      база-данных = Склад',
+      '    событие .расположение конец'].join('\n')).ast);
+    const defaultData = defaultPlacement.processes[0].dataObjectRefs[0];
+    const defaultStore = defaultPlacement.processes[0].dataStores[0];
+    check('артефакт по умолчанию — сверху внутри дорожки',
+      defaultData.side === 't' && defaultData.insideLane === true,
+      defaultData.side + '/' + String(defaultData.insideLane));
+    check('база данных по умолчанию — снизу снаружи пула',
+      defaultStore.side === 'b' && defaultStore.insideLane === false,
+      defaultStore.side + '/' + String(defaultStore.insideLane));
+
+    const badPlacement = warningsOf(['! как бпмн', 'процесс = П',
+      '  событие = Начало', '    задача = Собрать',
+      '      данные = Товар .положение вбок .внутри-дорожки может',
+      '    событие .расположение конец'].join('\n'));
+    check('артефакт: неизвестное .положение — предупреждение',
+      badPlacement.some(item => /неизвестное \.положение/.test(item.message)),
+      JSON.stringify(badPlacement));
+    check('артефакт: неизвестное .внутри-дорожки — предупреждение',
+      badPlacement.some(item => /неизвестное \.внутри-дорожки/.test(item.message)),
+      JSON.stringify(badPlacement));
   }
 
   /* ------------------------------------------------------------------ */

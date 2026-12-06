@@ -322,18 +322,17 @@ export function eventLabelSize(text) {
 
 
 /**
- * Сторона артефакта, на которой bpmn.io рисует его подпись.
+ * Сторона подписи артефакта относительно его фигуры.
  *
- * У объекта данных и базы данных подпись стоит под фигурой, поэтому линия,
- * входящая в нижнюю грань, идёт прямо по тексту («Заказ» перечёркивался
- * стрелкой). У комментария текст внутри рамки — запрещённых сторон нет.
+ * Вход ассоциации и подпись не должны делить одну грань: если линия входит в
+ * нижнюю грань (артефакт стоит над владельцем), подпись уходит наверх, иначе
+ * bpmn.io рисует её под фигурой и текст перечёркивается линией. Для входа
+ * сверху и сбоку подпись остаётся под фигурой — там она линии не мешает.
  */
-export function artifactLabelSide(tag) {
-  if (tag === 'dataObjectReference' || tag === 'dataStoreReference') return 'b';
-  return null;
+export function artifactLabelSide(jointSide) {
+  if (jointSide === 'b') return 't';
+  return 'b';
 }
-
-const SIDES = ['l', 'r', 't', 'b'];
 
 function sidePoint(box, side) {
   if (side === 'l') return [box.x, box.y + box.height / 2];
@@ -359,17 +358,14 @@ function facingSide(box, point) {
   return dy >= 0 ? 'b' : 't';
 }
 
-/** Ближайшая к `otherBox` сторона `box`, кроме запрещённой. */
-function nearestSide(box, otherBox, forbidden) {
-  const [ox, oy] = centerOf(otherBox);
-  let best = null;
-  for (const side of SIDES) {
-    if (side === forbidden) continue;
-    const [px, py] = sidePoint(box, side);
-    const distance = Math.abs(px - ox) + Math.abs(py - oy);
-    if (!best || distance < best.distance) best = { side, distance };
-  }
-  return best ? best.side : 'l';
+/**
+ * Точка входа ассоциации на артефакте — середина грани, обращённой к владельцу.
+ *
+ * Нужна и трассе (`assocWaypoints`), и подписи артефакта: подпись ставится на
+ * противоположную сторону, поэтому вход и текст не пересекаются.
+ */
+export function artifactJointSide(artifactBox, ownerBox) {
+  return facingSide(artifactBox, centerOf(ownerBox));
 }
 
 /** Убирает повторы и средние точки на прямой: три отрезка вместо одного не нужны. */
@@ -417,30 +413,22 @@ function routeAssoc(exit, exitSide, anchor, anchorSide) {
 /**
  * Трасса ассоциации «узел ↔ артефакт».
  *
- * Отличие от `simpleWaypoints`: в артефакт (и из артефакта) входим не с той
- * стороны, где нарисована его подпись, — иначе подпись и стрелка делят одно
- * место. Если артефактов на концах нет, поведение прежнее.
+ * Линия входит в артефакт со стороны, обращённой к владельцу: объект данных
+ * стоит над задачей — ассоциация приходит в нижнюю грань, база данных под
+ * пулом — в верхнюю. Раньше сторона выбиралась «ближайшей, кроме запрещённой»
+ * (запрещена была та, где bpmn.io рисует подпись), и объект данных сверху
+ * получал вход справа. Теперь подпись уводится на противоположную сторону
+ * (`placeArtifactLabel` в `BpmnDiGenerator`), а вход остаётся естественным.
+ *
+ * `simpleWaypoints` для этой пары не годится: он входит в ближайшую сторону и
+ * не знает про подпись, а `routeAssoc` строит ортогональный обход.
  */
 export function assocWaypoints(source, target) {
   const s = boundsOf(source);
   const t = boundsOf(target);
 
-  const sourceLabelSide = artifactLabelSide(source.tag);
-  const targetLabelSide = artifactLabelSide(target.tag);
-
-  let exitSide;
-  let anchorSide;
-
-  if (targetLabelSide && !sourceLabelSide) {
-    anchorSide = nearestSide(t, s, targetLabelSide);
-    exitSide   = facingSide(s, sidePoint(t, anchorSide));
-  } else if (sourceLabelSide && !targetLabelSide) {
-    exitSide   = nearestSide(s, t, sourceLabelSide);
-    anchorSide = facingSide(t, sidePoint(s, exitSide));
-  } else {
-    exitSide   = facingSide(s, centerOf(t));
-    anchorSide = facingSide(t, centerOf(s));
-  }
+  const exitSide   = facingSide(s, centerOf(t));
+  const anchorSide = facingSide(t, centerOf(s));
 
   return routeAssoc(sidePoint(s, exitSide), exitSide,
                     sidePoint(t, anchorSide), anchorSide);

@@ -61,6 +61,8 @@ export class BpmnLayoutGenerator {
     this.lanesCache      = new Map();
     this.boundaryOwners  = new Set();
     this.artifactsAboveTask = new Map();
+    this.artifactsBelowTask = new Map();
+    this.artifactsSideTask  = new Map();
   }
 
   generate() {
@@ -82,12 +84,14 @@ export class BpmnLayoutGenerator {
     this.lanesCache = new Map();
     this.boundaryOwners = new Set();
     this.artifactsAboveTask = new Map();
+    this.artifactsBelowTask = new Map();
+    this.artifactsSideTask  = new Map();
 
     this.collectNodes(process.flowNodes, process);
     this.collectLaneIndexes(process);
     this.repr = this.buildRepr(process.flowNodes, process.sequenceFlows);
     this.collectSubprocesses(process.flowNodes, process);
-    this.collectArtifactsAbove(process);
+    this.collectArtifactReserves(process);
 
     this.addStructureAttrs(this.repr);
     for (const sp of this.subprocesses) this.addStructureAttrs(sp.repr);
@@ -244,22 +248,78 @@ export class BpmnLayoutGenerator {
     }
   }
 
-  collectArtifactsAbove(process) {
+  /**
+   * Резервы под артефакты вокруг владельца.
+   *
+   * `.положение` задаёт сторону, `.внутри-дорожки` — входит ли артефакт в полосу
+   * (тогда место резервируется, и рамка/дорожка его накрывают) или рисуется
+   * снаружи пула (место не резервируется). Несколько артефактов на одной стороне
+   * делят один резерв: `applyArtifactBounds` ставит их рядом (над/под — в ряд,
+   * справа/слева — в столбик).
+   */
+  collectArtifactReserves(process) {
     const DATA_H = LAYOUT.dataObjectHeight;
     const DATA_GAP = LAYOUT.dataObjectAbove;
+    const STORE_H = LAYOUT.dataStoreHeight;
+    const STORE_GAP = LAYOUT.dataStoreBelow;
     const TA_GAP = LAYOUT.textAnnotationAbove;
+
+    const addAbove = (owner, need) => {
+      const cur = this.artifactsAboveTask.get(owner.id) || 0;
+      this.artifactsAboveTask.set(owner.id, cur + need);
+    };
+    const addBelow = (owner, need) => {
+      const cur = this.artifactsBelowTask.get(owner.id) || 0;
+      this.artifactsBelowTask.set(owner.id, Math.max(cur, need));
+    };
+    const addSide = (owner, side, need) => {
+      if (!this.artifactsSideTask.has(owner.id)) {
+        this.artifactsSideTask.set(owner.id, { left: 0, right: 0 });
+      }
+      const cur = this.artifactsSideTask.get(owner.id);
+      if (side === 'l') cur.left = Math.max(cur.left, need);
+      else cur.right = Math.max(cur.right, need);
+    };
+
+    const place = (ref, owner, size, gap) => {
+      const side = ref.side || 't';
+      if (ref.insideLane === false) return;
+      // Подпись артефакта тоже контент: у объектов данных и баз она стоит сбоку
+      // от входа ассоциации (см. `placeArtifactLabel`) и свисает за фигуру.
+      const labelH = ref.name
+        ? eventLabelSize(ref.name).height + LAYOUT.artifactLabelGap
+        : 0;
+      if (side === 't') addAbove(owner, size.height + gap + labelH);
+      else if (side === 'b') addBelow(owner, size.height + gap + labelH);
+      // Сбоку артефакт ставится на `visualIndent` от фигуры (см. `placeArtifactGroup`).
+      else addSide(owner, side, size.width + LAYOUT.visualIndent);
+    };
 
     // Объекты данных одной задачи стоят в ряд (см. `applyArtifactBounds`), поэтому
     // полоса резерва у них одна: раньше каждый объект добавлял свои 80 px, и над
     // задачей оставалась пустая полоса высотой в лишний объект — «сверху много».
+    // Подпись объекта ушла НАД фигуру (ассоциация входит снизу), поэтому в резерв
+    // входит и её высота.
     const dataOwners = new Set();
     for (const ref of process.dataObjectRefs) {
       const owner = findAssocOwner(process, ref.id);
       if (!owner) continue;
-      if (dataOwners.has(owner.id)) continue;
-      dataOwners.add(owner.id);
-      const cur = this.artifactsAboveTask.get(owner.id) || 0;
-      this.artifactsAboveTask.set(owner.id, cur + DATA_H + DATA_GAP);
+      const labelH = ref.name
+        ? eventLabelSize(ref.name).height + LAYOUT.artifactLabelGap
+        : 0;
+      if ((ref.side || 't') === 't' && ref.insideLane !== false) {
+        if (dataOwners.has(owner.id)) continue;
+        dataOwners.add(owner.id);
+        addAbove(owner, DATA_H + DATA_GAP + labelH);
+        continue;
+      }
+      place(ref, owner, { width: LAYOUT.dataObjectWidth, height: DATA_H }, DATA_GAP);
+    }
+
+    for (const ref of process.dataStores) {
+      const owner = findAssocOwner(process, ref.id);
+      if (!owner) continue;
+      place(ref, owner, { width: LAYOUT.dataStoreWidth, height: STORE_H }, STORE_GAP);
     }
 
     const collab = this.model.collaboration;
@@ -272,8 +332,8 @@ export class BpmnLayoutGenerator {
         // Резерв считается по фактической высоте комментария: рамка размера
         // текста выше прежних 30 px, и фиксированный резерв оставлял её без
         // места — она уезжала за верхнюю границу пула.
-        const cur = this.artifactsAboveTask.get(owner.id) || 0;
-        this.artifactsAboveTask.set(owner.id, cur + annotationSize(ta.text).height + TA_GAP);
+        const size = annotationSize(ta.text);
+        place(ta, owner, size, TA_GAP);
       }
     }
   }
@@ -666,7 +726,8 @@ export class BpmnLayoutGenerator {
       const labelsH = Math.max(0, need - LAYOUT.visualIndent);
       if (labelsH <= 0 || (p.labelsH || 0) >= labelsH) continue;
       p.labelsH = labelsH;
-      p.h = (p.realH || 0) + (p.artifactsH || 0) + (p.labelsBelow || 0) + labelsH;
+      p.h = (p.realH || 0) + (p.artifactsH || 0) + (p.labelsBelow || 0) +
+        (p.artifactsBelow || 0) + labelsH;
       changed = true;
     }
 
@@ -692,6 +753,8 @@ export class BpmnLayoutGenerator {
 
     const size = sizeFor(elem.tag, { collapsed: elem.node && elem.node.isExpanded === false });
     const artifactsH = this.artifactsAboveTask.get(elem.id) || 0;
+    const artifactsBelow = this.artifactsBelowTask.get(elem.id) || 0;
+    const sideReserve = this.artifactsSideTask.get(elem.id) || null;
     const labelsBelow = this.eventLabelReserve(elem);
 
     // Ширина задачи фиксированная, высота — по числу строк подписи: длинный
@@ -704,6 +767,15 @@ export class BpmnLayoutGenerator {
 
     const realH = subprocessHeight || Math.max(size.height, labelH);
     const w = subprocessWidth || size.width;
+
+    // Клетка = рамка подписи (если она шире фигуры) плюс поля под артефакты
+    // сбоку. Поля считаются по отдельности, а не «пополам»: артефакт стоит
+    // ровно на `size + gap` от фигуры, и фигура внутри клетки смещается так,
+    // чтобы это расстояние выдержать (см. `calcElemsCoords`).
+    const labelW = Math.max(w, this.labelWidth(elem));
+    const labelPad = Math.max(0, (labelW - w) / 2);
+    const sideLeft = sideReserve ? sideReserve.left : 0;
+    const sideRight = sideReserve ? sideReserve.right : 0;
 
     return {
       id: elem.id,
@@ -720,10 +792,18 @@ export class BpmnLayoutGenerator {
       // Ширина клетки — с учётом рамки подписи (см. `labelWidth`): подпись
       // события шире кружка, подпись шлюза шире ромба, и без этого запаса текст
       // повисает над соседним столбцом — на вертикальной стрелке соседней ветки.
-      cellW: Math.max(w, this.labelWidth(elem)),
-      h: realH + artifactsH + labelsBelow,
+      // Сбоку стоящие артефакты (`.положение право/лево`) добавляют поля слева и
+      // справа: фигура смещается внутри клетки так, чтобы артефакт встал ровно
+      // на `size + gap` от неё (см. `calcElemsCoords`).
+      cellW: labelW + sideLeft + sideRight,
+      contentLeft: labelPad + sideLeft,
+      contentRight: labelPad + sideRight,
+      h: realH + artifactsH + labelsBelow + artifactsBelow,
       realH,
       artifactsH,
+      artifactsBelow,
+      artifactsLeft: sideLeft,
+      artifactsRight: sideRight,
       labelsH: 0,
       labelsBelow,
       p: processId || null,
@@ -812,12 +892,13 @@ export class BpmnLayoutGenerator {
     return top;
   }
 
-  /** Низ контента фигуры: сама фигура и подпись под ней. */
+  /** Низ контента фигуры: сама фигура, подпись под ней и артефакт снизу. */
   contentBottom(params) {
     const realH = params.realH || params.h || 0;
+    let bottom = params.y + realH + (params.artifactsBelow || 0);
     const label = params.node && params.node.labelPos;
-    if (label && label.width) return Math.max(params.y + realH, label.y + label.height);
-    return params.y + realH + (params.labelsBelow || 0);
+    if (label && label.width) return Math.max(bottom, label.y + label.height);
+    return bottom + (params.labelsBelow || 0);
   }
 
   attachBoundaryParams(repr) {
@@ -965,7 +1046,14 @@ export class BpmnLayoutGenerator {
       // собой пустую полосу — зазор между дорожками вырастал на её высоту.
       const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - rowH / 2;
 
-      params.x = accumulatedWidth + (cellWidth - params.w) / 2 + subprocessShiftLeft;
+      // Поля клетки: рамка подписи и место под артефакты сбоку. Остаток ширины
+      // клетки (если сосед по колонке шире) делится поровну — фигура остаётся
+      // по центру свободного места.
+      const padLeft  = params.contentLeft || 0;
+      const padRight = params.contentRight || 0;
+      const free = Math.max(0, cellWidth - params.w - padLeft - padRight);
+
+      params.x = accumulatedWidth + padLeft + free / 2 + subprocessShiftLeft;
       params.y = rowCenter - taskH / 2 + subprocessShiftTop;
     }
   }
@@ -1665,7 +1753,10 @@ export class BpmnLayoutGenerator {
 
     const intervals = [];
     for (const p of params) {
-      intervals.push([p.x, p.x + (p.w || 0)]);
+      // Сбоку стоящий артефакт (`.положение право/лево`) зарезервировал поля
+      // клетки — это контент, сжатие не должно съесть его место.
+      intervals.push([p.x - (p.artifactsLeft || 0),
+                      p.x + (p.w || 0) + (p.artifactsRight || 0)]);
       const labelWidth = p.node ? this.labelWidth(p.node) : 0;
       if (labelWidth > 0) {
         const center = p.x + (p.w || 0) / 2;
@@ -1750,7 +1841,7 @@ export class BpmnLayoutGenerator {
     const intervals = [];
     for (const p of params) {
       const above = (p.artifactsH || 0) + (p.labelsH || 0);
-      const below = p.labelsBelow || 0;
+      const below = (p.labelsBelow || 0) + (p.artifactsBelow || 0);
       intervals.push([p.y - above, p.y + (p.realH || p.h) + below]);
     }
     for (const edge of this.edgesParams.values()) {
@@ -1837,8 +1928,14 @@ export class BpmnLayoutGenerator {
 
       let shiftingProj = borderShifting[dim];
       if (borderShifting.add_gap) shiftingProj -= LAYOUT.gatewayGap;
+      // Поля клетки под артефакты сбоку — тоже контент: иначе исторический проход
+      // съедал место, зарезервированное под `.положение право/лево`, и артефакт
+      // ложился на фигуру соседнего столбца. У обычных фигур оба поля нулевые,
+      // поэтому их геометрия не меняется.
+      if (dim === 'x') shiftingProj -= (borderShifting.artifactsLeft || 0);
       let staticProj = borderStatic[dim];
       if (borderStatic.add_gap) staticProj += LAYOUT.gatewayGap;
+      if (dim === 'x') staticProj += (borderStatic.artifactsRight || 0);
 
       distances.push(shiftingProj - staticProj);
     }
@@ -2003,7 +2100,7 @@ export class BpmnLayoutGenerator {
     for (const [, elems] of byCol) {
       if (elems.length < 2) continue;
 
-      const contentLeft = e => e.x - ((e.cellW || e.w || 0) - (e.w || 0)) / 2;
+      const contentLeft = e => e.x - (e.contentLeft || 0);
       const target = Math.min(...elems.map(contentLeft));
 
       for (const e of elems) {
@@ -2204,11 +2301,11 @@ export class BpmnLayoutGenerator {
   pullNodesLeftRound(nodes, repr) {
     const gap = 2 * LAYOUT.visualIndent;
     const rightOf = p => p.x + (p.w || 0);
-    // Правый край содержимого клетки: фигура + рамка подписи (подпись шлюза шире
-    // ромба, подпись события — кружка). Без этого подтягивание сжимало колонку
-    // под текст и подписи ложились на соседей.
-    const contentRightOf = p => rightOf(p) + ((p.cellW || p.w || 0) - (p.w || 0)) / 2;
-    const contentPadOf = p => ((p.cellW || p.w || 0) - (p.w || 0)) / 2;
+    // Правый край содержимого клетки: фигура + её поля (рамка подписи и место
+    // под артефакт сбоку). Без этого подтягивание сжимало колонку под текст и
+    // подписи ложились на соседей, а артефакт — на соседнюю фигуру.
+    const contentRightOf = p => rightOf(p) + (p.contentRight || 0);
+    const contentPadOf = p => p.contentLeft || 0;
 
     // 1. Минимальный левый край содержимого: источники входящих потоков (по
     //    графу) и соседи по ряду.
@@ -2488,13 +2585,13 @@ export class BpmnLayoutGenerator {
       if (p.spec) continue;
       // Низ фигуры — вместе с резервом под подписью события: подпись это контент,
       // иначе у нижнего события текст остаётся за границей пула.
-      const h = (p.realH || p.h) + (p.labelsBelow || 0);
+      const h = (p.realH || p.h) + (p.labelsBelow || 0) + (p.artifactsBelow || 0);
       // Резерв под артефакты над фигурой — часть её габарита. Без него пул
       // обрезал комментарий и объект данных сверху.
       const above = p.p ? 0 : (p.artifactsH || 0);
-      minX = Math.min(minX, p.x);
+      minX = Math.min(minX, p.x - (p.artifactsLeft || 0));
       minY = Math.min(minY, p.y - above);
-      maxX = Math.max(maxX, p.x + (p.w || 0));
+      maxX = Math.max(maxX, p.x + (p.w || 0) + (p.artifactsRight || 0));
       maxY = Math.max(maxY, p.y + h);
     }
 

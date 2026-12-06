@@ -3,7 +3,7 @@ import { LAYOUT } from './layoutConfig.js';
 import {
   collectAllNodes, collectNodesById, collectNodeIds,
   findAssocOwner, findAssocOwnerAll, simpleWaypoints, assocWaypoints,
-  annotationSize,
+  annotationSize, artifactLabelSide, artifactJointSide, eventLabelSize,
 } from './layoutUtils.js';
 
 // Переиспользование раскладки (B-6).
@@ -243,6 +243,181 @@ function syncParticipantBounds(model) {
 }
 
 
+/**
+ * Подпись артефакта — на стороне, противоположной входу ассоциации.
+ *
+ * bpmn.io рисует подпись объекта данных под фигурой. Ассоциация входит в грань,
+ * обращённую к владельцу (объект над задачей — вход снизу), и подпись под
+ * фигурой оказывается ровно на линии: текст читался перечёркнутым. Ставим
+ * подпись явными `Bounds` на противоположную сторону; сторона входа считается
+ * той же функцией, что и в трассе (`artifactJointSide`).
+ */
+function placeArtifactLabel(ref, owner) {
+  if (!ref.name || !ref.bounds || !owner || !owner.bounds) return;
+  const joint = artifactJointSide(ref.bounds, owner.bounds);
+  const side = artifactLabelSide(joint);
+  const size = eventLabelSize(ref.name);
+  ref.labelPos = {
+    x: ref.bounds.x + ref.bounds.width / 2 - size.width / 2,
+    y: side === 't'
+      ? ref.bounds.y - size.height - LAYOUT.artifactLabelGap
+      : ref.bounds.y + ref.bounds.height + LAYOUT.artifactLabelGap,
+    width: size.width,
+    height: size.height,
+  };
+}
+
+
+/**
+ * Есть ли у узла вертикальный поток в нужную сторону: сосед выше (для артефакта
+ * над задачей) или ниже (для артефакта под ней).
+ *
+ * Нужно для выбора места артефакта: если с этой стороны входит/выходит поток,
+ * артефакт уводят с осевой линии, иначе трасса идёт сквозь него (маршрутизатор
+ * входит в грань по центру). Если потока нет — артефакт встаёт ровно над/под
+ * центром, и ассоциация к нему получается прямой линией.
+ */
+function hasVerticalPort(node, nodesById, flowsById, above) {
+  if (!node || !node.bounds) return false;
+  const oTop = node.bounds.y;
+  const oBottom = node.bounds.y + node.bounds.height;
+
+  const check = (otherId) => {
+    const other = nodesById.get(otherId);
+    if (!other || !other.bounds) return false;
+    const otherTop = other.bounds.y;
+    const otherBottom = other.bounds.y + other.bounds.height;
+    return above
+      ? otherBottom <= oTop + 0.5
+      : otherTop >= oBottom - 0.5;
+  };
+
+  for (const flowId of node.incoming || []) {
+    const flow = flowsById.get(flowId);
+    if (flow && check(flow.sourceRef)) return true;
+  }
+  for (const flowId of node.outgoing || []) {
+    const flow = flowsById.get(flowId);
+    if (flow && check(flow.targetRef)) return true;
+  }
+  return false;
+}
+
+
+/**
+ * Ставит группу артефактов одного владельца на заданную сторону.
+ *
+ * `t`/`b` — ряд по горизонтали (над/под владельцем или за границей пула),
+ * `l`/`r` — столбик сбоку. Сторона и «внутри дорожки» приходят из `.положение`
+ * и `.внутри-дорожки` (по умолчанию: данные и комментарии сверху внутри полосы,
+ * база данных снизу под пулом). Размеры у видов артефактов разные (объект данных
+ * 36×50, база 50×50), поэтому каждый ставится по своему размеру.
+ */
+function placeArtifactGroup(group, pool, annotationSpace, avoidCorridor) {
+  const { owner, side, inside, items } = group;
+  const ob = owner.bounds;
+  const itemGap = LAYOUT.dataObjectGap;
+
+  if (side === 't' || side === 'b') {
+    const rowWidth = items.reduce((sum, item) => sum + item.size.width, 0) +
+      (items.length - 1) * itemGap;
+    const gap = side === 't' ? LAYOUT.dataObjectAbove : LAYOUT.dataStoreBelow;
+
+    let top;
+    if (side === 't') {
+      if (!inside && pool) {
+        // «Снаружи» — над рамкой пула, как база данных под ним.
+        top = pool.y - gap - Math.max(...items.map(item => item.size.height));
+      } else {
+        const extra = annotationSpace.get(owner.id) || 0;
+        top = ob.y - extra - gap - Math.max(...items.map(item => item.size.height));
+      }
+    } else if (inside) {
+      top = ob.y + ob.height + gap;
+    } else {
+      const bottom = pool ? pool.y + (pool.height || 0) : ob.y + ob.height;
+      top = bottom + gap;
+    }
+
+    let startX;
+    if (side === 't') {
+      // Над владельцем. Если сверху есть вертикальный поток, ряд уводят с
+      // осевой линии (иначе поток идёт сквозь артефакт); если потока нет —
+      // ряд стоит ровно над центром, и ассоциация получается прямой.
+      const centerX = ob.x + ob.width / 2;
+      if (avoidCorridor) {
+        const corridor = LAYOUT.dataObjectEntryCorridor;
+        startX = ob.x + ob.width - rowWidth - LAYOUT.visualIndent / 2;
+        if (startX < centerX + corridor && startX + rowWidth > centerX - corridor) {
+          startX = centerX - corridor - rowWidth;
+        }
+      } else {
+        startX = centerX - rowWidth / 2;
+      }
+    } else {
+      // Снизу — по центру владельца (как раньше ставилась база данных).
+      startX = ob.x + ob.width / 2 - rowWidth / 2;
+    }
+
+    let x = startX;
+    const placed = [];
+    for (const item of items) {
+      placed.push({ item, x });
+      x += item.size.width + itemGap;
+    }
+
+    if (side === 't' && avoidCorridor) {
+      // Подпись шире фигуры: даже если ряд ушёл от коридора входа, свисающий
+      // вправо текст подписи может лечь на вертикаль потока — уводим ряд ещё
+      // левее на ширину подписи.
+      const centerX = ob.x + ob.width / 2;
+      const corridor = LAYOUT.dataObjectEntryCorridor;
+      let rightMost = -Infinity;
+      for (const place of placed) {
+        const label = place.item.ref.name ? eventLabelSize(place.item.ref.name) : null;
+        const labelWidth = label ? label.width : 0;
+        rightMost = Math.max(rightMost,
+          place.x + place.item.size.width / 2 + labelWidth / 2);
+      }
+      const shift = rightMost - (centerX - corridor);
+      if (shift > 0) {
+        for (const place of placed) place.x -= shift;
+      }
+    }
+
+    for (const place of placed) {
+      const size = place.item.size;
+      place.item.ref.bounds = { x: place.x, y: top, width: size.width, height: size.height };
+    }
+    return;
+  }
+
+  // Сбоку: столбик по вертикали, центр — на середине владельца.
+  const totalH = items.reduce((sum, item) => sum + item.size.height, 0) +
+    (items.length - 1) * itemGap;
+  const startY = ob.y + ob.height / 2 - totalH / 2;
+
+  let x;
+  const widest = Math.max(...items.map(item => item.size.width));
+  if (inside || !pool) {
+    x = side === 'r' ? ob.x + ob.width + LAYOUT.visualIndent
+                     : ob.x - LAYOUT.visualIndent - widest;
+  } else {
+    x = side === 'r' ? pool.x + (pool.width || 0) + LAYOUT.visualIndent
+                     : pool.x - LAYOUT.visualIndent - widest;
+  }
+
+  let y = startY;
+  for (const item of items) {
+    // Столбик выравнивается по правому краю (рядом с владельцем), поэтому
+    // широкая база не «уезжает» от задачи.
+    const itemX = side === 'r' ? x : x + widest - item.size.width;
+    item.ref.bounds = { x: itemX, y, width: item.size.width, height: item.size.height };
+    y += item.size.height + itemGap;
+  }
+}
+
+
 function applyArtifactBounds(model, process) {
   const nodesById = new Map();
   collectNodesById(process.flowNodes, nodesById);
@@ -260,61 +435,49 @@ function applyArtifactBounds(model, process) {
     }
   }
 
-  // Несколько артефактов над одной задачей встают в ряд: иначе `.данные Товар` и `.данные Накладная` оказываются в одной…
-  const byOwner = new Map();
-  for (const ref of process.dataObjectRefs) {
+  // Артефакты группируются по (владелец, сторона, внутри/снаружи): `.положение`
+  // и `.внутри-дорожки` читаются в модели (buildModel), по умолчанию — как раньше
+  // (данные и комментарии сверху, база данных под пулом).
+  const groups = new Map();
+  const addRef = (ref, size, tag) => {
     const owner = findAssocOwner(process, ref.id);
-    if (!owner || !owner.bounds) continue;
-    if (!byOwner.has(owner.id)) byOwner.set(owner.id, []);
-    byOwner.get(owner.id).push(ref);
+    if (!owner || !owner.bounds) return;
+    const side = ref.side || 't';
+    const inside = ref.insideLane !== false;
+    const key = owner.id + '|' + side + '|' + (inside ? 'in' : 'out');
+    if (!groups.has(key)) groups.set(key, { owner, side, inside, items: [] });
+    groups.get(key).items.push({ ref, size, tag });
+  };
+  for (const ref of process.dataObjectRefs) {
+    addRef(ref, { width: LAYOUT.dataObjectWidth, height: LAYOUT.dataObjectHeight },
+      'dataObjectReference');
+  }
+  for (const ref of process.dataStores) {
+    addRef(ref, { width: LAYOUT.dataStoreWidth, height: LAYOUT.dataStoreHeight },
+      'dataStoreReference');
   }
 
   let topMost = Infinity;
+  const pool = process.bounds || null;
 
-  for (const [ownerId, refs] of byOwner) {
-    const owner = nodesById.get(ownerId);
-    if (!owner || !owner.bounds) continue;
+  const flowsById = new Map();
+  for (const flow of process.sequenceFlows) flowsById.set(flow.id, flow);
 
-    const width = LAYOUT.dataObjectWidth;
-    const gap = LAYOUT.dataObjectGap;
-    const rowWidth = refs.length * width + (refs.length - 1) * gap;
-    const extra = annotationSpace.get(ownerId) || 0;
-    const top = owner.bounds.y - extra - LAYOUT.dataObjectAbove - LAYOUT.dataObjectHeight;
+  for (const group of groups.values()) {
+    placeArtifactGroup(group, pool, annotationSpace,
+      hasVerticalPort(group.owner, nodesById, flowsById, group.side !== 'b'));
 
-    // Ряд прижимаем к правому краю задачи и уводим с вертикали входа: поток
-    // входит в верхнюю грань по центру, и объект данных, стоящий ровно над
-    // центром, раньше перечёркивался стрелкой насквозь.
-    const centerX = owner.bounds.x + owner.bounds.width / 2;
-    const corridor = LAYOUT.dataObjectEntryCorridor;
-    let startX = owner.bounds.x + owner.bounds.width - rowWidth - LAYOUT.visualIndent / 2;
-    if (startX < centerX + corridor && startX + rowWidth > centerX - corridor) {
-      startX = centerX - corridor - rowWidth;
+    for (const item of group.items) {
+      // подпись — явными Bounds на стороне, противоположной входу ассоциации:
+      // иначе bpmn.io рисует её под фигурой, ровно на линии входа.
+      placeArtifactLabel(item.ref, group.owner);
+      nodesById.set(item.ref.id,
+        { id: item.ref.id, tag: item.tag, bounds: item.ref.bounds });
+      // «Снаружи пула» рамку не поднимают: артефакт и должен остаться за ней.
+      if (!group.inside) continue;
+      topMost = Math.min(topMost, item.ref.bounds.y);
+      if (item.ref.labelPos) topMost = Math.min(topMost, item.ref.labelPos.y);
     }
-
-    refs.forEach((ref, index) => {
-      ref.bounds = {
-        x: startX + index * (width + gap),
-        y: top,
-        width,
-        height: LAYOUT.dataObjectHeight,
-      };
-      // подпись не задаём: внешний просмотрщик сам ставит её под объектом данных, а нулевой BPMNLabel рисовался прямо поверх…
-      nodesById.set(ref.id, { id: ref.id, tag: 'dataObjectReference', bounds: ref.bounds });
-      topMost = Math.min(topMost, ref.bounds.y);
-    });
-  }
-
-  for (const ref of process.dataStores) {
-    const owner = findAssocOwner(process, ref.id);
-    if (!owner || !owner.bounds) continue;
-    const pool = process.bounds || owner.bounds;
-    ref.bounds = {
-      x: owner.bounds.x + owner.bounds.width / 2 - LAYOUT.dataStoreWidth / 2,
-      y: pool.y + (pool.height || 0) + LAYOUT.dataStoreBelow,
-      width: LAYOUT.dataStoreWidth,
-      height: LAYOUT.dataStoreHeight,
-    };
-    nodesById.set(ref.id, { id: ref.id, tag: 'dataStoreReference', bounds: ref.bounds });
   }
 
   // Артефакты стоят над/под задачей, то есть за пределами пула: поднимаем рамку,
@@ -410,12 +573,34 @@ function applyCollaborationArtifacts(model) {
     const owner = findAssocOwnerAll(model, ta.id);
     const size = annotationSize(ta.text);
     if (owner && owner.bounds) {
-      ta.bounds = {
-        x: owner.bounds.x + owner.bounds.width / 2 - size.width / 2,
-        y: owner.bounds.y - LAYOUT.textAnnotationAbove - size.height,
-        width: size.width,
-        height: size.height,
-      };
+      // `.положение` работает и для комментария: текст живёт внутри рамки,
+      // поэтому «внутри дорожки» ему ни на что не влияет.
+      const ob = owner.bounds;
+      const side = ta.side || 't';
+      if (side === 't') {
+        ta.bounds = {
+          x: ob.x + ob.width / 2 - size.width / 2,
+          y: ob.y - LAYOUT.textAnnotationAbove - size.height,
+          width: size.width,
+          height: size.height,
+        };
+      } else if (side === 'b') {
+        ta.bounds = {
+          x: ob.x + ob.width / 2 - size.width / 2,
+          y: ob.y + ob.height + LAYOUT.textAnnotationAbove,
+          width: size.width,
+          height: size.height,
+        };
+      } else {
+        ta.bounds = {
+          x: side === 'r'
+            ? ob.x + ob.width + LAYOUT.visualIndent
+            : ob.x - LAYOUT.visualIndent - size.width,
+          y: ob.y + ob.height / 2 - size.height / 2,
+          width: size.width,
+          height: size.height,
+        };
+      }
     } else if (ta.bounds) {
       // Владельца не нашли — размер всё равно должен соответствовать тексту.
       ta.bounds = { x: ta.bounds.x, y: ta.bounds.y, width: size.width, height: size.height };

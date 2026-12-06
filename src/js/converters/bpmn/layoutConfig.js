@@ -29,6 +29,7 @@ export const LAYOUT = Object.freeze({
   dataObjectGap:       12.0,
   dataObjectEntryCorridor: 10.0,
   artifactLabelSpace:  20.0,
+  artifactLabelGap:    2.0,
   groupPadding:        26.0,
 
   dataStoreBelow:      30.0,

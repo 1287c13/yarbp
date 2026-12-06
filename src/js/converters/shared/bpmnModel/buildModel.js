@@ -17,6 +17,7 @@ import {
   EVENT_DEFINITION_MAP, CATCH_EVENT_DEFINITIONS, EVENT_DIRECTION,
   EVENT_DETAIL_KEYS, EVENT_REF_KEYS,
   LOCATION, LOOP, ARTIFACT_OFFSETS,
+  ARTIFACT_SIDE_MAP, ARTIFACT_DEFAULT_SIDE, ARTIFACT_DEFAULT_INSIDE,
   KNOWN_NODE_KEYS,
   isFlowNode, isArtifact,
 } from './definitions.js';
@@ -44,6 +45,42 @@ function isFlagOn(value) {
 
 function isFlagOff(value) {
   return value === false || value === 'нет' || value === 'no';
+}
+
+/**
+ * Размещение артефакта: `.положение` и `.внутри-дорожки`.
+ *
+ * Значения по умолчанию повторяют прежнюю картинку: данные и комментарии — над
+ * владельцем внутри полосы, база данных — под пулом. Неизвестное значение не
+ * молчит: предупреждение с подсказкой, какие варианты допустимы.
+ */
+function artifactPlacement(node, entityKey, ctx) {
+  const key = String(entityKey || '');
+
+  let side = ARTIFACT_DEFAULT_SIDE[key] || 't';
+  const rawSide = childValue(node, 'положение');
+  if (rawSide !== undefined && rawSide !== null && String(rawSide).trim() !== '') {
+    const text = String(rawSide).trim().toLowerCase();
+    if (ARTIFACT_SIDE_MAP[text]) {
+      side = ARTIFACT_SIDE_MAP[text];
+    } else {
+      warn(ctx, node, 'неизвестное .положение «' + rawSide + '»: допустимо ' +
+        'верх, право, низ, лево');
+    }
+  }
+
+  let insideLane = ARTIFACT_DEFAULT_INSIDE[key] !== false;
+  const rawInside = childValue(node, 'внутри-дорожки');
+  if (rawInside !== undefined && rawInside !== null && String(rawInside).trim() !== '') {
+    if (isFlagOn(rawInside)) insideLane = true;
+    else if (isFlagOff(rawInside)) insideLane = false;
+    else {
+      warn(ctx, node, 'неизвестное .внутри-дорожки «' + rawInside + '»: ' +
+        'допустимо да или нет');
+    }
+  }
+
+  return { side, insideLane };
 }
 
 export function buildModel(ast, options = {}) {
@@ -586,6 +623,7 @@ function buildComment(node, task, ctx, process) {
   const text = nodeText(node);
   const id = ctx.idGen.next('TextAnnotation');
   const ta = new BpmnTextAnnotation({ id, text });
+  Object.assign(ta, artifactPlacement(node, 'комментарий', ctx));
 
   const assocId = ctx.idGen.next('Association');
   const assoc = new BpmnAssociation({
@@ -619,6 +657,7 @@ function buildDataObject(node, task, ctx, process) {
     name,
     dataObjectRef: dataObjectId,
   });
+  Object.assign(ref, artifactPlacement(node, node.key, ctx));
 
   const assocId = ctx.idGen.next('DataOutputAssociation');
   const assoc = new BpmnDataOutputAssociation({
@@ -641,6 +680,7 @@ function buildDataInput(node, task, ctx, process) {
     name,
     dataObjectRef: dataObjectId,
   });
+  Object.assign(ref, artifactPlacement(node, node.key, ctx));
 
   const assocId = ctx.idGen.next('DataInputAssociation');
   const assoc = new BpmnDataInputAssociation({
@@ -677,6 +717,7 @@ function buildDataStore(node, task, ctx, process) {
   const name = nodeName(node);
   const id = ctx.idGen.next('DataStoreReference');
   const ref = new BpmnDataStoreReference({ id, name });
+  Object.assign(ref, artifactPlacement(node, node.key, ctx));
 
   const assocId = ctx.idGen.next('DataOutputAssociation');
   const assoc = new BpmnDataOutputAssociation({

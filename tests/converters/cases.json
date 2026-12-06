@@ -24,6 +24,7 @@
     "bpmn_bypass_lane",
     "bpmn_parallel_subprocess",
     "bpmn_subprocess_template",
-    "bpmn_ide_example"
+    "bpmn_ide_example",
+    "bpmn_artifacts_placement"
   ]
 }
