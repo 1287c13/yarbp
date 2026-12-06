@@ -997,9 +997,17 @@ export class BpmnLayoutGenerator {
         ? Math.max(...inCol.map(x => Math.max(x.w, x.cellW || 0))) + 2 * LAYOUT.visualIndent
         : 0;
     }
+    // Вертикальный зазор между фигурами — `visualIndent` (18), вдвое меньше
+    // горизонтального `2*visualIndent`: между рядами внутри дорожки и так нет
+    // ничего, кроме стрелки, а схема становится заметно компактнее. Внутри
+    // подпроцесса шаг прежний: там высота рамки считается по сумме рядов, и
+    // менять их согласованно с `fitSubprocessFrame` — отдельная задача.
+    // Отступы до границ дорожек (`contentPadding`) не меняются — они
+    // считаются по контенту, а не по полосам рядов.
+    const rowPad = grid === this.grid ? LAYOUT.visualIndent : 2 * LAYOUT.visualIndent;
     for (let i = 0; i < grid.rows.length; i++) {
       const inRow = paramsList.filter(y => y.r === i + 1);
-      grid.rows[i] = inRow.length ? Math.max(...inRow.map(x => x.h)) + 2 * LAYOUT.visualIndent : 0;
+      grid.rows[i] = inRow.length ? Math.max(...inRow.map(x => x.h)) + rowPad : 0;
     }
   }
 
@@ -2922,7 +2930,7 @@ export class BpmnLayoutGenerator {
       if (!p.id || p.r !== row) continue;
       maxH = Math.max(maxH, p.h || 0);
     }
-    return maxH + 2 * LAYOUT.visualIndent;
+    return maxH + LAYOUT.visualIndent;
   }
 
 
