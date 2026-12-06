@@ -1628,12 +1628,22 @@ export class BpmnLayoutGenerator {
         nearGateway.push(box(startX, y1 - gap - size.height));
         nearGateway.push(box(startX, y1 + gap));
       } else {
-        // Ветви вниз: плашки идут столбиком под ромбом в порядке ветвей
-        // (сверху вниз — как задачи веток), чуть левее правого угла и сразу под
-        // нижней гранью: так они читаются как подписи ЭТОГО шлюза.
+        // Ветви вниз: подпись стоит у СВОЕЙ ветки — над её горизонтальным
+        // отрезком, сразу за вертикалью. Столбик у ромба — только запасной
+        // вариант, если место у ветки занято.
+        const x = x1 + gapX;
+        let branchY = null;
+        for (let i = waypoints.length - 2; i >= 0; i--) {
+          const [, ay] = waypoints[i];
+          const [, by] = waypoints[i + 1];
+          if (Math.abs(ay - by) <= 0.5) { branchY = ay; break; }
+        }
+        if (branchY !== null) {
+          nearGateway.push(box(x, branchY - gap - size.height));
+          nearGateway.push(box(x, branchY + gap));
+        }
         const slot = this.gatewayBranchSlot(id, elem.sourceRef);
         const step = size.height + gapX;
-        const x = x1 + gapX;
         for (let k = 0; k < 4; k++) {
           nearGateway.push(box(x, y1 + gap + (slot + k) * step));
         }

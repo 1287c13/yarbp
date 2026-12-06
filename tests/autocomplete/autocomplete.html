@@ -398,6 +398,42 @@ check('стенд: поле ввода и меню подсказок созда
     taskLineLabels.includes('.роль') && taskLineLabels.includes('.тип'),
     taskLineLabels.join(' | '));
 
+  // Артефакты: размещение задаётся `.положение` и `.внутри-дорожки` — они
+  // должны быть под рукой на строке артефакта, иначе свойство «не существует».
+  const artifactLineLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Старт',
+    '    задача = Собрать',
+    '      данные = Договор',
+  ].join('\n'));
+  check('BPMN: на строке артефакта Alt показывает «.положение» и «.внутри-дорожки»',
+    artifactLineLabels.includes('.положение') &&
+    artifactLineLabels.includes('.внутри-дорожки'),
+    artifactLineLabels.join(' | '));
+
+  const sideLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Старт',
+    '    задача = Собрать',
+    '      база-данных = Склад .положение ',
+  ].join('\n'));
+  check('BPMN: «.положение» — верх/право/низ/лево',
+    ['верх', 'право', 'низ', 'лево'].every(value => sideLabels.includes(value)),
+    sideLabels.join(' | '));
+
+  const insideLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Старт',
+    '    задача = Собрать',
+    '      данные = Договор .внутри-дорожки ',
+  ].join('\n'));
+  check('BPMN: «.внутри-дорожки» — да/нет',
+    insideLabels.includes('да') && insideLabels.includes('нет'),
+    insideLabels.join(' | '));
+
   // Убранные из языка ключи не должны вернуться в меню: они снова начнут
   // плодить разметку, которую конвертер игнорирует.
   const bpmnLabels = Object.entries(bpmnSuggestions.nodes).flatMap(([, entry]) =>

@@ -104,6 +104,28 @@ const YES_NO = [
 // показывать нельзя — он заставляет пользователя гадать, что тут писать.
 const FREE_TEXT = { blockDoc: '', variants: [] };
 
+// Сторона артефакта относительно задачи (`.положение`) и признак того, входит
+// ли он в полосу дорожки (`.внутри-дорожки`). Работают у `данные`,
+// `данные-вход`, `база-данных` и `комментарий`.
+const ARTIFACT_SIDES = [
+  { label: 'верх',  insert: 'верх',  doc: 'Над задачей (по умолчанию у данных)' },
+  { label: 'право', insert: 'право', doc: 'Справа от задачи' },
+  { label: 'низ',   insert: 'низ',   doc: 'Под задачей (по умолчанию у базы данных)' },
+  { label: 'лево',  insert: 'лево',  doc: 'Слева от задачи' },
+];
+
+const ARTIFACT_PLACEMENT_VARIANTS = [
+  { label: '.имя',            insert: '.имя ',            doc: 'Имя артефакта' },
+  { label: '.положение',      insert: '.положение ',      doc: 'Сторона от задачи: верх/право/низ/лево' },
+  { label: '.внутри-дорожки', insert: '.внутри-дорожки ', doc: 'Внутри дорожки (да) или снаружи пула (нет)' },
+];
+
+const ARTIFACT_PLACEMENT_VALUES = {
+  '.имя':            FREE_TEXT,
+  '.положение':      { blockDoc: 'Сторона от задачи', variants: ARTIFACT_SIDES },
+  '.внутри-дорожки': { blockDoc: 'Внутри дорожки',    variants: YES_NO },
+};
+
 // ---------- значения из документа ----------
 // `variants`-функция получает `env` от SuggestionProvider: ast, text,
 // cursorOffset, config, node, language, context.
@@ -279,38 +301,30 @@ export const bpmnSuggestions = {
     },
     'данные': {
       blockDoc: 'Данные',
-      variants: [
-        { label: '.имя', insert: '.имя ', doc: 'Имя данных' },
-      ],
-      values: {
-        '.имя': FREE_TEXT,
-      },
+      variants: ARTIFACT_PLACEMENT_VARIANTS,
+      values: ARTIFACT_PLACEMENT_VALUES,
     },
     'данные-вход': {
       blockDoc: 'Данные на вход',
-      variants: [
-        { label: '.имя', insert: '.имя ', doc: 'Имя данных' },
-      ],
-      values: {
-        '.имя': FREE_TEXT,
-      },
+      variants: ARTIFACT_PLACEMENT_VARIANTS,
+      values: ARTIFACT_PLACEMENT_VALUES,
     },
     'база-данных': {
       blockDoc: 'База данных',
-      variants: [
-        { label: '.имя', insert: '.имя ', doc: 'Имя БД' },
-      ],
-      values: {
-        '.имя': FREE_TEXT,
-      },
+      variants: ARTIFACT_PLACEMENT_VARIANTS,
+      values: ARTIFACT_PLACEMENT_VALUES,
     },
     'комментарий': {
       blockDoc: 'Комментарий',
       variants: [
-        { label: '.текст', insert: '.текст ', doc: 'Текст комментария' },
+        { label: '.текст',          insert: '.текст ',          doc: 'Текст комментария' },
+        { label: '.положение',      insert: '.положение ',      doc: 'Сторона от задачи: верх/право/низ/лево' },
+        { label: '.внутри-дорожки', insert: '.внутри-дорожки ', doc: 'Внутри дорожки (да) или снаружи пула (нет)' },
       ],
       values: {
-        '.текст': FREE_TEXT,
+        '.текст':          FREE_TEXT,
+        '.положение':      { blockDoc: 'Сторона от задачи', variants: ARTIFACT_SIDES },
+        '.внутри-дорожки': { blockDoc: 'Внутри дорожки',    variants: YES_NO },
       },
     },
     'группа': {
