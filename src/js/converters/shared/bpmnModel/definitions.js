@@ -41,8 +41,9 @@ export function sizeFor(tag, options) {
       tag === 'inclusiveGateway' || tag === 'eventBasedGateway' ||
       tag === 'complexGateway') return SIZES.gateway;
   // Свёрнутый подпроцесс — обычная фигура-активность (100×80, как в bpmn.io);
-  // 350×200 — это рамка развёрнутого, под содержимое.
-  if (tag === 'subProcess') {
+  // 350×200 — это рамка развёрнутого, под содержимое. Транзакция и ad-hoc —
+  // те же рамки подпроцесса, только с маркером в нижней границе.
+  if (isSubProcessTag(tag)) {
     return options && options.collapsed ? SIZES.task : SIZES.subProcess;
   }
   if (tag === 'dataObjectReference') return SIZES.dataObjectRef;
@@ -56,6 +57,16 @@ export function sizeFor(tag, options) {
 
 export function isTaskTag(tag) {
   return TASK_TAGS.has(tag);
+}
+
+// Все три вида — контейнеры с общей геометрией подпроцесса: содержимое,
+// рамка, сворачивание. Различаются только тегом и маркером в bpmn.io.
+const SUBPROCESS_TAGS = Object.freeze(new Set([
+  'subProcess', 'transaction', 'adHocSubProcess',
+]));
+
+export function isSubProcessTag(tag) {
+  return SUBPROCESS_TAGS.has(tag);
 }
 
 export const TASK_TAG_MAP = Object.freeze({
@@ -81,9 +92,66 @@ export const GATEWAY_TAG_MAP = Object.freeze({
   'инклюзивный':  'inclusiveGateway',
   'включающий':   'inclusiveGateway',   // алиас
   'событийный':   'eventBasedGateway',
+  // Параллельный событийный шлюз: та же фигура, но `eventGatewayType="Parallel"`
+  // (bpmn.io рисует плюс вместо ромба). Отдельное значение `.тип` — без флага.
+  'событийный-параллельный': 'eventBasedGateway',
   'сложный':      'complexGateway',
 });
 export const DEFAULT_GATEWAY_TAG = 'exclusiveGateway';
+
+export const EVENT_GATEWAY_TYPE = Object.freeze({
+  PARALLEL: 'Parallel',
+});
+
+/**
+ * Вид подпроцесса: значение `.тип`.
+ *
+ * Тег определяет маркер, а `triggeredByEvent` — событийный подпроцесс: он
+ * запускается событием, стоит ВНЕ потока (нет входящих/исходящих sequence
+ * flow) и в раскладке занимает отдельный ряд.
+ */
+export const SUBPROCESS_TYPE_MAP = Object.freeze({
+  'обычный':    { tag: 'subProcess',      triggeredByEvent: false },
+  'транзакция': { tag: 'transaction',     triggeredByEvent: false },
+  'ад-хок':     { tag: 'adHocSubProcess', triggeredByEvent: false },
+  'событийный': { tag: 'subProcess',      triggeredByEvent: true  },
+});
+export const DEFAULT_SUBPROCESS_TYPE = 'обычный';
+
+// Латинское написание — только алиас конвертера: подсказки русского диалекта
+// отфильтровывают латиницу, поэтому каноническое значение русское.
+export const SUBPROCESS_TYPE_ALIASES = Object.freeze({
+  'ad-hoc': 'ад-хок',
+  'adhoc':  'ад-хок',
+});
+
+// `.метод` транзакции — стандартные значения BPMN `transactionMethod`.
+export const TRANSACTION_METHOD_MAP = Object.freeze({
+  'компенсация': '##Compensate',
+  'образ':       '##Image',
+  'склад':       '##Store',
+});
+
+// `.порядок` ad-hoc подпроцесса: `Parallel` — значение по умолчанию BPMN,
+// поэтому в XML пишем только `Sequential`.
+export const ADHOC_ORDER_MAP = Object.freeze({
+  'параллельно':    'Parallel',
+  'последовательно': 'Sequential',
+});
+
+// `.срабатывание` множественного события: `любое` — multiple (ИЛИ),
+// `все` — parallelMultiple (И).
+export const MULTIPLE_TRIGGER = Object.freeze({
+  ANY: 'любое',
+  ALL: 'все',
+});
+
+// `.проверка` цикла: условие проверяется до итерации или после.
+export const LOOP_CHECK = Object.freeze({
+  BEFORE: 'до',
+  AFTER:  'после',
+});
+
 
 // Определения событий BPMN 2.0: `событие = X .тип <вид>`.
 export const EVENT_DEFINITION_MAP = Object.freeze({
@@ -212,6 +280,24 @@ export const ATTRIBUTE_KEYS = Object.freeze(new Set([
   'пул',
   'вызывает',
   'компенсация',
+  // Вид подпроцесса и его настройки: транзакция (`метод`), ad-hoc (`порядок`).
+  'свернутый',
+  'метод',
+  'порядок',
+  // Граничное событие подпроцесса: `.граничное да` — ветка подпроцесса
+  // прикреплена к его границе; по умолчанию `нет` (событие внутри потока).
+  'граничное',
+  // Множественное событие: `.срабатывание все` (parallelMultiple) или `любое`.
+  'срабатывание',
+  // Определения событий-ссылок и компенсации.
+  'связка',
+  'компенсирует',
+  // Детали повторения: кратность/условие завершения (multi-instance),
+  // максимум/проверка (standard loop).
+  'кратность',
+  'условие-завершения',
+  'максимум',
+  'проверка',
   // Артефакты: сторона относительно владельца и «внутри дорожки или снаружи пула».
   'положение',
   'внутри-дорожки',
@@ -233,6 +319,7 @@ export const ENTITY_KEYS = Object.freeze(new Set([
   'база-данных',
   'группа',
   'связь',
+  'ассоциация',
 ]));
 
 // Всё, что конвертер знает как узел или служебный ключ. Дорожки пула отдельным

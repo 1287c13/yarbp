@@ -61,10 +61,12 @@ export class BpmnTextAnnotation {
 }
 
 export class BpmnAssociation {
-  constructor({ id, sourceRef, targetRef }) {
+  constructor({ id, sourceRef, targetRef, direction }) {
     this.id         = id;
     this.sourceRef  = sourceRef;
     this.targetRef  = targetRef;
+    this.direction  = direction || 'None';   // None | One
+    this.position   = null;                  // строка исходника — для предупреждений
     this.waypoints  = null;
     this.labelPos   = null;   // ← ИЗМЕНЕНО
   }
@@ -86,13 +88,15 @@ export class BpmnProcess {
     this.isExecutable   = true;      // схема ЯРБП — всегда исполняемый процесс
     this.poolName       = null;      // B-7: имя пула-участника (по умолчанию = имя процесса)
     this.laneSetId      = null;
-    this.lanes          = [];
+    this.lanes          = [];        // листья: в них лежат flowNodeRefs и полосы раскладки
+    this.laneRoots      = [];        // верхний уровень дерева `..дорожки`
     this.flowNodes      = [];
     this.sequenceFlows  = [];
     this.dataObjects    = [];
     this.dataObjectRefs = [];
     this.dataStores     = [];
     this.groups         = [];        // B-7: <bpmn:group> задачи
+    this.associations   = [];        // B-16: <bpmn:association> внутри процесса
     this.bounds         = null;
   }
 }
@@ -112,7 +116,12 @@ export class BpmnLane {
     this.id           = id;
     this.name         = name || null;
     this.flowNodeRefs = [];
+    this.children     = [];   // вложенные дорожки (`childLaneSet`)
     this.bounds       = null;
+  }
+
+  isLeaf() {
+    return !this.children.length;
   }
 }
 
@@ -127,12 +136,19 @@ export class BpmnFlowNode {
 
     this.attachedToRef       = null;
     this.cancelActivity      = null;   // boundary: false → cancelActivity="false"
-    this.eventDefinition     = null;   // message/timer/error/signal/…
-    this.eventDefinitionBody = null;   // тело определения: таймер, условие, ссылка
+    // Одно событие может нести несколько определений (multiple): у каждого —
+    // свой тег и тело. Порядок — порядок `.тип` в разметке.
+    this.eventDefinitions    = [];     // [{ definition, body }]
+    this.parallelMultiple    = false;  // multiple: все триггеры (`.срабатывание все`)
     this.calledElement       = null;   // callActivity: id вызываемого процесса
     this.defaultFlowId       = null;   // шлюз: id потока по умолчанию
     this.loopCharacteristics = null;
     this.isForCompensation   = false;  // активность-компенсатор
+    this.triggeredByEvent    = false;  // событийный подпроцесс
+    this.isInterrupting      = null;   // старт событийного подпроцесса: false
+    this.eventGatewayType    = null;   // 'Parallel' у событийного шлюза
+    this.method              = null;   // транзакция: ##Compensate/##Image/##Store
+    this.ordering            = null;   // ad-hoc: Parallel/Sequential
     this.children            = [];
     this.sequenceFlows       = [];
     this.dataInputAssocs     = [];

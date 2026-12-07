@@ -8,11 +8,11 @@
 Пользовательский синтаксис — [`converters.md`, раздел BPMN](../../../../converters.md#bpmn).
 Этот файл — про модель, автораскладку и инварианты.
 
-Полнота языка относительно нашего вьюера (`bpmn-js@17.11.1`), спроектированные
-ключи со статусами и границы «что осознанно не поддержано» —
+Полнота языка относительно нашего вьюера (`bpmn-js@17.11.1`), матрица
+покрытия и границы «что осознанно не поддержано» —
 [`skills/yarbp-bpmn/COVERAGE.md`](../../../../skills/yarbp-bpmn/COVERAGE.md).
-Приёмка целевого языка — `notes/examples/bpmn_full_language.yarbp`
-(итерация B-16).
+Приёмка языка — `tests/converters/cases/bpmn_full_language.yarbp`
+(итерация B-16; раскладка новых фигур — B-17).
 
 ## Поток данных
 
@@ -158,11 +158,23 @@ XML
 
 ## Ограничения
 
-Осознанно не поддержано: несколько `eventDefinition` на одном событии,
-`transaction`, `adHocSubProcess`, event subprocess, `resourceRole` /
-`potentialOwner`, `loopCardinality` / `collection` у multi-instance,
-`documentation` / `extensionElements`, несколько message flow между одной парой
-пулов.
+B-16 реализовал XML-покрытие: несколько `eventDefinition` (multiple,
+`parallelMultiple`), `transaction` (+ `method`), `adHocSubProcess` (+
+`ordering`), событийный подпроцесс (`triggeredByEvent`, `isInterrupting`),
+`activityRef` компенсации, `linkEventDefinition.name`, детали
+`loopCardinality` / `completionCondition` / `loopMaximum` / `testBefore`,
+`eventGatewayType`, пул без `processRef`, `childLaneSet`, `association`.
+
+Раскладка этих фигур — **черновая** (следующий пункт B-17): событийный
+подпроцесс ставится отдельным рядом под ветками, пулы-чёрные-ящики — под
+процессами, рамки дорожек-групп считаются по листьям, ассоциации рисуются
+ортогональной трассой между узлами. Кейс `bpmn_full_language` поэтому пока не
+входит в golden: инварианты ниже на новых фигурах ещё не заявлены.
+
+Осознанно не поддержано: несколько стартов в подпроцессе, `resourceRole` /
+`potentialOwner`, `collection` / `elementVariable` / `loopDataInputRef`,
+`documentation` / `extensionElements`, `waitForCompletion`,
+`cancelRemainingInstances`, несколько message flow между одной парой пулов.
 
 Ручная геометрия `.х/.у/.ш/.в` сейчас не пиннит фигуру: автораскладка
 пересчитывает координаты. `.х-закр/.у-закр` участвуют в позиции авто-слияния.

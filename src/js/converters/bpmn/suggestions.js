@@ -1,7 +1,8 @@
 import {
   TASK_TAG_MAP, GATEWAY_TAG_MAP, EVENT_DEFINITION_MAP,
   EVENT_DETAIL_KEYS, EVENT_REF_KEYS, EVENT_DIRECTION,
-  LOCATION, LOOP,
+  LOCATION, LOOP, SUBPROCESS_TYPE_MAP,
+  TRANSACTION_METHOD_MAP, ADHOC_ORDER_MAP, MULTIPLE_TRIGGER, LOOP_CHECK,
 } from '../shared/bpmnModel/definitions.js';
 import {
   roles, processIds, declaredNames,
@@ -95,6 +96,47 @@ const LOOPS = [
   { label: LOOP.STANDARD,   insert: LOOP.STANDARD,   doc: 'Цикл' },
 ];
 
+const SUBPROCESS_TYPE_DOCS = {
+  'обычный':    'Обычный подпроцесс (subProcess)',
+  'транзакция': 'Транзакция (transaction): метод — .метод',
+  'ад-хок':     'Ad-hoc подпроцесс (adHocSubProcess): порядок — .порядок',
+  'событийный': 'Событийный подпроцесс (triggeredByEvent): стоит вне потока',
+};
+
+const SUBPROCESS_TYPES = Object.keys(SUBPROCESS_TYPE_MAP).map(value => ({
+  label: value,
+  insert: value,
+  doc: SUBPROCESS_TYPE_DOCS[value] || value,
+}));
+
+const TRANSACTION_METHODS = Object.keys(TRANSACTION_METHOD_MAP).map(value => ({
+  label: value,
+  insert: value,
+  doc: 'Метод транзакции (##' + TRANSACTION_METHOD_MAP[value].replace('##', '') + ')',
+}));
+
+const ADHOC_ORDERS = Object.keys(ADHOC_ORDER_MAP).map(value => ({
+  label: value,
+  insert: value,
+  doc: value === 'последовательно'
+    ? 'Строгий порядок выполнения (ordering="Sequential")'
+    : 'Любой порядок выполнения (по умолчанию BPMN)',
+}));
+
+const MULTIPLE_TRIGGERS = [
+  { label: MULTIPLE_TRIGGER.ANY, insert: MULTIPLE_TRIGGER.ANY,
+    doc: 'Достаточно любого триггера (multiple, по умолчанию)' },
+  { label: MULTIPLE_TRIGGER.ALL, insert: MULTIPLE_TRIGGER.ALL,
+    doc: 'Нужны все триггеры (parallelMultiple)' },
+];
+
+const LOOP_CHECKS = [
+  { label: LOOP_CHECK.BEFORE, insert: LOOP_CHECK.BEFORE,
+    doc: 'Условие проверяется до итерации (testBefore)' },
+  { label: LOOP_CHECK.AFTER, insert: LOOP_CHECK.AFTER,
+    doc: 'Условие проверяется после итерации (по умолчанию)' },
+];
+
 const YES_NO = [
   { label: 'да',  insert: 'да',  doc: 'Включить' },
   { label: 'нет', insert: 'нет', doc: 'Выключить' },
@@ -155,6 +197,14 @@ const MESSAGE_FLOW_LINKS = [
   { label: 'связь <--', insert: 'связь = <-- ', doc: 'Поток от узла другого пула (впишите «.ид» узла)' },
 ];
 
+// Ассоциация живёт внутри процесса и соединяет его элементы; значение —
+// стрелка вместе с `.ид` узла, как у `связь`.
+const ASSOCIATION_LINKS = [
+  { label: 'ассоциация -->', insert: 'ассоциация = --> ', doc: 'Ассоциация к узлу (впишите «.ид»)' },
+  { label: 'ассоциация <--', insert: 'ассоциация = <-- ', doc: 'Ассоциация от узла (впишите «.ид»)' },
+  { label: 'ассоциация --',  insert: 'ассоциация = -- ',  doc: 'Ассоциация без направления (впишите «.ид»)' },
+];
+
 export const bpmnSuggestions = {
   // Значение потокового узла — это его имя (`шлюз = Согласовано?`): каретка
   // «после имени» всё ещё внутри значения, но пользователь уже назвал узел и
@@ -166,6 +216,7 @@ export const bpmnSuggestions = {
     blockDoc: '',
     variants: [
       { label: 'процесс', insert: 'процесс', doc: 'Добавить пул и список дорожек' },
+      { label: 'пул',     insert: 'пул',     doc: 'Пул-чёрный-ящик без процесса (рамка + имя)' },
     ],
   },
   nodes: {
@@ -176,9 +227,39 @@ export const bpmnSuggestions = {
         { label: 'событие',    insert: 'событие',    doc: 'Событие' },
         { label: 'шлюз',       insert: 'шлюз',       doc: 'Шлюз' },
         { label: 'подпроцесс', insert: 'подпроцесс', doc: 'Подпроцесс' },
+        { label: '..дорожки',  insert: '..дорожки',  doc: 'Дерево дорожек пула (вложенные роль)' },
       ],
       values: {
         '.пул': FREE_TEXT,
+        '.ид':  FREE_TEXT,
+        '.имя': FREE_TEXT,
+      },
+    },
+    'пул': {
+      blockDoc: 'Пул-чёрный-ящик',
+      variants: [
+        { label: '.ид',  insert: '.ид ',  doc: 'Идентификатор (на него ссылается «связь = --> <ид>»)' },
+        { label: '.имя', insert: '.имя ', doc: 'Имя пула' },
+      ],
+      values: {
+        '.ид':  FREE_TEXT,
+        '.имя': FREE_TEXT,
+      },
+    },
+    'дорожки': {
+      blockDoc: 'Дерево дорожек',
+      variants: [
+        { label: 'роль', insert: 'роль', doc: 'Дорожка пула (вложенная роль — поддорожка)' },
+      ],
+    },
+    'роль': {
+      blockDoc: 'Дорожка',
+      variants: [
+        { label: 'роль', insert: 'роль', doc: 'Вложенная поддорожка' },
+        { label: '.ид',  insert: '.ид ',  doc: 'Идентификатор дорожки' },
+        { label: '.имя', insert: '.имя ', doc: 'Имя дорожки' },
+      ],
+      values: {
         '.ид':  FREE_TEXT,
         '.имя': FREE_TEXT,
       },
@@ -191,6 +272,10 @@ export const bpmnSuggestions = {
         ...EVENT_BODY_KEYS,
         ...EVENT_REF_KEYS_VARIANTS,
         { label: '.направление', insert: '.направление ', doc: 'Ловящее или бросающее' },
+        { label: '.связка',      insert: '.связка ',      doc: 'Имя события-ссылки (пара источник → цель)' },
+        { label: '.компенсирует', insert: '.компенсирует ', doc: 'Идентификатор компенсируемой активности' },
+        { label: '.срабатывание', insert: '.срабатывание ', doc: 'Множественное событие: любое или все триггеры' },
+        { label: '.граничное',   insert: '.граничное ',   doc: 'Граница подпроцесса: да/нет (по умолчанию нет)' },
         { label: '.прерывающее', insert: '.прерывающее ', doc: 'Прерывающее (у события внутри задачи)' },
         { label: '.роль',        insert: '.роль ',        doc: 'Роль-дорожка: в какой дорожке стоит узел' },
         { label: '.ид',          insert: '.ид ',          doc: 'Идентификатор (для ссылок)' },
@@ -202,6 +287,10 @@ export const bpmnSuggestions = {
         '.расположение': { blockDoc: 'Расположение события', variants: LOCATIONS },
         '.тип':          { blockDoc: 'Определение события',  variants: EVENT_TYPES },
         '.направление':  { blockDoc: 'Направление события',  variants: DIRECTIONS },
+        '.связка':       FREE_TEXT,
+        '.компенсирует': FREE_TEXT,
+        '.срабатывание': { blockDoc: 'Множественное событие', variants: MULTIPLE_TRIGGERS },
+        '.граничное':    { blockDoc: 'Граница подпроцесса',   variants: YES_NO },
         '.прерывающее':  { blockDoc: 'Прерывающее событие',  variants: YES_NO },
         '.роль':         { blockDoc: 'Роль-дорожка',         variants: roleValues },
         '.длительность': FREE_TEXT,
@@ -222,11 +311,16 @@ export const bpmnSuggestions = {
         { label: '.тип',         insert: '.тип ',         doc: 'Тип задачи' },
         { label: '.роль',        insert: '.роль ',        doc: 'Роль исполнителя' },
         { label: '.повторение',  insert: '.повторение ',  doc: 'Характер повторения' },
+        { label: '.кратность',   insert: '.кратность ',   doc: 'Мультиэкземпляр: число экземпляров (loopCardinality)' },
+        { label: '.условие-завершения', insert: '.условие-завершения ', doc: 'Мультиэкземпляр: условие завершения' },
+        { label: '.максимум',    insert: '.максимум ',    doc: 'Цикл: максимум итераций (loopMaximum)' },
+        { label: '.проверка',    insert: '.проверка ',    doc: 'Цикл: условие до или после итерации' },
         { label: '.вызывает',    insert: '.вызывает ',    doc: 'Вызываемый процесс (у .тип вызов)' },
         { label: '.компенсация', insert: '.компенсация ', doc: 'Задача-компенсатор' },
         { label: '.ид',          insert: '.ид ',          doc: 'Идентификатор (для ссылок)' },
         { label: '.имя',         insert: '.имя ',         doc: 'Подпись' },
         ...MESSAGE_FLOW_LINKS,
+        ...ASSOCIATION_LINKS,
         { label: 'событие',      insert: 'событие',      doc: 'Дочернее событие (в т.ч. граничное)' },
         { label: 'шлюз',         insert: 'шлюз',         doc: 'Дочерний шлюз' },
         { label: 'подпроцесс',   insert: 'подпроцесс',   doc: 'Дочерний подпроцесс' },
@@ -239,6 +333,10 @@ export const bpmnSuggestions = {
       values: {
         '.тип':         { blockDoc: 'Тип задачи',           variants: TASK_TYPES },
         '.повторение':  { blockDoc: 'Характер повторения',  variants: LOOPS },
+        '.кратность':   FREE_TEXT,
+        '.условие-завершения': FREE_TEXT,
+        '.максимум':    FREE_TEXT,
+        '.проверка':    { blockDoc: 'Проверка условия цикла', variants: LOOP_CHECKS },
         '.роль':        { blockDoc: 'Роль исполнителя',     variants: roleValues },
         '.вызывает':    { blockDoc: 'Вызываемый процесс',   variants: processRefValues },
         '.компенсация': { blockDoc: 'Задача-компенсатор',   variants: YES_NO },
@@ -280,19 +378,34 @@ export const bpmnSuggestions = {
     'подпроцесс': {
       blockDoc: 'Поля подпроцесса',
       variants: [
+        { label: '.тип',         insert: '.тип ',         doc: 'Вид подпроцесса: обычный/транзакция/ad-hoc/событийный' },
+        { label: '.метод',       insert: '.метод ',       doc: 'Транзакция: метод выполнения' },
+        { label: '.порядок',     insert: '.порядок ',     doc: 'Ad-hoc: порядок выполнения' },
         { label: '.роль',        insert: '.роль ',        doc: 'Роль-дорожка: в какой дорожке стоит узел' },
         { label: '.повторение',  insert: '.повторение ',  doc: 'Характер повторения' },
+        { label: '.кратность',   insert: '.кратность ',   doc: 'Мультиэкземпляр: число экземпляров (loopCardinality)' },
+        { label: '.условие-завершения', insert: '.условие-завершения ', doc: 'Мультиэкземпляр: условие завершения' },
+        { label: '.максимум',    insert: '.максимум ',    doc: 'Цикл: максимум итераций (loopMaximum)' },
+        { label: '.проверка',    insert: '.проверка ',    doc: 'Цикл: условие до или после итерации' },
         { label: '.компенсация', insert: '.компенсация ', doc: 'Подпроцесс-компенсатор' },
         { label: '.свернутый',   insert: '.свернутый ',   doc: 'Свёрнутый подпроцесс: одна фигура без содержимого' },
         { label: '.ид',          insert: '.ид ',          doc: 'Идентификатор' },
         { label: '.имя',         insert: '.имя ',         doc: 'Подпись' },
-        { label: 'событие',      insert: 'событие',      doc: 'Дочернее событие' },
+        ...ASSOCIATION_LINKS,
+        { label: 'событие',      insert: 'событие',      doc: 'Дочернее событие (`.граничное да` — граница подпроцесса)' },
         { label: 'задача',       insert: 'задача',       doc: 'Дочерняя задача' },
         { label: 'шлюз',         insert: 'шлюз',         doc: 'Дочерний шлюз' },
       ],
       values: {
+        '.тип':         { blockDoc: 'Вид подпроцесса',      variants: SUBPROCESS_TYPES },
+        '.метод':       { blockDoc: 'Метод транзакции',     variants: TRANSACTION_METHODS },
+        '.порядок':     { blockDoc: 'Порядок ad-hoc',       variants: ADHOC_ORDERS },
         '.роль':        { blockDoc: 'Роль-дорожка',          variants: roleValues },
         '.повторение':  { blockDoc: 'Характер повторения',    variants: LOOPS },
+        '.кратность':   FREE_TEXT,
+        '.условие-завершения': FREE_TEXT,
+        '.максимум':    FREE_TEXT,
+        '.проверка':    { blockDoc: 'Проверка условия цикла', variants: LOOP_CHECKS },
         '.компенсация': { blockDoc: 'Подпроцесс-компенсатор', variants: YES_NO },
         '.свернутый':   { blockDoc: 'Свёрнутый подпроцесс',   variants: YES_NO },
         '.ид':          FREE_TEXT,

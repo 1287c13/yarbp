@@ -38,6 +38,7 @@
   import { YarbpProtoConverter } from '../../src/js/converters/protobuf/converter.js';
   import { YarbpBPMNConverter, getLayoutStats, resetLayoutStats } from '../../src/js/converters/bpmn/converter.js';
 import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.js';
+import { recalculateDi } from '../../src/js/converters/bpmn/BpmnDiGenerator.js';
   import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
   import { YarbpOpenAPIConverter } from '../../src/js/converters/openapi/converter.js';
   import { YarbpJsonSchemaConverter } from '../../src/js/converters/json-schema/converter.js';
@@ -1227,6 +1228,191 @@ import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.
         warningsOf(eventGatewaySource).length === 0, JSON.stringify(warningsOf(eventGatewaySource)));
     }
   }
+
+  /* ------------------------------------------------------------------ */
+  /* 13a. B-16: целевой язык — всё, что рисует bpmn-js                   */
+  /*      Один кейс проверяет модель, XML и живой рендер: multiple,      */
+  /*      транзакция/ad-hoc/событийный подпроцесс, граничное событие     */
+  /*      подпроцесса, .связка/.компенсирует, детали повторения,         */
+  /*      параллельный событийный шлюз, пул-чёрный-ящик, childLaneSet,   */
+  /*      ассоциации и связь с идом пула.                                */
+  /* ------------------------------------------------------------------ */
+  let fullSource = '';
+  try {
+    fullSource = await fetchText('cases/bpmn_full_language.yarbp');
+  } catch (e) { /* ниже */ }
+
+  if (fullSource) {
+    const fullXml = new YarbpBPMNConverter(buildAST(fullSource).ast).convert();
+    const fullModel = buildModel(buildAST(fullSource).ast);
+    recalculateDi(fullModel);
+
+    const allNodes = [];
+    const walkNodes = (nodes) => {
+      for (const node of nodes || []) {
+        allNodes.push(node);
+        if (node.children && node.children.length) walkNodes(node.children);
+      }
+    };
+    for (const process of fullModel.processes) walkNodes(process.flowNodes);
+    const byName = new Map(allNodes.filter(node => node.name)
+      .map(node => [node.name, node]));
+
+    check('B-16: целевая разметка конвертируется без предупреждений',
+      warningsOf(fullSource).length === 0, JSON.stringify(warningsOf(fullSource)));
+
+    const transaction = byName.get('Оформить без резерва');
+    check('B-16: транзакция (.тип транзакция + .метод компенсация)',
+      !!transaction && transaction.tag === 'transaction' &&
+      transaction.method === '##Compensate',
+      transaction ? transaction.tag + '/' + transaction.method : 'нет узла');
+    check('B-16: XML транзакции с method',
+      /<bpmn:transaction [^>]*method="##Compensate"/.test(fullXml));
+
+    const adhoc = byName.get('Дослать документы');
+    check('B-16: ad-hoc подпроцесс (.порядок параллельно)',
+      !!adhoc && adhoc.tag === 'adHocSubProcess' && adhoc.ordering === 'Parallel',
+      adhoc ? adhoc.tag + '/' + adhoc.ordering : 'нет узла');
+    check('B-16: XML ad-hoc с ordering',
+      /<bpmn:adHocSubProcess [^>]*ordering="Parallel"/.test(fullXml));
+
+    const eventSub = byName.get('Обработать сбой');
+    check('B-16: событийный подпроцесс вне потока',
+      !!eventSub && eventSub.tag === 'subProcess' && eventSub.triggeredByEvent &&
+      eventSub.incoming.length === 0 && eventSub.outgoing.length === 0,
+      eventSub ? eventSub.tag + '/' + eventSub.incoming.length : 'нет узла');
+    check('B-16: XML событийного подпроцесса',
+      /<bpmn:subProcess [^>]*triggeredByEvent="true"/.test(fullXml));
+
+    const nonInterruptingStart = byName.get('Продление запрошено');
+    check('B-16: .прерывающее нет у старта — isInterrupting="false"',
+      !!nonInterruptingStart && nonInterruptingStart.isInterrupting === false,
+      nonInterruptingStart ? String(nonInterruptingStart.isInterrupting) : 'нет узла');
+    check('B-16: XML isInterrupting="false"',
+      /<bpmn:startEvent [^>]*isInterrupting="false"/.test(fullXml));
+
+    const boundary = byName.get('Отмена оформления');
+    check('B-16: .граничное да — событие прикреплено к подпроцессу',
+      !!boundary && boundary.tag === 'boundaryEvent' && !!transaction &&
+      boundary.attachedToRef === transaction.id &&
+      !!byName.get('Откатить оформление'),
+      boundary ? boundary.tag + '/' + boundary.attachedToRef : 'нет узла');
+    check('B-16: XML граничного события подпроцесса',
+      !!transaction && new RegExp('<bpmn:boundaryEvent [^>]*attachedToRef="' +
+        transaction.id + '"').test(fullXml));
+
+    const multiple = byName.get('Ждём оплату');
+    check('B-16: multiple — два определения и .срабатывание все',
+      !!multiple && multiple.eventDefinitions.length === 2 &&
+      multiple.parallelMultiple === true,
+      multiple ? multiple.eventDefinitions.map(d => d.definition).join('+') : 'нет узла');
+    check('B-16: XML multiple с parallelMultiple',
+      /<bpmn:intermediateCatchEvent [^>]*parallelMultiple="true"[\s\S]{0,600}<bpmn:messageEventDefinition \/>[\s\S]{0,200}<bpmn:timerEventDefinition \/>/
+        .test(fullXml));
+
+    const eventGateway = byName.get('Ждём действие');
+    check('B-16: параллельный событийный шлюз',
+      !!eventGateway && eventGateway.tag === 'eventBasedGateway' &&
+      eventGateway.eventGatewayType === 'Parallel',
+      eventGateway ? eventGateway.tag + '/' + eventGateway.eventGatewayType : 'нет узла');
+    check('B-16: XML eventGatewayType="Parallel"',
+      /<bpmn:eventBasedGateway [^>]*eventGatewayType="Parallel"/.test(fullXml));
+
+    const linkThrow = byName.get('Передать на склад');
+    check('B-16: .связка задаёт имя link-события',
+      !!linkThrow && linkThrow.eventDefinitions.length === 1 &&
+      linkThrow.eventDefinitions[0].body.linkName === 'На склад',
+      linkThrow ? JSON.stringify(linkThrow.eventDefinitions[0].body) : 'нет узла');
+    check('B-16: XML linkEventDefinition c именем',
+      fullXml.includes('<bpmn:linkEventDefinition name="На склад" />'));
+    const linkCatch = byName.get('На склад');
+    check('B-16: пара ссылок — бросающее + ловящее (по .направление)',
+      !!linkThrow && linkThrow.tag === 'intermediateThrowEvent' &&
+      !!linkCatch && linkCatch.tag === 'intermediateCatchEvent',
+      (linkThrow ? linkThrow.tag : '?') + ' / ' + (linkCatch ? linkCatch.tag : '?'));
+
+    const compensate = byName.get('Компенсировать бронь');
+    check('B-16: .компенсирует задаёт activityRef',
+      !!compensate && compensate.eventDefinitions.length === 1 &&
+      compensate.eventDefinitions[0].body.activityRef === 'Бронь',
+      compensate ? JSON.stringify(compensate.eventDefinitions[0].body) : 'нет узла');
+    check('B-16: XML compensateEventDefinition activityRef',
+      /<bpmn:compensateEventDefinition activityRef="Бронь" \/>/.test(fullXml));
+
+    const multiLoop = byName.get('Зарезервировать товар');
+    check('B-16: кратность и условие завершения мультиэкземпляра',
+      !!multiLoop && multiLoop.loopCharacteristics &&
+      multiLoop.loopCharacteristics.cardinality === '3' &&
+      /все строки зарезервированы/.test(multiLoop.loopCharacteristics.completionCondition || ''),
+      multiLoop ? JSON.stringify(multiLoop.loopCharacteristics) : 'нет узла');
+    check('B-16: XML loopCardinality и completionCondition',
+      /<bpmn:loopCardinality xsi:type="bpmn:tFormalExpression">3<\/bpmn:loopCardinality>/
+        .test(fullXml) &&
+      /<bpmn:completionCondition xsi:type="bpmn:tFormalExpression">все строки зарезервированы<\/bpmn:completionCondition>/
+        .test(fullXml));
+
+    const standardLoop = byName.get('Вернуть резерв');
+    check('B-16: цикл — максимум и проверка до',
+      !!standardLoop && standardLoop.loopCharacteristics &&
+      standardLoop.loopCharacteristics.testBefore === true &&
+      standardLoop.loopCharacteristics.maximum === '5',
+      standardLoop ? JSON.stringify(standardLoop.loopCharacteristics) : 'нет узла');
+    check('B-16: XML standardLoopCharacteristics testBefore/loopMaximum',
+      fullXml.includes('<bpmn:standardLoopCharacteristics testBefore="true" loopMaximum="5" />'));
+
+    const blackBoxes = (fullModel.collaboration
+      ? fullModel.collaboration.participants : []).filter(p => !p.processRef);
+    check('B-16: пул-чёрный-ящик — участник без processRef',
+      blackBoxes.length === 2, JSON.stringify(blackBoxes.map(p => p.name)));
+    check('B-16: XML пула без processRef',
+      /<bpmn:participant id="Participant_Client" name="Клиент" \/>/.test(fullXml));
+
+    check('B-16: связь с идом пула',
+      /<bpmn:messageFlow [^>]*targetRef="Participant_Client"/.test(fullXml) &&
+      /<bpmn:messageFlow [^>]*sourceRef="Participant_Bank"/.test(fullXml));
+
+    const laneProcess = fullModel.processes[0];
+    const laneRoot = laneProcess && laneProcess.laneRoots[0];
+    check('B-16: ..дорожки — вложенные дорожки (childLaneSet)',
+      !!laneRoot && laneRoot.children.length === 2 &&
+      laneProcess.lanes.length === 3,
+      laneRoot ? laneRoot.children.map(l => l.name).join(', ') : 'нет дерева');
+    check('B-16: XML childLaneSet и рамка дорожки-группы',
+      /<bpmn:childLaneSet id="[^"]+">/.test(fullXml) &&
+      !!laneRoot && !!laneRoot.bounds &&
+      fullXml.includes(`id="${laneRoot.id}_di"`),
+      laneRoot ? JSON.stringify(laneRoot.bounds) : 'нет рамки');
+
+    const association = laneProcess && laneProcess.associations[0];
+    check('B-16: ассоциация внутри процесса',
+      !!association && association.direction === 'One' &&
+      association.targetRef === 'Проверка' && !!association.waypoints,
+      association ? association.sourceRef + '→' + association.targetRef : 'нет ассоциации');
+    check('B-16: XML bpmn:association',
+      /<bpmn:association [^>]*associationDirection="One"[^>]*targetRef="Проверка" \/>/
+        .test(fullXml));
+
+    // Живой рендер: XML обязан пройти importXML, иначе все атрибуты выше —
+    // только строчки, которых bpmn-js не понимает.
+    const fullHost = document.createElement('div');
+    fullHost.className = 'bpmn-diagram';
+    fullHost.style.width = '640px';
+    fullHost.style.height = '480px';
+    renderPane.append(fullHost);
+    const fullDiagram = new BpmnDiagram(fullHost);
+    let fullRenderError = null;
+    try {
+      await fullDiagram.show(fullXml);
+    } catch (error) {
+      fullRenderError = error;
+    }
+    check('B-16: целевая схема проходит importXML и рисуется',
+      fullRenderError === null && !!fullHost.querySelector('.bjs-container'),
+      String(fullRenderError) + ' / ' + fullHost.innerHTML.slice(0, 120));
+    fullDiagram.destroy();
+    fullHost.remove();
+  }
+
 
   /* ------------------------------------------------------------------ */
   /* 14. B-5: данные — дедупликация, ioSpecification, входные связи      */

@@ -400,6 +400,50 @@ check('стенд: поле ввода и меню подсказок созда
     eventLabels.includes('отмена') && eventLabels.includes('таймер'),
     eventLabels.join(' | '));
 
+  const multipleEventLabels = bpmnSuggest(
+    '! как бпмн\nпроцесс = П\n  событие = Ждём .тип сообщение .срабатывание ');
+  check('BPMN: «.срабатывание» — любое или все (без флагов да/нет)',
+    multipleEventLabels.includes('любое') && multipleEventLabels.includes('все'),
+    multipleEventLabels.join(' | '));
+
+  const subprocessTypeLabels = bpmnSuggest(
+    '! как бпмн\nпроцесс = П\n  подпроцесс = Шаг .тип ');
+  check('BPMN: «.тип» подпроцесса — транзакция/ад-хок/событийный',
+    subprocessTypeLabels.includes('транзакция') &&
+    subprocessTypeLabels.includes('ад-хок') &&
+    subprocessTypeLabels.includes('событийный'),
+    subprocessTypeLabels.join(' | '));
+
+  const subprocessKeyLabels = bpmnSuggestions.nodes['подпроцесс'].variants
+    .map(item => item.label);
+  check('BPMN: у подпроцесса есть .метод/.порядок/.кратность',
+    subprocessKeyLabels.includes('.метод') && subprocessKeyLabels.includes('.порядок') &&
+    subprocessKeyLabels.includes('.кратность') && subprocessKeyLabels.includes('.проверка'),
+    subprocessKeyLabels.join(' | '));
+
+  const eventKeyLabels = bpmnSuggestions.nodes['событие'].variants
+    .map(item => item.label);
+  check('BPMN: у события есть .граничное/.связка/.компенсирует',
+    eventKeyLabels.includes('.граничное') && eventKeyLabels.includes('.связка') &&
+    eventKeyLabels.includes('.компенсирует') && eventKeyLabels.includes('.срабатывание'),
+    eventKeyLabels.join(' | '));
+
+  const loopCheckLabels = bpmnSuggest(
+    '! как бпмн\nпроцесс = П\n  задача = Шаг .повторение цикл .проверка ');
+  check('BPMN: «.проверка» цикла — до или после',
+    loopCheckLabels.includes('до') && loopCheckLabels.includes('после'),
+    loopCheckLabels.join(' | '));
+
+  const gatewayParallelLabels = bpmnSuggest(
+    '! как бпмн\nпроцесс = П\n  шлюз = Ветка .тип ');
+  check('BPMN: «.тип» шлюза — включая событийный-параллельный',
+    gatewayParallelLabels.includes('событийный-параллельный'),
+    gatewayParallelLabels.join(' | '));
+
+  const rootLabels = bpmnSuggest('! как бпмн\n');
+  check('BPMN: на верхнем уровне предлагается пул-чёрный-ящик',
+    rootLabels.includes('пул'), rootLabels.join(' | '));
+
   const roleLabels = bpmnSuggest([
     '! как бпмн',
     'процесс = Заказ',

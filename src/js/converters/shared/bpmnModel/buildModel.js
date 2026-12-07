@@ -13,7 +13,10 @@ import {
 } from './utils.js';
 import {
   TASK_TAG_MAP, DEFAULT_TASK_TAG,
-  GATEWAY_TAG_MAP, DEFAULT_GATEWAY_TAG,
+  GATEWAY_TAG_MAP, DEFAULT_GATEWAY_TAG, EVENT_GATEWAY_TYPE,
+  SUBPROCESS_TYPE_MAP, DEFAULT_SUBPROCESS_TYPE, SUBPROCESS_TYPE_ALIASES,
+  TRANSACTION_METHOD_MAP, ADHOC_ORDER_MAP,
+  MULTIPLE_TRIGGER, LOOP_CHECK,
   EVENT_DEFINITION_MAP, CATCH_EVENT_DEFINITIONS, EVENT_DIRECTION,
   EVENT_DETAIL_KEYS, EVENT_REF_KEYS,
   LOCATION, LOOP, ARTIFACT_OFFSETS,
@@ -45,6 +48,14 @@ function isFlagOn(value) {
 
 function isFlagOff(value) {
   return value === false || value === 'нет' || value === 'no';
+}
+
+// Все значения ключа по порядку (`resolveEventDefinitions` собирает так
+// повторные `.тип`: одно событие — несколько определений).
+function childValues(node, key) {
+  return (node.children || [])
+    .filter(child => child.nodeType === nodeTypes.MEANING && child.key === key)
+    .map(child => child.value);
 }
 
 /**
@@ -99,12 +110,17 @@ export function buildModel(ast, options = {}) {
 
   const topMeans = (ast.children || []).filter(n => n.nodeType === nodeTypes.MEANING);
   const processNodes = topMeans.filter(n => n.key === 'процесс');
+  // Пул-чёрный-ящик: участник без процесса. На него ссылается message flow
+  // (`связь = --> <ид пула>`), а внутри рисовать нечего — только рамка с именем.
+  const poolNodes = topMeans.filter(n => n.key === 'пул');
 
   for (const pNode of processNodes) {
     const proc = buildProcess(pNode, ctx);
     pruneEmptyLanes(proc, ctx);
     definitions.processes.push(proc);
   }
+
+  const blackBoxes = poolNodes.map(pNode => buildBlackBoxPool(pNode, ctx));
 
   definitions.rootElements = ctx.rootElements;
 
@@ -129,7 +145,7 @@ export function buildModel(ast, options = {}) {
   // следствие того, что в процессе завели дорожки или артефакты. Раньше
   // collaboration появлялся только при 2+ процессах или артефактах, и схема
   // без дорожек рисовалась «голыми» фигурами без рамки.
-  const needsCollab = definitions.processes.length > 0;
+  const needsCollab = definitions.processes.length > 0 || blackBoxes.length > 0;
 
   if (needsCollab) {
     const collab = new BpmnCollaboration();
@@ -139,6 +155,7 @@ export function buildModel(ast, options = {}) {
         ctx.idGen.next('Participant'), proc.poolName || proc.name, proc.id);
       collab.participants.push(participant);
     }
+    collab.participants.push(...blackBoxes);
     collab.textAnnotations = allTextAnnotations;
     collab.associations    = allAssociations;
     collab.messageFlows    = allMessageFlows;
@@ -151,26 +168,57 @@ export function buildModel(ast, options = {}) {
   return definitions;
 }
 
+// Пул-чёрный-ящик объявляется на верхнем уровне: `пул = Клиент .ид Pool_Client`.
+// У него нет процесса, только имя и явный id, на который ссылается `связь`.
+function buildBlackBoxPool(node, ctx) {
+  const name = nodeName(node);
+  const id = extractExplicitId(node) || ctx.idGen.next('Participant');
+  if (ctx.nodesById.has(id)) {
+    warn(ctx, node, 'идентификатор «' + id + '» уже занят — пул перезаписан');
+  }
+  const participant = new BpmnParticipant(id, name, null);
+  ctx.nodesById.set(id, { id, tag: 'participant', participant });
+  return participant;
+}
+
+
 // Дорожка без участников — след роли, объявленной только внутри подпроцесса:
 // её узлы лежат в рамке подпроцесса, а не в полосе пула. Пустая полоса на
 // картинке — мусор (тонкая лента в 9 px), поэтому выкидываем её и объясняем:
 // чтобы полоса была, роль надо объявить и на внешнем уровне.
 function pruneEmptyLanes(process, ctx) {
-  if (!process.lanes.length) return;
+  if (!process.lanes.length && !process.laneRoots.length) return;
 
-  const kept = [];
-  for (const lane of process.lanes) {
-    if (lane.flowNodeRefs.length) {
-      kept.push(lane);
-      continue;
+  const pruneLane = (lane) => {
+    if (!lane.children.length) {
+      if (lane.flowNodeRefs.length) return lane;
+      warn(ctx, process,
+        'дорожка «' + (lane.name || lane.id) + '» не рисуется: роль объявлена ' +
+        'только внутри подпроцесса — на внешнем уровне её нужно указать заново');
+      return null;
     }
-    warn(ctx, process,
-      'дорожка «' + (lane.name || lane.id) + '» не рисуется: роль объявлена ' +
-      'только внутри подпроцесса — на внешнем уровне её нужно указать заново');
-  }
+    lane.children = lane.children.map(pruneLane).filter(Boolean);
+    return lane.children.length ? lane : null;
+  };
 
-  process.lanes = kept;
-  if (!kept.length) process.laneSetId = null;
+  const roots = process.laneRoots.length ? process.laneRoots : process.lanes;
+  process.laneRoots = roots.map(pruneLane).filter(Boolean);
+  process.lanes = collectLaneLeaves(process.laneRoots);
+  if (!process.lanes.length) process.laneSetId = null;
+}
+
+
+function collectLaneLeaves(lanes) {
+  const leaves = [];
+  const walk = (lane) => {
+    if (!lane.children.length) {
+      leaves.push(lane);
+      return;
+    }
+    for (const child of lane.children) walk(child);
+  };
+  for (const lane of lanes) walk(lane);
+  return leaves;
 }
 
 // Проверки «а схема получилась осмысленной» (B-1).
@@ -182,7 +230,9 @@ function validateModel(definitions, ctx) {
         'в процессе «' + (process.name || process.id) + '» нет стартового события');
     }
 
-    checkIncoming(process.flowNodes, ctx);
+    checkIncoming(process.flowNodes, ctx, null);
+    validateAssociations(process, ctx);
+    validateCompensations(process.flowNodes, ctx);
   }
 
   if (definitions.collaboration) {
@@ -216,14 +266,91 @@ function validateModel(definitions, ctx) {
   }
 }
 
-function checkIncoming(nodes, ctx) {
+function checkIncoming(nodes, ctx, containerTag) {
   for (const node of nodes || []) {
-    if (node.tag !== 'startEvent' && node.tag !== 'boundaryEvent' && !node.incoming.length) {
+    // Событийный подпроцесс по BPMN живёт вне потока: входящего у него нет.
+    // Активности ad-hoc подпроцесса тоже не связаны потоком — порядок у них
+    // свободный, и «нет входящего» здесь норма, а не ошибка разметки.
+    if (node.tag !== 'startEvent' && node.tag !== 'boundaryEvent' &&
+        !node.triggeredByEvent && containerTag !== 'adHocSubProcess' &&
+        !node.incoming.length) {
       warn(ctx, node, 'у узла «' + (node.name || node.tag) + '» нет входящего потока');
     }
 
     if (Array.isArray(node.children) && node.children.length) {
-      checkIncoming(node.children, ctx);
+      checkIncoming(node.children, ctx, node.tag);
+    }
+  }
+}
+
+
+function collectNodeIds(nodes, target) {
+  for (const node of nodes || []) {
+    target.add(node.id);
+    if (Array.isArray(node.children) && node.children.length) {
+      collectNodeIds(node.children, target);
+    }
+  }
+}
+
+
+// Ассоциация соединяет элементы ОДНОГО процесса: ссылки проверяем по факту,
+// когда все узлы уже собраны (`.ассоциация --> цель` может стоять раньше цели).
+function validateAssociations(process, ctx) {
+  if (!process.associations.length) return;
+
+  const ids = new Set();
+  collectNodeIds(process.flowNodes, ids);
+
+  const kept = [];
+  for (const assoc of process.associations) {
+    if (!ctx.nodesById.has(assoc.sourceRef) || !ctx.nodesById.has(assoc.targetRef)) {
+      warn(ctx, assoc, 'ассоциация ссылается на неизвестный узел: ' +
+        assoc.sourceRef + ' → ' + assoc.targetRef);
+      continue;
+    }
+    if (assoc.sourceRef === assoc.targetRef) {
+      warn(ctx, assoc, 'ассоциация соединяет узел с самим собой — пропущена');
+      continue;
+    }
+    if (!ids.has(assoc.sourceRef) || !ids.has(assoc.targetRef)) {
+      warn(ctx, assoc, 'ассоциация соединяет узлы разных процессов: ' +
+        'по BPMN она живёт внутри одного процесса — пропущена');
+      continue;
+    }
+    kept.push(assoc);
+  }
+  process.associations = kept;
+}
+
+
+// `.компенсирует <ид>` обязан указывать на активность этого процесса.
+function validateCompensations(nodes, ctx) {
+  for (const node of nodes || []) {
+    for (const definition of node.eventDefinitions || []) {
+      const ref = definition.body && definition.body.activityRef;
+      if (!ref) continue;
+
+      const target = ctx.nodesById.get(ref);
+      if (!target) {
+        warn(ctx, node, 'компенсация ссылается на неизвестную активность «' + ref + '»');
+        continue;
+      }
+      if (target === node) {
+        warn(ctx, node, 'компенсация ссылается на само событие — activityRef пропущен');
+        delete definition.body.activityRef;
+        continue;
+      }
+      const isActivity = target.tag && !String(target.tag).includes('Event') &&
+        !String(target.tag).includes('Gateway');
+      if (!isActivity) {
+        warn(ctx, node, 'компенсация ссылается на «' + (target.name || ref) +
+          '», а это не активность');
+      }
+    }
+
+    if (Array.isArray(node.children) && node.children.length) {
+      validateCompensations(node.children, ctx);
     }
   }
 }
@@ -251,7 +378,14 @@ function buildProcess(node, ctx) {
 
   // Дорожки появляются по мере первого упоминания роли в `.роль`: отдельного
   // блока `..роли` больше нет — список ролей и есть порядок дорожек.
-  const laneState = { current: null };
+  //
+  // `..дорожки` задаёт дерево заранее: вложенная `роль` — дочерняя дорожка,
+  // листья получают узлы по `.роль`, а в XML уходят `childLaneSet`.
+  const lanesNode = children.find(c => c.key === 'дорожки');
+  const laneState = {
+    current: null,
+    byName: lanesNode ? buildLaneTree(process, lanesNode, ctx) : null,
+  };
 
   buildChainOfNodes(children, ctx, process, {
     isFirst: true,
@@ -259,6 +393,51 @@ function buildProcess(node, ctx) {
   });
 
   return process;
+}
+
+
+/**
+ * Дерево дорожек из `..дорожки`: `роль = <имя>` верхнего уровня и вложенные
+ * `роль` — поддорожки. Возвращает карту `имя → лист` для `.роль` узлов;
+ * полосы раскладки строятся по листьям (`process.lanes`).
+ */
+function buildLaneTree(process, node, ctx) {
+  const byName = new Map();
+
+  const makeLane = (roleNode, parent) => {
+    const name = String(nodeName(roleNode) || '').trim();
+    if (!name) {
+      warn(ctx, roleNode, 'у дорожки нет имени — пропущена');
+      return null;
+    }
+    if (byName.has(name)) {
+      warn(ctx, roleNode, 'дорожка «' + name + '» объявлена дважды — взята первая');
+      return byName.get(name);
+    }
+
+    const id = extractExplicitId(roleNode) || ctx.idGen.next('Lane');
+    const lane = new BpmnLane(id, name);
+    byName.set(name, lane);
+
+    if (parent) parent.children.push(lane);
+    else process.laneRoots.push(lane);
+
+    const nested = (roleNode.children || [])
+      .filter(c => c.nodeType === nodeTypes.MEANING && c.key === 'роль');
+    for (const child of nested) makeLane(child, lane);
+
+    if (!lane.children.length) process.lanes.push(lane);
+    return lane;
+  };
+
+  const roots = (node.children || [])
+    .filter(c => c.nodeType === nodeTypes.MEANING && c.key === 'роль');
+  for (const roleNode of roots) makeLane(roleNode, null);
+
+  if (process.laneRoots.length && !process.laneSetId) {
+    process.laneSetId = ctx.idGen.next('LaneSet');
+  }
+  return byName;
 }
 
 
@@ -273,6 +452,8 @@ function buildChainOfNodes(nodes, ctx, process, opts) {
 
   for (const node of nodes) {
     if (!isFlowNode(node)) continue;
+    // `..дорожки` — объявление полос, а не узел потока.
+    if (node.key === 'дорожки') continue;
     index += 1;
 
     if (!KNOWN_NODE_KEYS.has(node.key)) {
@@ -287,10 +468,19 @@ function buildChainOfNodes(nodes, ctx, process, opts) {
       // явного `.расположение конец` оставалось промежуточным бросающим, на
       // него не вёл ни один поток, и раскладка ставила его в клетку старта.
       isLast: index === lastIndex,
+      // Ветки событийного шлюза — ловящие события, а не конец процесса.
+      noAutoEnd: !!opts.noAutoEnd,
       laneState: opts.laneState,
       container: opts.container || process,
     });
     if (!built) continue;
+
+    // Событийный подпроцесс стоит вне потока: к нему и от него не идёт
+    // sequence flow, поэтому цепочку он не продолжает и `first` не снимает.
+    if (built.standalone) {
+      if (!head) head = built.head;
+      continue;
+    }
 
     first = false;
 
@@ -328,7 +518,7 @@ function buildEvent(node, ctx, process, opts) {
   const location   = childValue(node, 'расположение');
   const direction  = childValue(node, 'направление');
 
-  const { definition, body } = resolveEventDefinition(node, ctx);
+  const { definitions: eventDefs, parallelMultiple } = resolveEventDefinitions(node, ctx);
 
   const childFlow = (node.children || []).filter(isFlowNode);
 
@@ -337,22 +527,32 @@ function buildEvent(node, ctx, process, opts) {
     tag = 'endEvent';
   } else if (opts.isFirst && location !== LOCATION.INTERMEDIATE) {
     tag = 'startEvent';
-  } else if (opts.isLast && !childFlow.length && location !== LOCATION.INTERMEDIATE) {
+  } else if (opts.isLast && !opts.noAutoEnd && !childFlow.length &&
+             location !== LOCATION.INTERMEDIATE) {
     // Последнее событие цепочки и есть конец процесса: за ним ничего нет,
     // исходящих потоков быть не может. Явное `.расположение конец` при этом
     // не обязательно — раньше без него событие становилось промежуточным,
     // оставалось без входящего потока и рисовалось в клетке старта.
     tag = 'endEvent';
   } else {
+    // Ловящее — если так сказано явно или ВСЕ определения ловящие (несколько
+    // `.тип` на одном событии). Смесь ловящего и бросающего тегом не
+    // выразить: остаётся бросающее, а конвертер предупредит.
+    const allCatchable = eventDefs.length > 0 &&
+      eventDefs.every(item => CATCH_EVENT_DEFINITIONS.has(item.definition));
     const catching = direction === EVENT_DIRECTION.CATCH
-      || (direction !== EVENT_DIRECTION.THROW && CATCH_EVENT_DEFINITIONS.has(definition));
+      || (direction !== EVENT_DIRECTION.THROW && allCatchable);
     tag = catching ? 'intermediateCatchEvent' : 'intermediateThrowEvent';
   }
 
   const id = explicitId || ctx.idGen.next(idPrefixForEvent(tag));
   const self = new BpmnFlowNode({ id, tag, name });
-  self.eventDefinition = definition;
-  self.eventDefinitionBody = body;
+  self.eventDefinitions = eventDefs;
+  self.parallelMultiple = parallelMultiple;
+  // Старт событийного подпроцесса: `.прерывающее нет` → isInterrupting="false".
+  if (tag === 'startEvent' && opts.container && opts.container.triggeredByEvent) {
+    if (isFlagOff(childValue(node, 'прерывающее'))) self.isInterrupting = false;
+  }
   self.bounds = readBounds(node);
   self.position = node.position;
   applyRole(node, ctx, process, opts);
@@ -383,21 +583,33 @@ function buildEvent(node, ctx, process, opts) {
   };
 }
 
-// Определение события и его тело. `.тип` главнее — он и даёт имя элемента
-// (`messageEventDefinition` и т.п.). Ключи тела (`.длительность`, `.сообщение`…)
-// подразумевают определение сами: короткая запись без промаха мимо типа.
-function resolveEventDefinition(node, ctx) {
-  const typeValue = childValue(node, 'тип');
+// Определения события и их тела. Повторный `.тип` даёт несколько определений
+// (multiple event); `.срабатывание все` — parallelMultiple. Ключи тела
+// (`.длительность`, `.сообщение`…) подразумевают определение сами: короткая
+// запись без промаха мимо типа.
+function resolveEventDefinitions(node, ctx) {
+  const result = [];
 
-  let definition = null;
-  if (typeValue !== null) {
-    definition = EVENT_DEFINITION_MAP[typeValue] || null;
+  const addDefinition = (definition) => {
+    let item = result.find(entry => entry.definition === definition);
+    if (!item) {
+      item = { definition, body: {} };
+      result.push(item);
+    }
+    return item;
+  };
+
+  for (const raw of childValues(node, 'тип')) {
+    if (raw === null || String(raw).trim() === '') continue;
+    const typeValue = String(raw).trim();
+    const definition = EVENT_DEFINITION_MAP[typeValue] || null;
     if (!definition) {
       warn(ctx, node, 'неизвестный тип события «' + typeValue + '» — без определения');
+      continue;
     }
+    addDefinition(definition);
   }
 
-  const body = {};
   const details = [];
 
   for (const [key, spec] of Object.entries(EVENT_DETAIL_KEYS)) {
@@ -415,34 +627,74 @@ function resolveEventDefinition(node, ctx) {
     });
   }
 
-  if (!details.length) return { definition, body };
-
-  if (!definition) {
-    definition = details[0].definition;
-    const others = details.filter(item => item.definition !== definition);
-    if (others.length) {
-      warn(ctx, node, 'одно событие — одно определение: ключи ' + keysOf(others) +
-        ' требуют другого типа, они не учтены');
-    }
-  } else {
-    const mismatch = details.filter(item => item.definition !== definition);
-    if (mismatch.length) {
-      warn(ctx, node, 'ключи ' + keysOf(mismatch) +
-        ' не относятся к определению «' + definition + '» — взят .тип');
-    }
+  // Ни одного `.тип`, но есть тело — определение берём из него, как раньше.
+  if (!result.length && details.length) {
+    addDefinition(details[0].definition);
   }
 
-  // Объявления заводим только для того, что действительно попало в определение:
-  // иначе на противоречии в definitions остаётся сирота, на которую никто не
-  // ссылается, — а `.сообщение` при `.тип таймер` это ровно тот случай.
+  const declared = result.map(item => item.definition);
+
   for (const item of details) {
-    if (item.definition !== definition) continue;
-    body[item.kind] = item.spec
+    if (!declared.includes(item.definition)) {
+      warn(ctx, node, 'ключи ' + keysOf([item]) +
+        ' не относятся к определению события — пропущены (есть: ' +
+        declared.join(', ') + ')');
+      continue;
+    }
+    const target = result.find(entry => entry.definition === item.definition);
+    target.body[item.kind] = item.spec
       ? { id: resolveRootElement(ctx, item.spec, item.value), name: item.value }
       : item.value;
   }
 
-  return { definition, body };
+  // Ссылочное событие: пара «источник → цель» связывается по имени `.связка`.
+  const link = result.find(item => item.definition === 'linkEventDefinition');
+  if (link) {
+    const linkValue = childValue(node, 'связка');
+    if (linkValue !== null && String(linkValue).trim() !== '') {
+      link.body.linkName = String(linkValue).trim();
+    }
+  } else if (childValue(node, 'связка') !== null) {
+    warn(ctx, node, '«.связка» работает только у события-ссылки (.тип ссылка) — здесь пропущено');
+  }
+
+  // Компенсация: `activityRef` — какую активность компенсируем.
+  const compensate = result.find(item => item.definition === 'compensateEventDefinition');
+  if (compensate) {
+    const refValue = childValue(node, 'компенсирует');
+    if (refValue !== null && String(refValue).trim() !== '') {
+      compensate.body.activityRef = String(refValue).trim();
+    }
+  } else if (childValue(node, 'компенсирует') !== null) {
+    warn(ctx, node, '«.компенсирует» работает только у события-компенсации (.тип компенсация)');
+  }
+
+  // `.срабатывание` — только у множественного события (два и более `.тип`):
+  // `все` → parallelMultiple (И), `любое` → multiple (ИЛИ, по умолчанию).
+  let parallelMultiple = false;
+  const trigger = childValue(node, 'срабатывание');
+  if (trigger !== null && String(trigger).trim() !== '') {
+    const text = String(trigger).trim();
+    if (text === MULTIPLE_TRIGGER.ALL) parallelMultiple = true;
+    else if (text !== MULTIPLE_TRIGGER.ANY) {
+      warn(ctx, node, 'неизвестное .срабатывание «' + text +
+        '»: допустимо ' + MULTIPLE_TRIGGER.ANY + ' или ' + MULTIPLE_TRIGGER.ALL);
+    }
+    if (result.length < 2) {
+      warn(ctx, node, '«.срабатывание» имеет смысл при двух и более .тип — ' +
+        'у события одно определение');
+    }
+  }
+
+  if (result.length > 1) {
+    const catchable = result.filter(item => CATCH_EVENT_DEFINITIONS.has(item.definition));
+    if (catchable.length && catchable.length !== result.length) {
+      warn(ctx, node, 'в одном событии смешаны ловящие и бросающие определения — ' +
+        'тег выбран по правилам направления');
+    }
+  }
+
+  return { definitions: result, parallelMultiple };
 }
 
 function keysOf(items) {
@@ -495,11 +747,29 @@ function applyRole(node, ctx, process, opts) {
   const name = String(roleValue).trim();
   if (!name) return;
 
-  let lane = process.lanes.find(item => item.name === name);
-  if (!lane) {
-    lane = new BpmnLane(ctx.idGen.next('Lane'), name);
-    process.lanes.push(lane);
-    if (!process.laneSetId) process.laneSetId = ctx.idGen.next('LaneSet');
+  let lane;
+  if (laneState.byName) {
+    // Дерево `..дорожки` объявлено: роль — это лист дерева. Незнакомая роль
+    // не теряется: дорожка добавляется в конец, но пользователь получает
+    // предупреждение (опечатка иначе молча меняла картинку).
+    lane = laneState.byName.get(name);
+    if (!lane) {
+      warn(ctx, node, 'роль «' + name + '» не объявлена в ..дорожки — ' +
+        'дорожка добавлена в конец');
+      lane = new BpmnLane(ctx.idGen.next('Lane'), name);
+      process.laneRoots.push(lane);
+      process.lanes.push(lane);
+      laneState.byName.set(name, lane);
+      if (!process.laneSetId) process.laneSetId = ctx.idGen.next('LaneSet');
+    }
+  } else {
+    lane = process.lanes.find(item => item.name === name);
+    if (!lane) {
+      lane = new BpmnLane(ctx.idGen.next('Lane'), name);
+      process.lanes.push(lane);
+      process.laneRoots.push(lane);
+      if (!process.laneSetId) process.laneSetId = ctx.idGen.next('LaneSet');
+    }
   }
 
   laneState.current = lane;
@@ -529,7 +799,7 @@ function buildTask(node, ctx, process, opts) {
   const self = new BpmnFlowNode({ id, tag, name });
   self.bounds = readBounds(node);
   self.position = node.position;
-  self.loopCharacteristics = readLoopCharacteristics(node);
+  self.loopCharacteristics = readLoopCharacteristics(node, ctx);
   // Активность-компенсатор: её вызывает компенсирующее событие (BPMN `isForCompensation`).
   if (isFlagOn(childValue(node, 'компенсация'))) self.isForCompensation = true;
 
@@ -552,6 +822,7 @@ function buildTask(node, ctx, process, opts) {
 
   const branches = buildBoundaryBranches(node, self, ctx, process, opts);
   buildArtifacts(node, self, ctx, process, opts);
+  buildNodeAssociations(node, self, ctx, process);
 
   const children = (node.children || []).filter(isFlowNode);
   if (!children.length) {
@@ -591,12 +862,105 @@ function buildTask(node, ctx, process, opts) {
   };
 }
 
-function readLoopCharacteristics(node) {
-  const value = childValue(node, 'повторение');
-  if (value === LOOP.PARALLEL)   return 'multiInstanceParallel';
-  if (value === LOOP.SEQUENTIAL) return 'multiInstanceSequential';
-  if (value === LOOP.STANDARD)   return 'standardLoop';
-  return null;
+function readLoopCharacteristics(node, ctx) {
+  const rawValue = childValue(node, 'повторение');
+  let kind = null;
+  if (rawValue === LOOP.PARALLEL)        kind = 'multiInstanceParallel';
+  else if (rawValue === LOOP.SEQUENTIAL) kind = 'multiInstanceSequential';
+  else if (rawValue === LOOP.STANDARD)   kind = 'standardLoop';
+  else if (rawValue !== null && String(rawValue).trim() !== '') {
+    warn(ctx, node, 'неизвестное .повторение «' + rawValue + '»: допустимо ' +
+      LOOP.PARALLEL + ', ' + LOOP.SEQUENTIAL + ', ' + LOOP.STANDARD);
+  }
+
+  const cardinality = childValue(node, 'кратность');
+  const completion  = childValue(node, 'условие-завершения');
+  const maximum     = childValue(node, 'максимум');
+  const check       = childValue(node, 'проверка');
+
+  const hasDetails = [cardinality, completion, maximum, check]
+    .some(value => value !== null && String(value).trim() !== '');
+
+  if (!kind) {
+    if (hasDetails) {
+      warn(ctx, node, 'детали повторения (.кратность/.условие-завершения/' +
+        '.максимум/.проверка) без .повторение — пропущены');
+    }
+    return null;
+  }
+
+  const result = { kind, isSequential: kind === 'multiInstanceSequential' };
+
+  const readPositiveInt = (value, key) => {
+    if (value === null || String(value).trim() === '') return null;
+    const text = String(value).trim();
+    if (!/^\d+$/.test(text) || Number(text) <= 0) {
+      warn(ctx, node, '«.' + key + '» должно быть целым положительным числом — пропущено');
+      return null;
+    }
+    return text;
+  };
+
+  if (kind === 'standardLoop') {
+    if (cardinality !== null || completion !== null) {
+      warn(ctx, node, '«.кратность» и «.условие-завершения» относятся к ' +
+        'мультиэкземпляру (.повторение ' + LOOP.PARALLEL + '/' +
+        LOOP.SEQUENTIAL + ') — пропущены');
+    }
+    result.maximum = readPositiveInt(maximum, 'максимум');
+    if (check !== null && String(check).trim() !== '') {
+      const text = String(check).trim();
+      if (text === LOOP_CHECK.BEFORE) result.testBefore = true;
+      else if (text === LOOP_CHECK.AFTER) result.testBefore = false;
+      else {
+        warn(ctx, node, 'неизвестное .проверка «' + text + '»: допустимо ' +
+          LOOP_CHECK.BEFORE + ' или ' + LOOP_CHECK.AFTER);
+      }
+    }
+    return result;
+  }
+
+  if (maximum !== null || check !== null) {
+    warn(ctx, node, '«.максимум» и «.проверка» относятся к циклу (.повторение ' +
+      LOOP.STANDARD + ') — пропущены');
+  }
+  result.cardinality = readPositiveInt(cardinality, 'кратность');
+  if (completion !== null && String(completion).trim() !== '') {
+    result.completionCondition = String(completion).trim();
+  }
+  return result;
+}
+
+
+// Ассоциация между узлами процесса: `ассоциация = --> <ид>` (к цели),
+// `<-- <ид>` (от узла) или `-- <ид>` (без направления). В отличие от `связь`
+// (message flow между пулами) живёт внутри процесса и соединяет его элементы.
+function buildNodeAssociations(node, owner, ctx, process) {
+  const items = (node.children || [])
+    .filter(c => c.nodeType === nodeTypes.MEANING && c.key === 'ассоциация');
+
+  for (const item of items) {
+    const value = String(item.value || '').trim();
+    const match = value.match(/^(-->|<--|--)\s+(.+)$/);
+    if (!match) {
+      warn(ctx, item, 'ассоциация «' + (value || '—') + '» не разобрана: нужно ' +
+        '«ассоциация = --> <ид узла>», «<-- <ид узла>» или «-- <ид узла>»');
+      continue;
+    }
+
+    const [, arrow, refRaw] = match;
+    const ref = refRaw.trim();
+    if (!ref) continue;
+
+    const assoc = new BpmnAssociation({
+      id: ctx.idGen.next('Association'),
+      sourceRef: arrow === '<--' ? ref : owner.id,
+      targetRef: arrow === '<--' ? owner.id : ref,
+      direction: arrow === '--' ? 'None' : 'One',
+    });
+    assoc.position = item.position;
+    process.associations.push(assoc);
+  }
 }
 
 
@@ -807,9 +1171,9 @@ function buildBoundaryBranches(node, parentTask, ctx, process, opts) {
     boundary.position = boundaryNode.position;
     boundary.attachedToRef = parentTask.id;
 
-    const boundaryEvent = resolveEventDefinition(boundaryNode, ctx);
-    boundary.eventDefinition = boundaryEvent.definition;
-    boundary.eventDefinitionBody = boundaryEvent.body;
+    const boundaryEvent = resolveEventDefinitions(boundaryNode, ctx);
+    boundary.eventDefinitions = boundaryEvent.definitions;
+    boundary.parallelMultiple = boundaryEvent.parallelMultiple;
 
     const cancelling = childValue(boundaryNode, 'прерывающее');
     if (isFlagOff(cancelling)) boundary.cancelActivity = false;
@@ -850,12 +1214,18 @@ function buildGateway(node, ctx, process, opts) {
     warn(ctx, node,
       'в .тип попало «' + typeValue + '»: похоже, значение и атрибут перепутаны. ' +
       'Сначала значение, потом атрибуты — например, `шлюз = Слияние .тип параллельный`');
-  } else if (typeValue !== null && tag === DEFAULT_GATEWAY_TAG) {
+  } else if (typeValue !== null && !GATEWAY_TAG_MAP[String(typeValue).trim()]) {
     warn(ctx, node, 'неизвестный тип шлюза «' + typeValue + '» — исключающий по умолчанию');
   }
 
   const id = explicitId || ctx.idGen.next('Gateway');
   const fork = new BpmnFlowNode({ id, tag, name });
+  // `событийный-параллельный` — тот же `eventBasedGateway`, но с
+  // `eventGatewayType="Parallel"` (bpmn.io рисует плюс).
+  if (tag === 'eventBasedGateway' && typeValue !== null &&
+      String(typeValue).trim() === 'событийный-параллельный') {
+    fork.eventGatewayType = EVENT_GATEWAY_TYPE.PARALLEL;
+  }
   fork.bounds = readBounds(node);
   fork.position = node.position;
   applyRole(node, ctx, process, opts);
@@ -895,6 +1265,10 @@ function buildGateway(node, ctx, process, opts) {
       isFirst: false,
       laneState: branchState,
       container: opts.container,
+      // Ветка событийного шлюза — это ЛОВЯЩИЕ события: «последнее событие
+      // ветки» не превращается в конец процесса, иначе ветка получает
+      // endEvent и шлюз остаётся без продолжения.
+      noAutoEnd: tag === 'eventBasedGateway',
     });
 
     if (!inner.head) {
@@ -1037,39 +1411,124 @@ function restoreLaneState(laneState, lane) {
 function buildSubProcess(node, ctx, process, opts) {
   const name       = nodeName(node);
   const explicitId = extractExplicitId(node);
+  const typeValue  = childValue(node, 'тип');
+
+  let typeSpec = null;
+  if (typeValue !== null) {
+    const text = String(typeValue).trim();
+    const canonical = SUBPROCESS_TYPE_ALIASES[text] || text;
+    typeSpec = SUBPROCESS_TYPE_MAP[canonical] || null;
+    if (!typeSpec) {
+      warn(ctx, node, 'неизвестный тип подпроцесса «' + typeValue + '» — обычный по умолчанию');
+    }
+  }
+  if (!typeSpec) typeSpec = SUBPROCESS_TYPE_MAP[DEFAULT_SUBPROCESS_TYPE];
+
+  const tag = typeSpec.tag;
+  const triggeredByEvent = !!typeSpec.triggeredByEvent;
+
   const id = explicitId || ctx.idGen.next('Activity');
-  const self = new BpmnFlowNode({ id, tag: 'subProcess', name });
+  const self = new BpmnFlowNode({ id, tag, name });
   self.bounds = readBounds(node);
   self.position = node.position;
+  self.triggeredByEvent = triggeredByEvent;
+
   // `.свернутый да` — подпроцесс рисуется одной фигурой, без содержимого.
   // В BPMN это `isExpanded="false"`: внутренний поток существует, но не виден,
   // поэтому дети в модель не попадают — иначе сериализатор выдал бы им DI.
-  const collapsed = isFlagOn(childValue(node, 'свернутый'));
+  let collapsed = isFlagOn(childValue(node, 'свернутый'));
   self.isExpanded = !collapsed;
-  self.loopCharacteristics = readLoopCharacteristics(node);
+
+  self.loopCharacteristics = readLoopCharacteristics(node, ctx);
   if (isFlagOn(childValue(node, 'компенсация'))) self.isForCompensation = true;
+
+  // Настройки вида: `method` у транзакции, `ordering` у ad-hoc. Ключ не к
+  // своему виду не приклеивается — иначе в XML появлялся бы атрибут, которого
+  // у элемента нет.
+  const methodValue = childValue(node, 'метод');
+  if (tag === 'transaction') {
+    if (methodValue !== null && String(methodValue).trim() !== '') {
+      const text = String(methodValue).trim();
+      if (TRANSACTION_METHOD_MAP[text]) self.method = TRANSACTION_METHOD_MAP[text];
+      else {
+        warn(ctx, node, 'неизвестный .метод «' + text + '»: допустимо ' +
+          Object.keys(TRANSACTION_METHOD_MAP).join(', '));
+      }
+    }
+  } else if (methodValue !== null) {
+    warn(ctx, node, '«.метод» работает только у транзакции (.тип транзакция) — пропущено');
+  }
+
+  const orderValue = childValue(node, 'порядок');
+  if (tag === 'adHocSubProcess') {
+    if (orderValue !== null && String(orderValue).trim() !== '') {
+      const text = String(orderValue).trim();
+      if (ADHOC_ORDER_MAP[text]) self.ordering = ADHOC_ORDER_MAP[text];
+      else {
+        warn(ctx, node, 'неизвестный .порядок «' + text + '»: допустимо ' +
+          Object.keys(ADHOC_ORDER_MAP).join(', '));
+      }
+    }
+  } else if (orderValue !== null) {
+    warn(ctx, node, '«.порядок» работает только у ад-хок подпроцесса (.тип ад-хок) — пропущено');
+  }
+
+  if (triggeredByEvent && collapsed) {
+    warn(ctx, node, 'событийный подпроцесс всегда развёрнут: `.свернутый` пропущен');
+    collapsed = false;
+    self.isExpanded = true;
+  }
+
   applyRole(node, ctx, process, opts);
   registerNode(self, name, ctx, process, opts);
+  buildNodeAssociations(node, self, ctx, process);
 
   // Дорожка самого подпроцесса — внешняя для его содержимого (см. buildGateway).
   const laneState = opts && opts.laneState;
   const outerLane = laneState ? laneState.current : null;
 
-  const children = (node.children || []).filter(isFlowNode);
+  const flowChildren = (node.children || []).filter(isFlowNode);
 
   if (collapsed) {
-    if (children.length) {
+    if (flowChildren.length) {
       warn(ctx, node, 'содержимое свёрнутого подпроцесса «' + (name || id) +
         '» не рисуется: уберите `.свернутый` или вложенные узлы');
     }
     return { head: self, tail: self, branches: [] };
   }
 
-  if (!children.length) {
-    return { head: self, tail: self, branches: [] };
+  // `.граничное да` у события внутри подпроцесса: событие — граничное для
+  // САМОГО подпроцесса, а его дети — ветка этой границы. По умолчанию `нет`:
+  // событие живёт внутри потока подпроцесса, как обычный узел.
+  const boundaryEvents = [];
+  const innerChildren = [];
+  for (const child of flowChildren) {
+    if (child.key === 'событие' && isFlagOn(childValue(child, 'граничное'))) {
+      if (triggeredByEvent) {
+        warn(ctx, child, 'граничное событие у событийного подпроцесса не поддерживается — ' +
+          'событие осталось внутренним');
+        innerChildren.push(child);
+      } else {
+        boundaryEvents.push(child);
+      }
+      continue;
+    }
+    if (child.key !== 'событие' && childValue(child, 'граничное') !== null) {
+      warn(ctx, child, '«.граничное» работает только у события внутри подпроцесса — пропущено');
+    }
+    innerChildren.push(child);
   }
 
-  buildChainOfNodes(children, ctx, process, {
+  const branches = [];
+  for (const boundaryNode of boundaryEvents) {
+    branches.push(...buildSubProcessBoundary(boundaryNode, self, ctx, process, opts));
+  }
+
+  if (!innerChildren.length) {
+    return { head: self, tail: triggeredByEvent ? null : self, branches, standalone: triggeredByEvent };
+  }
+
+  buildChainOfNodes(innerChildren, ctx, process, {
     isFirst: true,
     laneState: opts.laneState,
     container: self,
@@ -1077,11 +1536,62 @@ function buildSubProcess(node, ctx, process, opts) {
 
   restoreLaneState(laneState, outerLane);
 
+  // Событийный подпроцесс стоит вне потока: цепочку он не продолжает.
   return {
     head: self,
-    tail: self,
-    branches: [],
+    tail: triggeredByEvent ? null : self,
+    branches,
+    standalone: triggeredByEvent,
   };
+}
+
+
+/**
+ * Граничное событие подпроцесса: кружок на рамке, ветка — ДЕТИ события.
+ *
+ * Ветка регистрируется в родительском контейнере: по BPMN исходящий поток
+ * граничного события живёт в потоке родителя, а не внутри подпроцесса —
+ * вложенность в разметке задаёт только состав ветки.
+ */
+function buildSubProcessBoundary(boundaryNode, subprocess, ctx, process, opts) {
+  const name = nodeName(boundaryNode);
+  const explicitId = extractExplicitId(boundaryNode);
+  const id = explicitId || ctx.idGen.next('BoundaryEvent');
+
+  const boundary = new BpmnFlowNode({ id, tag: 'boundaryEvent', name });
+  boundary.bounds = readBounds(boundaryNode);
+  boundary.position = boundaryNode.position;
+  boundary.attachedToRef = subprocess.id;
+
+  const event = resolveEventDefinitions(boundaryNode, ctx);
+  boundary.eventDefinitions = event.definitions;
+  boundary.parallelMultiple = event.parallelMultiple;
+
+  const cancelling = childValue(boundaryNode, 'прерывающее');
+  if (isFlagOff(cancelling)) boundary.cancelActivity = false;
+
+  // Ветка не меняет дорожку остального процесса: `.роль` внутри неё живёт в
+  // клоне состояния, как у веток шлюза и границ задачи.
+  const laneState = opts && opts.laneState;
+  const branchState = laneState ? { current: laneState.current } : null;
+  const branchOpts = branchState ? { ...opts, laneState: branchState } : opts;
+
+  registerNode(boundary, null, ctx, process, branchOpts);
+
+  const branchChildren = (boundaryNode.children || []).filter(isFlowNode);
+  if (!branchChildren.length) return [];
+
+  const inner = buildChainOfNodes(branchChildren, ctx, process, {
+    isFirst: false,
+    laneState: branchState,
+    container: opts.container,
+  });
+
+  if (inner.head) {
+    addSequenceFlow(boundary, inner.head, ctx, opts.container || process);
+  }
+
+  return inner.tails.slice();
 }
 
 

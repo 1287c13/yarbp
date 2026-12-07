@@ -1,7 +1,7 @@
 // Порт BpmnLayoutGenerator с Python.
 
 import { LAYOUT } from './layoutConfig.js';
-import { sizeFor, isTaskTag } from '../shared/bpmnModel/definitions.js';
+import { sizeFor, isTaskTag, isSubProcessTag } from '../shared/bpmnModel/definitions.js';
 import {
   findAssocOwner, annotationSize,
   edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
@@ -52,7 +52,7 @@ function orthogonalize(waypoints) {
  */
 function labelGrowsFigure(elem) {
   if (isTaskTag(elem.tag)) return true;
-  return elem.tag === 'subProcess' && elem.node && elem.node.isExpanded === false;
+  return isSubProcessTag(elem.tag) && elem.node && elem.node.isExpanded === false;
 }
 
 
@@ -512,7 +512,7 @@ export class BpmnLayoutGenerator {
     for (const node of flowNodes) {
       // Свёрнутый подпроцесс содержимого не показывает — его дети не получают
       // ни клетки, ни DI. Собирать их как контейнер нельзя.
-      if (node.tag === 'subProcess' && node.isExpanded !== false) {
+      if (isSubProcessTag(node.tag) && node.isExpanded !== false) {
         const sp = {
           id: node.id,
           lane: this.laneIndexById.get(node.laneId) || 1,
@@ -613,12 +613,12 @@ export class BpmnLayoutGenerator {
     if (!elem || elem.branch !== undefined) return;
 
     elem.branch = this.branchCounter;
-    if (elem.tag === 'subProcess') this.addSubprocessRef(elem.id);
+    if (isSubProcessTag(elem.tag)) this.addSubprocessRef(elem.id);
 
     let nextElemId = this.exploreNeighboringNodes(initialElemId, repr, this.branchCounter);
     while (nextElemId) {
       const nextElem = repr.get(nextElemId);
-      if (nextElem && nextElem.tag === 'subProcess') this.addSubprocessRef(nextElemId);
+      if (nextElem && isSubProcessTag(nextElem.tag)) this.addSubprocessRef(nextElemId);
       nextElemId = this.exploreNeighboringNodes(nextElemId, repr, this.branchCounter);
     }
 
@@ -746,6 +746,47 @@ export class BpmnLayoutGenerator {
         }
       }
     }
+
+    // Отсоединённые контейнеры (событийные подпроцессы) в потоке не участвуют
+    // и в обходе выше не получают ни столбца, ни ряда. Без места они делят
+    // клетку со стартом процесса — ставим их отдельным нижним рядом.
+    this.placeDetachedNodes(repr);
+  }
+
+
+  /**
+   * Место для узлов, которых нет в графе потоков.
+   *
+   * Событийный подпроцесс запускается событием и стоит вне sequence flow —
+   * в раскладке это отдельный ряд под остальными ветками, слева направо по
+   * порядку объявления. Обычные узлы сюда не попадают: у них нет ни входа,
+   * ни выхода только при ошибке в разметке, и их место — ряд старта.
+   */
+  placeDetachedNodes(repr) {
+    let maxBranch = 0;
+
+    for (const [, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'boundaryEvent') continue;
+      if (elem.branch !== undefined) maxBranch = Math.max(maxBranch, elem.branch);
+    }
+
+    const detached = [];
+    for (const [, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'boundaryEvent') continue;
+      if (elem.col !== undefined || elem.branch !== undefined) continue;
+      if (!isSubProcessTag(elem.tag)) continue;
+      detached.push(elem);
+    }
+
+    if (!detached.length) return;
+
+    const branch = maxBranch + 1;
+    detached.forEach((elem, index) => {
+      elem.col = index + 1;
+      elem.branch = branch;
+    });
   }
 
 
@@ -912,7 +953,7 @@ export class BpmnLayoutGenerator {
     let subprocessWidth = null;
     let subprocessHeight = null;
 
-    if (elem.tag === 'subProcess') {
+    if (isSubProcessTag(elem.tag)) {
       const sp = this.subprocesses.find(x => x.id === elem.id);
       if (sp) {
         subprocessWidth  = sp.grid.cols.reduce((a, b) => a + b, 0)
@@ -2013,7 +2054,7 @@ export class BpmnLayoutGenerator {
       // тех же координатах и проверяется отдельными прямоугольниками. Пока
       // рамка считалась препятствием, подпись потока внутри подпроцесса не
       // находила свободного места и падала в последний вариант — поверх ромба.
-      if (p.node && p.node.tag === 'subProcess') continue;
+      if (p.node && isSubProcessTag(p.node.tag)) continue;
       const above = p.artifactsH || 0;
       result.push({
         x: p.x, y: p.y - above,

@@ -53,9 +53,12 @@ function structuralKey(model) {
           ? (node.name || '') : '';
         parts.push([
           node.id, node.tag, geometryName, node.laneId || '', node.attachedToRef || '',
-          node.eventDefinition || '', node.cancelActivity === false ? 'nc' : '',
+          node.triggeredByEvent ? 'tev' : '',
+          (node.eventDefinitions || []).map(d => d.definition).join('+'),
+          node.cancelActivity === false ? 'nc' : '',
           node.isForCompensation ? 'comp' : '',
-          node.defaultFlowId || '', node.loopCharacteristics || '',
+          node.defaultFlowId || '',
+          node.loopCharacteristics ? JSON.stringify(node.loopCharacteristics) : '',
           (node.dataInputAssocs || []).map(a => a.sourceRef).join(','),
           (node.dataOutputAssocs || []).map(a => a.targetRef).join(','),
           boundsKey(node), joinKey(node),
@@ -222,6 +225,12 @@ export function recalculateDi(model) {
 
   // D28: пул-приёмник сообщения сдвигается под вертикаль связи.
   alignMessageFlowTargets(model);
+
+  // Дорожки-группы (вложенные) получают рамку по объединению листьев — после
+  // всех сдвигов пулов.
+  for (const process of model.processes) {
+    computeParentLaneBounds(process);
+  }
 
   for (const process of model.processes) {
     applyGroupBounds(process);
@@ -728,8 +737,28 @@ function applyCollaborationArtifacts(model) {
     const s = nodesById.get(mf.sourceRef);
     const t = nodesById.get(mf.targetRef);
     if (!s || !t || !s.bounds || !t.bounds) continue;
-    mf.waypoints = messageFlowWaypoints(s, t);
+    const toBlackBox = (s.tag === 'participant' || t.tag === 'participant')
+      ? participantFlowWaypoints(s, t) : null;
+    mf.waypoints = toBlackBox || messageFlowWaypoints(s, t);
   }
+}
+
+
+// Линия к пулу-чёрному-ящику: пул во всю ширину, и диагональ «из центра в
+// центр» читалась бы как сломанная — входим в ближайшую горизонтальную грань
+// по вертикали источника, с поправкой в пределы рамки приёмника.
+function participantFlowWaypoints(source, target) {
+  const s = source.bounds;
+  const t = target.bounds;
+  if (!s || !t) return null;
+
+  const x = s.x + s.width / 2;
+  const clampX = Math.min(Math.max(x, t.x + 10), t.x + t.width - 10);
+
+  if (t.y >= s.y + s.height / 2) {
+    return [[x, s.y + s.height], [clampX, t.y]];
+  }
+  return [[x, s.y], [clampX, t.y + t.height]];
 }
 
 
@@ -755,6 +784,8 @@ function fixBoundaryBounds(process) {
 }
 
 
+const BLACKBOX_POOL_HEIGHT = 80;
+
 function stackProcesses(model) {
   let y = 0;
   for (const process of model.processes) {
@@ -773,6 +804,52 @@ function stackProcesses(model) {
     }
     y = process.bounds.y + process.bounds.height + LAYOUT.poolStackGap;
   }
+
+  // Пулы-чёрные-ящики — под процессами, шириной с самый широкий пул: внутри
+  // пусто, важна только рамка, в которую входит message flow.
+  const collab = model.collaboration;
+  if (!collab) return;
+  const processPools = collab.participants.filter(p => p.processRef && p.bounds);
+  const width = processPools.reduce(
+    (acc, p) => Math.max(acc, p.bounds.width), 0) || 600;
+  const x = processPools.length ? processPools[0].bounds.x : 0;
+
+  for (const participant of collab.participants) {
+    if (participant.processRef) continue;
+    participant.bounds = { x, y, width, height: BLACKBOX_POOL_HEIGHT };
+    y += BLACKBOX_POOL_HEIGHT + LAYOUT.poolStackGap;
+  }
+}
+
+
+// Рамка дорожки-группы — объединение рамок её листьев: bpmn.io рисует полосы
+// по DI-шэйпам, и у `childLaneSet` должен быть свой прямоугольник.
+function computeParentLaneBounds(process) {
+  const roots = process.laneRoots && process.laneRoots.length
+    ? process.laneRoots : process.lanes;
+
+  const visit = (lane) => {
+    if (!lane.children || !lane.children.length) return lane.bounds || null;
+    let box = null;
+    for (const child of lane.children) {
+      const b = visit(child);
+      if (!b) continue;
+      if (!box) {
+        box = { x: b.x, y: b.y, width: b.width, height: b.height };
+        continue;
+      }
+      const right = Math.max(box.x + box.width, b.x + b.width);
+      const bottom = Math.max(box.y + box.height, b.y + b.height);
+      box.x = Math.min(box.x, b.x);
+      box.y = Math.min(box.y, b.y);
+      box.width = right - box.x;
+      box.height = bottom - box.y;
+    }
+    if (box) lane.bounds = box;
+    return lane.bounds || null;
+  };
+
+  for (const lane of roots) visit(lane);
 }
 
 /**
@@ -949,6 +1026,14 @@ function refreshAssocWaypoints(process) {
       a.waypoints = assocWaypoints(source, target);
     }
   }
+
+  // Ассоциации между узлами процесса (`ассоциация = --> <ид>`).
+  for (const a of process.associations || []) {
+    const source = nodesById.get(a.sourceRef);
+    const target = nodesById.get(a.targetRef);
+    if (!source || !target || !source.bounds || !target.bounds) continue;
+    a.waypoints = assocWaypoints(source, target);
+  }
 }
 
 function refreshCollaborationWaypoints(model) {
@@ -968,6 +1053,13 @@ function refreshCollaborationWaypoints(model) {
   for (const ta of collab.textAnnotations) {
     nodesById.set(ta.id, { id: ta.id, tag: 'textAnnotation', bounds: ta.bounds });
   }
+  // Пулы-чёрные-ящики — цели/источники message flow: у них есть только рамка.
+  for (const participant of collab.participants) {
+    if (participant.processRef || !participant.bounds) continue;
+    nodesById.set(participant.id, {
+      id: participant.id, tag: 'participant', bounds: participant.bounds,
+    });
+  }
 
   for (const a of collab.associations) {
     const s = nodesById.get(a.sourceRef);
@@ -980,6 +1072,8 @@ function refreshCollaborationWaypoints(model) {
     const s = nodesById.get(mf.sourceRef);
     const t = nodesById.get(mf.targetRef);
     if (!s || !t || !s.bounds || !t.bounds) continue;
-    mf.waypoints = messageFlowWaypoints(s, t);
+    const toBlackBox = (s.tag === 'participant' || t.tag === 'participant')
+      ? participantFlowWaypoints(s, t) : null;
+    mf.waypoints = toBlackBox || messageFlowWaypoints(s, t);
   }
 }

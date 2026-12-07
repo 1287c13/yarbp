@@ -1,6 +1,6 @@
 import {
   NAMESPACES, TARGET_NAMESPACE, EXPORTER, EXPORTER_VERSION,
-  INDENT, sizeFor,
+  INDENT, sizeFor, isSubProcessTag,
 } from '../shared/bpmnModel/definitions.js';
 import { escapeHtml } from '../shared/bpmnModel/utils.js';
 
@@ -94,9 +94,13 @@ function serializeCollaboration(collab, definitions, lines, depth) {
   const ind = INDENT.repeat(depth);
   lines.push(`${ind}<bpmn:collaboration id="${escapeHtml(collab.id)}">`);
   for (const p of collab.participants) {
+    // Пул-чёрный-ящик не ссылается на процесс: `processRef` не пишем.
+    const processRef = p.processRef
+      ? ` processRef="${escapeHtml(p.processRef)}"`
+      : '';
     lines.push(
       `${ind}${INDENT}<bpmn:participant id="${escapeHtml(p.id)}" ` +
-      `name="${escapeAttr(p.name || '')}" processRef="${escapeHtml(p.processRef)}" />`
+      `name="${escapeAttr(p.name || '')}"${processRef} />`
     );
   }
   for (const ta of collab.textAnnotations) {
@@ -159,6 +163,15 @@ function serializeProcess(process, definitions, lines, depth) {
     );
   }
 
+  for (const assoc of process.associations || []) {
+    lines.push(
+      `${ind}${INDENT}<bpmn:association id="${escapeHtml(assoc.id)}" ` +
+      `associationDirection="${escapeHtml(assoc.direction || 'None')}" ` +
+      `sourceRef="${escapeHtml(assoc.sourceRef)}" ` +
+      `targetRef="${escapeHtml(assoc.targetRef)}" />`
+    );
+  }
+
   for (const flow of process.sequenceFlows) {
     serializeSequenceFlow(flow, lines, depth + 1);
   }
@@ -169,14 +182,41 @@ function serializeProcess(process, definitions, lines, depth) {
 function serializeLaneSet(process, lines, depth) {
   const ind = INDENT.repeat(depth);
   lines.push(`${ind}<bpmn:laneSet id="${escapeHtml(process.laneSetId)}">`);
-  for (const lane of process.lanes) {
-    lines.push(`${ind}${INDENT}<bpmn:lane id="${escapeHtml(lane.id)}" name="${escapeHtml(lane.name || '')}">`);
-    for (const ref of lane.flowNodeRefs) {
-      lines.push(`${ind}${INDENT}${INDENT}<bpmn:flowNodeRef>${escapeHtml(ref)}</bpmn:flowNodeRef>`);
-    }
-    lines.push(`${ind}${INDENT}</bpmn:lane>`);
+  const roots = process.laneRoots.length ? process.laneRoots : process.lanes;
+  for (const lane of roots) {
+    serializeLane(lane, lines, depth + 1);
   }
   lines.push(`${ind}</bpmn:laneSet>`);
+}
+
+// Вложенная дорожка уходит в `childLaneSet` родителя: ссылки на узлы — только
+// у листьев (там, где раскладка ставит полосы), у группы — только дети.
+function serializeLane(lane, lines, depth) {
+  const ind = INDENT.repeat(depth);
+  lines.push(`${ind}<bpmn:lane id="${escapeHtml(lane.id)}" name="${escapeHtml(lane.name || '')}">`);
+  for (const ref of lane.flowNodeRefs) {
+    lines.push(`${ind}${INDENT}<bpmn:flowNodeRef>${escapeHtml(ref)}</bpmn:flowNodeRef>`);
+  }
+  if (lane.children && lane.children.length) {
+    lines.push(`${ind}${INDENT}<bpmn:childLaneSet id="${escapeHtml(lane.id)}_childLaneSet">`);
+    for (const child of lane.children) {
+      serializeLane(child, lines, depth + 2);
+    }
+    lines.push(`${ind}${INDENT}</bpmn:childLaneSet>`);
+  }
+  lines.push(`${ind}</bpmn:lane>`);
+}
+
+// Все дорожки дерева: группы и листья — каждому нужен DI-шэйп.
+function collectLaneShapes(process) {
+  const result = [];
+  const walk = (lane) => {
+    result.push(lane);
+    if (lane.children) for (const child of lane.children) walk(child);
+  };
+  const roots = process.laneRoots.length ? process.laneRoots : process.lanes;
+  for (const lane of roots) walk(lane);
+  return result;
 }
 
 function serializeFlowNode(node, lines, depth) {
@@ -192,8 +232,20 @@ function serializeFlowNode(node, lines, depth) {
   if (node.defaultFlowId) attrs.push(`default="${escapeHtml(node.defaultFlowId)}"`);
   if (node.calledElement) attrs.push(`calledElement="${escapeHtml(node.calledElement)}"`);
   if (node.isForCompensation) attrs.push('isForCompensation="true"');
+  if (node.isInterrupting === false) attrs.push('isInterrupting="false"');
+  if (node.triggeredByEvent) attrs.push('triggeredByEvent="true"');
+  if (node.method) attrs.push(`method="${escapeHtml(node.method)}"`);
+  if (node.ordering) attrs.push(`ordering="${escapeHtml(node.ordering)}"`);
+  if (node.eventGatewayType) {
+    attrs.push(`eventGatewayType="${escapeHtml(node.eventGatewayType)}"`);
+  }
+  // `parallelMultiple` есть только у ловящих событий (CatchEvent).
+  if (node.parallelMultiple && isCatchEventTag(node.tag)) {
+    attrs.push('parallelMultiple="true"');
+  }
 
-  const loopXml = loopCharacteristicsXml(node.loopCharacteristics);
+  const eventDefs = node.eventDefinitions || [];
+  const loopLines = loopCharacteristicsLines(node.loopCharacteristics, ind + INDENT);
   const hasInner = node.children && node.children.length;
   const inputAssocs  = node.dataInputAssocs  || [];
   const outputAssocs = node.dataOutputAssocs || [];
@@ -203,8 +255,8 @@ function serializeFlowNode(node, lines, depth) {
   const hasBody =
     node.incoming.length ||
     node.outgoing.length ||
-    node.eventDefinition ||
-    loopXml ||
+    eventDefs.length ||
+    loopLines ||
     hasInner ||
     hasAssocs;
 
@@ -218,12 +270,16 @@ function serializeFlowNode(node, lines, depth) {
   for (const id of node.incoming) lines.push(`${ind}${INDENT}<bpmn:incoming>${escapeHtml(id)}</bpmn:incoming>`);
   for (const id of node.outgoing) lines.push(`${ind}${INDENT}<bpmn:outgoing>${escapeHtml(id)}</bpmn:outgoing>`);
 
-  if (node.eventDefinition) {
-    for (const line of eventDefinitionLines(node, ind + INDENT)) lines.push(line);
+  if (eventDefs.length) {
+    for (const definition of eventDefs) {
+      for (const line of eventDefinitionLines(node, definition, ind + INDENT)) {
+        lines.push(line);
+      }
+    }
   }
 
-  if (loopXml) {
-    lines.push(`${ind}${INDENT}${loopXml}`);
+  if (loopLines) {
+    for (const line of loopLines) lines.push(line);
   }
 
   if (ioSpecXml) {
@@ -255,19 +311,57 @@ function serializeFlowNode(node, lines, depth) {
   lines.push(`${ind}</${tag}>`);
 }
 
-function loopCharacteristicsXml(kind) {
-  if (kind === 'multiInstanceParallel')     return '<bpmn:multiInstanceLoopCharacteristics />';
-  if (kind === 'multiInstanceSequential')   return '<bpmn:multiInstanceLoopCharacteristics isSequential="true" />';
-  if (kind === 'standardLoop')              return '<bpmn:standardLoopCharacteristics />';
-  return null;
+function isCatchEventTag(tag) {
+  return tag === 'startEvent' || tag === 'intermediateCatchEvent' ||
+    tag === 'boundaryEvent';
+}
+
+function loopCharacteristicsLines(loop, ind) {
+  if (!loop) return null;
+
+  if (loop.kind === 'standardLoop') {
+    const attrs = [];
+    if (loop.testBefore === true) attrs.push('testBefore="true"');
+    if (loop.maximum) attrs.push(`loopMaximum="${escapeHtml(loop.maximum)}"`);
+    const attrsText = attrs.length ? ' ' + attrs.join(' ') : '';
+    return [`${ind}<bpmn:standardLoopCharacteristics${attrsText} />`];
+  }
+
+  if (loop.kind !== 'multiInstanceParallel' && loop.kind !== 'multiInstanceSequential') {
+    return null;
+  }
+
+  const attrs = [];
+  if (loop.isSequential) attrs.push('isSequential="true"');
+  const children = [];
+  if (loop.cardinality) {
+    children.push(['loopCardinality', loop.cardinality]);
+  }
+  if (loop.completionCondition) {
+    children.push(['completionCondition', loop.completionCondition]);
+  }
+  const attrsText = attrs.length ? ' ' + attrs.join(' ') : '';
+
+  if (!children.length) {
+    return [`${ind}<bpmn:multiInstanceLoopCharacteristics${attrsText} />`];
+  }
+
+  const out = [`${ind}<bpmn:multiInstanceLoopCharacteristics${attrsText}>`];
+  for (const [tag, value] of children) {
+    out.push(`${ind}${INDENT}<bpmn:${tag} xsi:type="bpmn:tFormalExpression">` +
+      escapeHtml(value) + `</bpmn:${tag}>`);
+  }
+  out.push(`${ind}</bpmn:multiInstanceLoopCharacteristics>`);
+  return out;
 }
 
 // Определение события вместе с телом: таймер (`timeDuration`/`timeDate`/
 // `timeCycle`), условие (`conditional`), ссылка на объявленный
-// message/error/signal/escalation. Без тела остаётся самозакрытый тег, как был.
-function eventDefinitionLines(node, ind) {
-  const tag = `bpmn:${node.eventDefinition}`;
-  const body = node.eventDefinitionBody || {};
+// message/error/signal/escalation, `activityRef` компенсации, имя ссылки.
+// Без тела остаётся самозакрытый тег, как был.
+function eventDefinitionLines(node, definition, ind) {
+  const tag = `bpmn:${definition.definition}`;
+  const body = definition.body || {};
   const attrs = [];
   const children = [];
 
@@ -275,11 +369,14 @@ function eventDefinitionLines(node, ind) {
   if (body.error)      attrs.push(`errorRef="${escapeHtml(body.error.id)}"`);
   if (body.signal)     attrs.push(`signalRef="${escapeHtml(body.signal.id)}"`);
   if (body.escalation) attrs.push(`escalationRef="${escapeHtml(body.escalation.id)}"`);
+  if (body.activityRef) attrs.push(`activityRef="${escapeHtml(body.activityRef)}"`);
 
   // Ссылочное событие связывается по имени: пара «источник → цель» — это два
-  // `<bpmn:linkEventDefinition name="…"/>` с одинаковым именем.
-  if (node.eventDefinition === 'linkEventDefinition' && node.name) {
-    attrs.push(`name="${escapeHtml(node.name)}"`);
+  // `<bpmn:linkEventDefinition name="…"/>` с одинаковым именем. `.связка`
+  // главнее подписи; без неё имя берётся из `.имя`, как раньше.
+  if (definition.definition === 'linkEventDefinition') {
+    const linkName = body.linkName || node.name;
+    if (linkName) attrs.push(`name="${escapeHtml(linkName)}"`);
   }
 
   if (body.duration)  children.push(['timeDuration', body.duration]);
@@ -388,7 +485,7 @@ function serializeDiagram(definitions, lines, depth) {
   }
 
   for (const process of definitions.processes) {
-    for (const lane of process.lanes) {
+    for (const lane of collectLaneShapes(process)) {
       serializeLaneShape(lane, lines, depth + 2);
     }
     serializeFlowNodesShapes(process.flowNodes, lines, depth + 2);
@@ -402,6 +499,9 @@ function serializeDiagram(definitions, lines, depth) {
     }
     for (const group of process.groups || []) {
       serializeGroupShape(group, lines, depth + 2);
+    }
+    for (const assoc of process.associations || []) {
+      serializeEdge(assoc.id, assoc.waypoints, lines, depth + 2, false, null);
     }
 
     for (const flow of process.sequenceFlows) {
@@ -486,7 +586,7 @@ function serializeNodeShape(node, lines, depth) {
     `bpmnElement="${escapeHtml(node.id)}"`,
   ];
   if (isMarkerVisible) attrs.push(`isMarkerVisible="true"`);
-  if (node.tag === 'subProcess') attrs.push(`isExpanded="${node.isExpanded !== false}"`);
+  if (isSubProcessTag(node.tag)) attrs.push(`isExpanded="${node.isExpanded !== false}"`);
 
   lines.push(`${ind}<bpmndi:BPMNShape ${attrs.join(' ')}>`);
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${width}" height="${height}" />`);
