@@ -71,6 +71,8 @@ modules/
   CommentToggler.js      Ctrl+/ — комментарии, маркеры по левому отступу
   LineMover.js           Ctrl+Shift+↑/↓ — перенос строки или блока строк
   AutoIndent.js          Enter — новая строка с отступом текущей строки
+  AppUpdate.js           кнопка «Обновить»: штамп версии и перекачка статики
+                         мимо кэша (`cache: 'reload'`)
 ```
 
 Направление зависимостей: `app.js` → `converters/registry.js` /

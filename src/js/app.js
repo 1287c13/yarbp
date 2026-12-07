@@ -10,6 +10,7 @@ import { toggleLineComments } from './modules/CommentToggler.js';
 import { moveLines } from './modules/LineMover.js';
 import { insertIndentedNewline } from './modules/AutoIndent.js';
 import { applyColorScheme, mountColorScheme } from './modules/ColorScheme.js';
+import { AppUpdate } from './modules/AppUpdate.js';
 
 import { SuggestionProvider } from './suggestions/SuggestionProvider.js';
 import { SuggestionUI } from './suggestions/SuggestionUI.js';
@@ -1154,6 +1155,11 @@ fileManager.init(textarea, fileManagerContainer, updateViews);
 
 setupPaneResizer();
 updateLayoutSwitch();
+
+// Кнопка «Обновить» в верхней панели: сверяет выложенный штамп версии и по
+// клику перекачивает статику мимо кэша (см. modules/AppUpdate.js). Модуль
+// молча ничего не делает, если кнопки в разметке нет.
+new AppUpdate({ button: document.getElementById('update-btn') }).start();
 
 window.addEventListener('resize', () => {
   requestAnimationFrame(() => {
