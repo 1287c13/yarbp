@@ -726,6 +726,48 @@ if (sidebar && app && resizer) {
   sidebarResizer.loadSavedSize();
 }
 
+/* region project panel */
+
+// Панель проекта (список файлов) можно скрыть кнопкой в полосе панели кода:
+// широкая схема BPMN и форма ТСД рендерятся крупнее, а список файлов в этот
+// момент не нужен. Состояние переживает перезагрузку (`sidebarCollapsed`).
+const STORAGE_SIDEBAR_COLLAPSED = 'sidebarCollapsed';
+const sidebarToggle = document.getElementById('sidebar-toggle');
+
+function syncSidebarToggle(collapsed) {
+  if (!app) return;
+
+  app.classList.toggle('sidebar-collapsed', collapsed);
+
+  if (!sidebarToggle) return;
+
+  const label = collapsed ? 'Показать панель проекта' : 'Скрыть панель проекта';
+  sidebarToggle.title = label;
+  sidebarToggle.setAttribute('aria-label', label);
+  sidebarToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+}
+
+function setSidebarCollapsed(collapsed) {
+  syncSidebarToggle(collapsed);
+  writeStored(STORAGE_SIDEBAR_COLLAPSED, collapsed ? 'true' : 'false');
+}
+
+// Разметку красим до первого кадра: иначе сохранённая скрытая панель успевает
+// мелькнуть, а полоса кнопок прыгает вправо.
+syncSidebarToggle(readStored(STORAGE_SIDEBAR_COLLAPSED) === 'true');
+
+if (sidebarToggle) {
+  sidebarToggle.addEventListener('click', () => {
+    setSidebarCollapsed(!app.classList.contains('sidebar-collapsed'));
+
+    // Ширина рабочей области изменилась — предпросмотр пересобирается с новым
+    // масштабом схемы (путь тот же, что у смены темы).
+    if (YarbpAppGlobals.lexer) YarbpAppGlobals.lexer.callRendererObserver();
+  });
+}
+
+/* endregion */
+
 /* region color theme */
 
 // Кнопка цветов токенов в панели над кодом; объявлена до setTheme, потому что

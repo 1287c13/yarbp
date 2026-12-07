@@ -53,6 +53,23 @@
       <!-- Панель действий над документом: «Формат» действует на текст
            в редакторе, поэтому стоит рядом с ним. -->
       <div class="pane-toolbar" id="code-toolbar">
+        <!-- Панель проекта (список файлов) слева от кода занимает ширину окна,
+             и на широкой схеме BPMN или форме ТСД её хочется убрать. Кнопка
+             живёт в полосе панели кода, а не в самой панели: скрытая панель
+             унесла бы с собой и кнопку возврата. Шеврон смотрит в сторону
+             панели и разворачивается по состоянию (`aria-expanded`), см.
+             css/editor.css. -->
+        <button type="button" class="pane-btn pane-btn--icon sidebar-toggle" id="sidebar-toggle"
+                title="Скрыть панель проекта"
+                aria-label="Скрыть панель проекта"
+                aria-controls="sidebar" aria-expanded="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <path d="M9.5 4v16"/>
+            <path class="sidebar-toggle-chevron" d="M17.5 9.5 15 12l2.5 2.5"/>
+          </svg>
+        </button>
         <button type="button" class="pane-btn format-btn" id="format-btn"
                 title="Форматировать документ (Shift+Alt+F)"
                 aria-label="Форматировать документ"

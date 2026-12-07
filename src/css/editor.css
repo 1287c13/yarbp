@@ -469,6 +469,17 @@ body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
   transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease; }
 /* Кнопка-иконка того же размера, что и текстовая: квадрат по высоте полосы. */
 .pane-btn--icon { width: 26px; padding: 0; }
+/* Кнопка «скрыть панель проекта». Первая в полосе панели кода и отжата влево
+   (`margin-right: auto`): остальные кнопки полосы действуют на текст и на
+   результат, эта — на место, которое занимает окно. Шеврон смотрит в сторону
+   панели; у скрытой панели он развёрнут (`aria-expanded="false"`). */
+.sidebar-toggle { margin-right: auto; }
+.sidebar-toggle .sidebar-toggle-chevron { transform-box: fill-box; transform-origin: center;
+  transition: transform 0.16s ease; }
+.sidebar-toggle[aria-expanded="false"] .sidebar-toggle-chevron { transform: rotate(180deg); }
+/* Панель проекта скрыта кнопкой: место отдаётся рабочей области. Ширина панели
+   (её правит разделитель) не сбрасывается — при возврате всё встаёт как было. */
+#app.sidebar-collapsed #sidebar { display: none; }
 .pane-btn svg,
 .pane-btn img { display: block; }
 .pane-btn img { width: 14px; height: 14px; }
