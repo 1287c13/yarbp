@@ -49,6 +49,9 @@ export class BpmnDiagram {
     this.viewer = null;
     this.theme = null;
     this.seq = 0;
+    // Ожидание раскладки панели: fit-viewport на нулевом размере даёт
+    // non-finite масштаб, поэтому масштабируем, когда панель получит размер.
+    this.fitObserver = null;
   }
 
   /** Тема редактора: `body.dark` ставит переключатель темы в `app.js`. */
@@ -86,12 +89,82 @@ export class BpmnDiagram {
         this.theme = theme;
       }
 
-      await this.viewer.importXML(xml);
+      try {
+        await this.viewer.importXML(xml);
+      } catch (error) {
+        // Недописанная разметка (`! как бпмн` без процесса) — штатное
+        // состояние набора, а не сбой: помечаем, чтобы панель не пугала
+        // пользователя красной ошибкой.
+        if (/no process or collaboration/i.test(String(error && error.message))) {
+          error.emptyDiagram = true;
+        }
+        throw error;
+      }
       if (seq !== this.seq) return;
 
-      this.viewer.get('canvas').zoom('fit-viewport');
+      this.fitViewport();
       this.dropDrilldownOverlays();
     })();
+  }
+
+  /**
+   * Показать всю схему. Только на непустой панели: у скрытой или ещё не
+   * разложенной панели размер 0×0, и `zoom('fit-viewport')` падает с
+   * non-finite масштабом (`SVGMatrix.scale`). Тогда масштаб откладывается до
+   * появления размера — см. `scheduleFitWhenSized`.
+   */
+  fitViewport() {
+    if (!this.viewer) return false;
+
+    const rect = this.host.getBoundingClientRect
+      ? this.host.getBoundingClientRect()
+      : { width: this.host.clientWidth, height: this.host.clientHeight };
+    if (!(rect.width > 0) || !(rect.height > 0)) {
+      this.scheduleFitWhenSized();
+      return false;
+    }
+
+    const canvas = this.viewer.get('canvas');
+    const box = canvas.viewbox();
+    const width = Number(box && box.width);
+    const height = Number(box && box.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) ||
+        width <= 0 || height <= 0) {
+      this.scheduleFitWhenSized();
+      return false;
+    }
+
+    try {
+      canvas.zoom('fit-viewport');
+    } catch (error) {
+      // Страховка от нечисловой геометрии во вьюере: пусть схема останется
+      // в текущем масштабе, но панель не «залипнет» в ошибке навсегда.
+      this.scheduleFitWhenSized();
+      return false;
+    }
+
+    this.clearFitObserver();
+    return true;
+  }
+
+  /** Повторить fit, когда панель получит реальный размер. */
+  scheduleFitWhenSized() {
+    if (this.fitObserver || typeof ResizeObserver === 'undefined') return;
+
+    this.fitObserver = new ResizeObserver(() => {
+      if (!this.viewer) {
+        this.clearFitObserver();
+        return;
+      }
+      this.fitViewport();
+    });
+    this.fitObserver.observe(this.host);
+  }
+
+  clearFitObserver() {
+    if (!this.fitObserver) return;
+    this.fitObserver.disconnect();
+    this.fitObserver = null;
   }
 
   /**
@@ -118,11 +191,22 @@ export class BpmnDiagram {
 
   /** Погасить вьюер, не сдвигая номер запроса (пересоздание из-за темы). */
   reset() {
+    this.clearFitObserver();
     if (this.viewer) {
       this.viewer.destroy();
       this.viewer = null;
     }
     this.theme = null;
+  }
+
+  /**
+   * Очистить панель целиком: недописанная разметка не должна оставлять ни
+   * старый рисунок, ни сообщение об ошибке. Следующий `show()` создаст
+   * вьюер заново — панель восстанавливается без перезагрузки страницы.
+   */
+  clear() {
+    this.destroy();
+    if (this.host) this.host.textContent = '';
   }
 
   destroy() {

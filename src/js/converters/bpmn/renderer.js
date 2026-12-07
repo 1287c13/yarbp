@@ -165,13 +165,33 @@ export class BPMNRenderer extends YarbpBasicRenderer {
   showDiagram(xml) {
     if (!this.diagram) return;
 
+    // Сообщение прошлой ошибки заняло панель и сдвинуло вьюер — снимаем его
+    // перед новой попыткой, иначе удачная схема останется под текстом.
+    if (this.diagramHost &&
+        this.diagramHost.classList.contains('bpmn-diagram--error')) {
+      this.diagramHost.classList.remove('bpmn-diagram--error');
+      this.diagramHost.textContent = '';
+    }
+
     const seq = ++this.diagramSeq;
-    this.diagram.show(xml).catch((error) => {
-      if (seq !== this.diagramSeq || !this.diagramHost) return;
-      // Схема не разобралась — говорим об этом в панели, а не молчим пустотой.
-      this.diagramHost.textContent = 'Не удалось построить схему: ' + error.message;
-      this.diagramHost.classList.add('bpmn-diagram--error');
-    });
+    this.diagram.show(xml)
+      .then(() => {
+        if (seq !== this.diagramSeq || !this.diagramHost) return;
+        this.diagramHost.classList.remove('bpmn-diagram--error');
+      })
+      .catch((error) => {
+        if (seq !== this.diagramSeq || !this.diagramHost) return;
+        // Пока в разметке нет процесса (набор идёт по буквам) — это штатное
+        // состояние, а не сбой: тихо держим панель пустой.
+        if (error && error.emptyDiagram) {
+          this.diagram.clear();
+          this.diagramHost.classList.remove('bpmn-diagram--error');
+          return;
+        }
+        // Схема не разобралась — говорим об этом в панели, а не молчим пустотой.
+        this.diagramHost.textContent = 'Не удалось построить схему: ' + error.message;
+        this.diagramHost.classList.add('bpmn-diagram--error');
+      });
   }
 
   // Строка диагностики панели BPMN (B-1).

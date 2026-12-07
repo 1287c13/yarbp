@@ -731,6 +731,99 @@ import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.
   diagram.destroy();
   diagramHost.remove();
 
+  /* Первый рендер может прийти в панель, которая ещё не разложена (0×0):
+     `zoom('fit-viewport')` на нулевом viewport падал с non-finite масштабом
+     («Failed to execute 'scale' on 'SVGMatrix'») и вьюер «залипал» — лечила
+     только перезагрузка страницы. Теперь масштаб откладывается до появления
+     размера (`scheduleFitWhenSized`). */
+  const zeroHost = document.createElement('div');
+  zeroHost.className = 'bpmn-diagram';
+  zeroHost.style.width = '0px';
+  zeroHost.style.height = '0px';
+  renderPane.append(zeroHost);
+  const zeroDiagram = new BpmnDiagram(zeroHost);
+  let zeroError = null;
+  try {
+    await zeroDiagram.show(collapsedXml);
+  } catch (error) {
+    zeroError = error;
+  }
+  check('BPMN: нулевой размер панели не роняет масштабирование (SVGMatrix)',
+    zeroError === null, String(zeroError));
+
+  zeroHost.style.width = '480px';
+  zeroHost.style.height = '320px';
+  await zeroDiagram.show(collapsedXml);
+  check('BPMN: схема рисуется, когда панель получила размер',
+    !!zeroHost.querySelector('.bjs-container'),
+    zeroHost.innerHTML.slice(0, 120));
+  zeroDiagram.destroy();
+  zeroHost.remove();
+
+  /* Недописанная разметка (`! как бпмн` без процесса): bpmn-js отвечает
+     «no process or collaboration». Это штатное состояние набора по буквам, а
+     не сбой: ошибка помечается `emptyDiagram`, панель очищается, и следующая
+     валидная схема рисуется без перезагрузки страницы. */
+  const emptyXml = new YarbpBPMNConverter(buildAST('! как бпмн').ast).convert();
+  const recoverHost = document.createElement('div');
+  recoverHost.className = 'bpmn-diagram';
+  recoverHost.style.width = '480px';
+  recoverHost.style.height = '320px';
+  renderPane.append(recoverHost);
+  const recoverDiagram = new BpmnDiagram(recoverHost);
+  let emptyError = null;
+  try {
+    await recoverDiagram.show(emptyXml);
+  } catch (error) {
+    emptyError = error;
+  }
+  check('BPMN: недописанная разметка помечена штатной (emptyDiagram)',
+    !!emptyError && emptyError.emptyDiagram === true, String(emptyError));
+
+  recoverDiagram.clear();
+  check('BPMN: пустая разметка очищает панель',
+    recoverHost.childNodes.length === 0, recoverHost.innerHTML.slice(0, 80));
+
+  await recoverDiagram.show(collapsedXml);
+  check('BPMN: после пустой разметки валидная схема рисуется без перезагрузки',
+    !!recoverHost.querySelector('.bjs-container'),
+    recoverHost.innerHTML.slice(0, 120));
+  recoverDiagram.destroy();
+  recoverHost.remove();
+
+  /* Та же ситуация глазами пользователя — через панель результата: набираем
+     `! как бпмн`, процесса ещё нет. Красной ошибки быть не должно, а после
+     валидного текста схема обязана вернуться сама. */
+  const waitFor = async (predicate, timeout = 5000) => {
+    const attempts = Math.max(1, Math.ceil(timeout / 50));
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (predicate()) return true;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return predicate();
+  };
+  const diagramLayer = () => renderPane.querySelector('.bpmn-diagram');
+
+  bpmnLexer.setInitialState('! как бпмн');
+  bpmnLexer.tokenize();
+  bpmnRenderer.renderNow();
+  const emptyQuiet = await waitFor(() => {
+    const layer = diagramLayer();
+    return !!layer && !layer.classList.contains('bpmn-diagram--error') &&
+      !layer.textContent.trim();
+  });
+  check('BPMN: панель не показывает ошибку на недописанном документе',
+    emptyQuiet,
+    diagramLayer() ? JSON.stringify(diagramLayer().textContent.slice(0, 80)) : 'нет слоя');
+
+  bpmnLexer.setInitialState(bpmnCode);
+  bpmnLexer.tokenize();
+  bpmnRenderer.renderNow();
+  const diagramBack = await waitFor(() =>
+    !!renderPane.querySelector('.bpmn-diagram .bjs-container'));
+  check('BPMN: после недописанного документа схема возвращается',
+    diagramBack);
+
   bpmnRenderer.destroy();
   check('BPMN: destroy убирает кнопки',
     renderPane.querySelectorAll('.bpmn-refresh-btn, .bpmn-download-btn, .bpmn-view-btn, .bpmn-actions')
