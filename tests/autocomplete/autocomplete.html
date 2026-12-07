@@ -539,6 +539,28 @@ check('стенд: поле ввода и меню подсказок созда
   check('форма-тсд: после « ..» открыт список ключей операции',
     dotsResult?.mode === 'list' && dotsLabels.includes('..приемник'),
     dotsResult?.mode + ': ' + dotsLabels.join(' | '));
+
+  // Свойство уже имеет значение (`задача .тип ручная .`): « .» — начало
+  // СЛЕДУЮЩЕГО ключа того же узла, а не продолжение значения «ручная».
+  const attrDotText = '! как бпмн\n\nпроцесс\n  задача .тип ручная .';
+  const attrDot = suggestRaw(attrDotText, 'как бпмн');
+  const attrDotLabels = (attrDot?.suggestions || []).map(item => item.label);
+  check('BPMN: « .» после значения свойства открывает ключи узла',
+    attrDot?.mode === 'list' && attrDot?.reveal === true &&
+    attrDotLabels.includes('.роль') && attrDotLabels.includes('.тип'),
+    attrDot?.mode + ': ' + attrDotLabels.join(' | '));
+  check('BPMN: « .» после значения заменяет точку, а не дописывает ключ',
+    attrDot?.replaceFrom === attrDotText.length - 1 && attrDot?.prefix === '.',
+    JSON.stringify({ from: attrDot?.replaceFrom, prefix: attrDot?.prefix }));
+
+  // Узел без значения: `процесс .` — тоже начало ключа, список открыт сам.
+  const processDotText = '! как бпмн\n\nпроцесс .';
+  const processDot = suggestRaw(processDotText, 'как бпмн');
+  const processDotLabels = (processDot?.suggestions || []).map(item => item.label);
+  check('BPMN: « .» у узла без значения открывает его ключи',
+    processDot?.mode === 'list' && processDot?.reveal === true &&
+    processDotLabels.includes('задача'),
+    processDot?.mode + ': ' + processDotLabels.join(' | '));
 }
 
 async function type(text, delay = 180) {
@@ -1912,6 +1934,25 @@ await typeLetters('р');
 check('BPMN побуквенно: « .р» фильтрует список по набранному ключу',
   menuState() === 'list' && labels()[0] === '.роль',
   menuState() + ': ' + labels().slice(0, 4).join(' | '));
+
+/* Свойство уже набрано со значением: ` .` после «Менеджер» — снова выбор
+   ключей узла (пример из отчёта: `задача .тип ручная .`). */
+await typeLetters('оль Менеджер');
+await typeLetters(' ');
+await typeLetters('.');
+check('BPMN побуквенно: « .» после значения свойства открывает ключи узла',
+  menuState() === 'list' && listVisible() &&
+  labels().includes('.тип') && labels().includes('.роль'),
+  menuState() + ': ' + labels().slice(0, 6).join(' | '));
+
+const nextKeySelected = activate('.тип');
+check('BPMN побуквенно: для нового свойства активен «.тип»',
+  nextKeySelected, activeLabel());
+await press('Tab', {}, 200);
+check('BPMN побуквенно: точка заменена ключом, значение свойства сохранено',
+  editor.value.endsWith('заказ .роль Менеджер .тип ') &&
+  !editor.value.includes('..'),
+  JSON.stringify(editor.value.slice(-44)));
 
 await press('Escape', {}, 160);
 detachHeavyRenderer();

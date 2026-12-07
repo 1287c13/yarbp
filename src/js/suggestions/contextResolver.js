@@ -124,6 +124,16 @@ export function resolveContext(ast, cursorOffset, text, options = {}) {
     const segment = text.slice(keyEnd, cursorOffset);
     const cursorOnNewLine = !valueOnNextLine && segment.includes('\n');
 
+    // ` .` / ` ..` в конце строки после значения — начало НОВОГО ключа того
+    // же объекта (`задача .тип ручная .`): подсказываем свойства владельца, а
+    // не значения текущего ключа. Лексер тоже считает такой хвост ключом —
+    // см. NEXT_KEY_ENCOUNTERED в YarbpLexer.
+    if (danglingKeyAt(text, cursorOffset)) {
+      return withMeta(
+        { parentKey, childKey: null, slot: 'key', outerKey: null },
+        path, node, text, cursorOffset);
+    }
+
     if (cursorOnNewLine) {
       return withMeta(
         { parentKey, childKey: null, slot: 'key', outerKey: null },

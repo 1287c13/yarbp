@@ -341,6 +341,8 @@ export class SuggestionProvider {
           replaceFrom,
           replace: childNode.replace !== false,
           prefix,
+          // ` .` — пользователь начал ключ: список показываем сразу, без Alt.
+          reveal: this.isDanglingDotWord(prefix),
           mode: 'list',
         };
       }
