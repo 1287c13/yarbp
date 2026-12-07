@@ -312,50 +312,74 @@ body.dark .render-status { color: #b8c0cc; background: #2a2d33; border-top-color
   #pane-resizer { height: 6px; cursor: row-resize; width: auto; align-self: stretch; }
   #pane-resizer:hover, #pane-resizer:active { background: #007acc; } }
 
-/* Тёмная тема */
-#day-icon, #night-icon {height: 15px; padding: 0 12px 0 12px; margin-top: 5px; }
-#theme-separator { margin: 0 3px 0 3px; }
-/* Верхняя панель: раньше жила в style-атрибутах разметки, из-за чего строгая
-   CSP по стилям была невозможна (см. index.html, Content-Security-Policy). */
-.top-controls { position: fixed; top: 10px; right: 20px; display: flex;
-  align-items: center; gap: 8px; z-index: 10000; }
-.top-controls .theme-btn { position: relative; top: auto; right: auto; margin: 0; }
-.github-btn { display: flex; align-items: center; justify-content: center;
-  width: 32px; height: 32px; background: #ffffff; border: 1px solid #ccc;
-  border-radius: 4px; text-decoration: none; box-sizing: border-box;
-  color: #111111; }
-/* Тёмная тема: глобальные кнопки — те же цвета, что у панелей, иначе белая
-   плашка GitHub и светлая рамка переключателя темы светятся на тёмном фоне. */
-body.dark .github-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
-body.dark .theme-btn { border-color: #4a4d55; }
-/* Кнопка «Обновить»: та же плашка, что у GitHub, и та же высота, что у
-   переключателей. Точка в углу — на сервере лежит версия новее загруженной
-   (`version.json`); во время перекачки статики иконка крутится, курсор
-   показывает ожидание. Источник состояний — `js/modules/AppUpdate.js`. */
-.update-btn { position: relative; display: flex; align-items: center;
-  justify-content: center; width: 32px; height: 32px; padding: 0;
-  background: #ffffff; border: 1px solid #ccc; border-radius: 4px;
-  color: #111111; cursor: pointer; box-sizing: border-box;
-  transition: color 0.16s ease, border-color 0.16s ease; }
-.update-btn svg { display: block; }
-.update-btn:hover,
-.update-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
-.update-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
-.update-btn[data-state="available"]::after { content: ''; position: absolute;
-  top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
-  background: #e5534b; }
-.update-btn[data-state="applying"] { cursor: progress;
-  color: var(--accent); border-color: var(--accent); }
-.update-btn[data-state="applying"] svg { animation: update-spin 0.9s linear infinite; }
+/* Иконки дня и ночи: обе половины суток видны сразу, нажатие включает другую
+   тему. Кнопка живёт в полосе действий результата, поэтому носит общий класс
+   `.pane-btn` и переопределяет только внутренние отступы. */
+#day-icon, #night-icon { height: 14px; margin: 0; }
+.theme-btn { gap: 0; padding: 0 6px; }
+.theme-sep { width: 1px; align-self: stretch; margin: 0 5px; background: #d5d9e0; }
+body.dark .theme-sep { background: #4a4d55; }
+/* Ссылка на исходники — та же плашка `.pane-btn`, что у остальных кнопок полосы;
+   остаётся ссылкой, поэтому подчёркивание снято. */
+.github-btn { text-decoration: none; }
+/* Полоса действий результата делится на две группы: слева кнопки рендерера,
+   справа глобальные переключатели — тема, раскладка, GitHub и «Настройки».
+   Раньше они висели «парящей» панелью в правом верхнем углу окна: она наезжала
+   на схему BPMN и на рамку ТСД, а в вертикальной раскладке оказывалась над
+   панелью кода. */
+.pane-toolbar-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pane-toolbar-globals { display: flex; align-items: center; gap: 8px;
+  margin-left: auto; flex: 0 0 auto; }
+/* Меню «Настройки»: шестерёнка в полосе и попап с блоками. Попап `fixed` по той
+   же причине, что и у цветов токенов: `#render-pane` обрезает наезжающие
+   элементы, а попап шире полосы кнопок. Раскрывается вниз, а если под кнопкой
+   нет места (вертикальная раскладка — полоса у нижнего края окна) — вверх;
+   координаты считает js/modules/SettingsMenu.js. */
+.settings { position: relative; display: flex; }
+.settings-btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.settings-popup { position: fixed; z-index: 1000; width: min(300px, calc(100vw - 16px));
+  overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  background: #ffffff; border: 1px solid #d5d9e0; border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); color: #1f2328; }
+/* `display: flex` выше перебивает браузерное `[hidden] { display: none }` —
+   скрытие задаётся явно, иначе попап висел бы открытым всегда. */
+.settings-popup[hidden] { display: none; }
+.settings-head { display: flex; align-items: baseline; justify-content: space-between; }
+.settings-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: #9aa2b1; }
+.settings-group { display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  background: #f7f8fa; border: 1px solid #e2e5ea; border-radius: 4px; }
+.settings-group-title { font: 600 12px/1.3 'JetBrains Mono', monospace; }
+.settings-hint { margin: 0; font-size: 11px; line-height: 1.45; color: #5b6270; }
+.settings-action { display: inline-flex; align-items: center; justify-content: center;
+  gap: 6px; height: 26px; padding: 0 10px; cursor: pointer;
+  font: 400 12px/1 'JetBrains Mono', monospace;
+  background: #ffffff; border: 1px solid #d5d9e0; border-radius: 4px; color: #1f2328; }
+.settings-action:hover:not(:disabled),
+.settings-action:focus-visible { color: var(--accent); border-color: var(--accent); }
+.settings-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+/* Перекачка статики: иконка крутится, курсор показывает ожидание. Источник
+   состояний — `data-state` из js/modules/AppUpdate.js. */
+.settings-action[data-state="applying"] { cursor: progress; color: var(--accent); }
+.settings-action[data-state="applying"] svg { animation: update-spin 0.9s linear infinite; }
 @keyframes update-spin { to { transform: rotate(360deg); } }
 /* Вращение — украшение: кому анимация мешает, тот её не увидит. */
 @media (prefers-reduced-motion: reduce) {
-  .update-btn[data-state="applying"] svg { animation: none; } }
-body.dark .update-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
-body.dark .update-btn:hover,
-body.dark .update-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
-.theme-btn { position: fixed; top: 10px; right: 20px; padding: 3px 3px 3px 3px;
-  cursor: pointer; z-index: 10000; background: #ffffff; border: 1px solid #ccc; border-radius: 4px; display: flex; }
+  .settings-action[data-state="applying"] svg { animation: none; } }
+/* Строка статуса: пустая (проверка ещё не ответила) места не занимает. */
+.settings-status { margin: 0; font-size: 11px; line-height: 1.45; color: #5b6270; }
+.settings-status:empty { display: none; }
+.settings-status[data-state="available"] { color: #b00020; }
+body.dark .settings-popup { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+body.dark .settings-title { color: #8b93a7; }
+body.dark .settings-group { background: #333; border-color: #4a4d55; }
+body.dark .settings-hint,
+body.dark .settings-status { color: #8b93a7; }
+body.dark .settings-status[data-state="available"] { color: #ff8a80; }
+body.dark .settings-action { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
+body.dark .settings-action:hover:not(:disabled),
+body.dark .settings-action:focus-visible { color: var(--accent); border-color: var(--accent); }
 .layout-switch {
   /* Активное положение отличается только цветом текста — без заливки,
      как у переключателя день/ночь. */
@@ -365,7 +389,7 @@ body.dark .update-btn:focus-visible { color: var(--accent); border-color: var(--
   display: flex;
   align-items: stretch;
   flex: 0 0 auto;
-  height: 32px;
+  height: 26px;
   background: #ffffff;
   border: 1px solid var(--layout-border);
   border-radius: 4px;
@@ -373,14 +397,14 @@ body.dark .update-btn:focus-visible { color: var(--accent); border-color: var(--
   box-sizing: border-box;
 }
 .layout-switch-btn {
-  min-width: 32px;
-  padding: 0 7px;
+  min-width: 24px;
+  padding: 0 5px;
   border: 0;
   border-right: 1px solid var(--layout-border);
   background: transparent;
   color: var(--layout-muted);
   cursor: pointer;
-  font: 400 12px/1 'JetBrains Mono', monospace;
+  font: 400 11px/1 'JetBrains Mono', monospace;
   letter-spacing: 0.02em;
   white-space: nowrap;
   transition: color 0.16s ease;
@@ -396,28 +420,28 @@ body.dark .update-btn:focus-visible { color: var(--accent); border-color: var(--
    панели результата (`#render-toolbar`): кнопки выгрузки живут в ней, а не
    поверх предпросмотра.
 
-   Правый верхний угол окна занят глобальными переключателями (.top-controls:
-   тема, раскладка, GitHub) — они висят над панелями. Поэтому по умолчанию
-   кнопки полосы стоят слева, а к правому краю прижимается только полоса панели
-   кода: в горизонтальной раскладке её правый край — это разделитель панелей, а
-   не край окна. */
+   В полосе панели результата справа стоят глобальные переключатели
+   (`#render-globals`) — они и задают вторую группу: `margin-left: auto`
+   отодвигает её от кнопок рендерера. Полоса панели кода прижимается к правому
+   краю целиком: «Формат» и цвета токенов действуют только на текст. */
 .pane-toolbar { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-start;
   gap: 8px; padding: 4px 8px; background: #ffffff; border-bottom: 1px solid #d5d9e0; }
 #code-toolbar { justify-content: flex-end; }
 /* Вертикальная раскладка (и портретное окно в режиме «авто»): панель кода идёт
-   во всю ширину окна, её правый край — это край окна, занятый глобальными
-   переключателями. Там кнопки встают слева — как в панели результата. */
+   во всю ширину окна, и кнопки встают слева — как в панели результата. */
 @media (orientation: portrait) {
   #work-area[data-layout="auto"] #code-toolbar { justify-content: flex-start; }
 }
 #work-area[data-layout="vertical"] #code-toolbar { justify-content: flex-start; }
-/* Пустая полоса места не занимает: флейвор без выгрузки не оставляет планку. */
+/* Пустая полоса места не занимает. У панели результата она теперь не пустая
+   никогда (в ней глобальные переключатели), а правило остаётся для сборки
+   полосы «на месте» (`renderToolbar` в converters/shared/renderer.js). */
 .pane-toolbar:empty { display: none; }
 body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
-/* Кнопка панели — единственный вид кнопки в обеих полосах: «Формат» в панели
-   кода и выгрузки в панели результата (JSON/HTML/мок-сервер, BPMN и обновление
-   схемы). Высота меньше верхних контролов (32px) — полоса узкая, и кнопка не
-   должна делать её самой высокой строкой окна. */
+/* Кнопка панели — единственный вид кнопки в обеих полосах: «Формат» и цвета
+   токенов в панели кода, выгрузки и глобальные переключатели (тема, раскладка,
+   GitHub, «Настройки») в панели результата. Высота 26px продиктована полосой:
+   кнопка не должна делать её самой высокой строкой окна. */
 .pane-btn,
 .pane-btn:link { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 26px; padding: 0 10px; background: #ffffff; border: 1px solid #d5d9e0;
@@ -463,8 +487,9 @@ body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
 .scheme-popup[hidden] { display: none; }
 .scheme-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .scheme-title { font-size: 11px; font-weight: 600; }
-/* Тема — не переключатель, а подпись: день и ночь живут в верхней панели,
-   попап говорит лишь то, какую половину палитры он сейчас правит. */
+/* Тема — не переключатель, а подпись: день и ночь переключаются кнопкой в
+   полосе действий результата, попап говорит лишь то, какую половину палитры он
+   сейчас правит. */
 .scheme-theme { padding: 1px 7px; border-radius: 999px; background: #eef0f4;
   color: #4b5563; font-size: 10px; letter-spacing: 0.02em; white-space: nowrap; }
 .scheme-card { padding: 6px 8px 8px; background: #f7f8fa;
@@ -532,7 +557,6 @@ body.dark .layout-switch {
   background: #2d2d2d;
 }
 body.dark .layout-switch-btn { background: transparent; }
-body.dark .theme-btn,
 body.dark #render-pane,
 body.dark #pane-resizer,
 body.dark #work-area #sidebar,

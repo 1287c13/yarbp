@@ -5,7 +5,13 @@
  * они наезжали на схему BPMN и на рамку ТСД, а при прокрутке уезжали вместе с
  * содержимым. Теперь у панели результата своя строка — как у панели кода, — и
  * рендерер кладёт кнопки в неё: содержимое начинается ниже и ничего не
- * перекрывает. Пустая полоса не занимает места (`:empty` в editor.css).
+ * перекрывает.
+ *
+ * В полосе две группы: слева действия рендерера (`#render-actions`), справа
+ * глобальные переключатели редактора (`#render-globals`: тема, раскладка,
+ * ссылка на исходники, «Настройки»). Возвращается группа действий, потому что
+ * `cleanupRenderer` при смене флейвора чистит только её — переключатели
+ * остаются на месте.
  */
 export function renderToolbar(renderTextarea) {
   const pane = renderTextarea && renderTextarea.closest
@@ -14,15 +20,25 @@ export function renderToolbar(renderTextarea) {
   if (!pane) return null;
 
   let bar = pane.querySelector('#render-toolbar');
-  if (bar) return bar;
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.className = 'pane-toolbar';
+    bar.id = 'render-toolbar';
+    pane.insertBefore(bar, pane.firstChild);
+  }
 
-  bar = document.createElement('div');
-  bar.className = 'pane-toolbar';
-  bar.id = 'render-toolbar';
-  bar.setAttribute('role', 'group');
-  bar.setAttribute('aria-label', 'Действия с результатом');
-  pane.insertBefore(bar, pane.firstChild);
-  return bar;
+  let actions = bar.querySelector('#render-actions');
+  if (!actions) {
+    // Страховка для разметки без групп (старая страница, стенд-фикстура):
+    // группа действий создаётся на месте.
+    actions = document.createElement('div');
+    actions.className = 'pane-toolbar-actions';
+    actions.id = 'render-actions';
+    actions.setAttribute('role', 'group');
+    actions.setAttribute('aria-label', 'Действия с результатом');
+    bar.insertBefore(actions, bar.firstChild);
+  }
+  return actions;
 }
 
 /**

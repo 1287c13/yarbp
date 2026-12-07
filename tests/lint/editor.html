@@ -146,6 +146,71 @@
       !!renderToolbar && renderToolbar.classList.contains('pane-toolbar') &&
         !!doc.querySelector('#render-pane > #render-toolbar'),
       renderToolbar ? renderToolbar.className : 'нет полосы');
+    /* Глобальные переключатели переехали из «парящей» панели в полосу действий
+       результата: тема, раскладка, ссылка на код и «Настройки» стоят рядом с
+       выгрузками, а правый верхний угол окна свободен. Группы разделены, чтобы
+       смена флейвора не сносила переключатели (`cleanupRenderer`). */
+    const globals = doc.getElementById('render-globals');
+    const settingsButton = doc.getElementById('settings-btn');
+    const settingsPopup = doc.getElementById('settings-popup');
+    check('редактор: глобальные переключатели — в полосе действий результата',
+      !!globals && !!renderToolbar && renderToolbar.contains(globals) &&
+        !!globals.querySelector('.theme-btn') &&
+        !!globals.querySelector('#layout-switch') &&
+        !!globals.querySelector('.github-btn') &&
+        !doc.querySelector('.top-controls'),
+      globals ? globals.id : 'нет группы');
+    check('редактор: «Настройки» — шестерёнка в той же полосе',
+      !!settingsButton && !!globals && globals.contains(settingsButton) &&
+        settingsButton.getAttribute('aria-label') === 'Настройки' &&
+        settingsButton.getAttribute('aria-expanded') === 'false',
+      settingsButton ? settingsButton.outerHTML.slice(0, 120) : 'нет кнопки');
+    check('редактор: в «Настройках» — блок обновления приложения',
+      !!settingsPopup && !!settingsPopup.querySelector('#update-btn') &&
+        !!settingsPopup.querySelector('#update-status') &&
+        settingsPopup.hidden === true,
+      settingsPopup ? settingsPopup.id : 'нет попапа');
+    if (settingsButton && settingsPopup) {
+      settingsButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const popupBox = settingsPopup.getBoundingClientRect();
+      check('редактор: «Настройки» раскрываются, попап влезает в окно',
+        settingsPopup.hidden === false &&
+          settingsButton.getAttribute('aria-expanded') === 'true' &&
+          popupBox.left >= 0 && popupBox.top >= 0 &&
+          popupBox.right <= win.innerWidth + 0.5 &&
+          popupBox.bottom <= win.innerHeight + 0.5,
+        Math.round(popupBox.left) + ',' + Math.round(popupBox.top) + ' ' +
+          Math.round(popupBox.width) + 'x' + Math.round(popupBox.height) +
+          ' / окно ' + win.innerWidth + 'x' + win.innerHeight);
+      /* Открытие меню — единственный повод сверить штамп версии: строка статуса
+         говорит, что нашлось на сервере (или что штамп не выложен). */
+      const versionStatus = await waitFor(
+        () => (doc.getElementById('update-status').textContent || '').trim(), 4000);
+      check('редактор: открытие «Настроек» сверяет версию приложения',
+        !!versionStatus, String(versionStatus));
+      doc.body.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('редактор: «Настройки» закрываются кликом мимо',
+        settingsPopup.hidden === true &&
+          settingsButton.getAttribute('aria-expanded') === 'false',
+        String(settingsPopup.hidden));
+    }
+    /* Тема переключается кнопкой в полосе, а не «парящей» панелью: состояние
+       читается по `aria-pressed`, иконки обеих половин — по цвету темы. */
+    const themeButton = doc.querySelector('.theme-btn');
+    if (themeButton) {
+      const wasDark = doc.body.classList.contains('dark');
+      themeButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('редактор: кнопка темы в полосе переключает день/ночь',
+        doc.body.classList.contains('dark') !== wasDark &&
+          themeButton.getAttribute('aria-pressed') ===
+            (doc.body.classList.contains('dark') ? 'true' : 'false'),
+        themeButton.getAttribute('aria-pressed') + '/' + doc.body.className);
+      themeButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
     if (formatButton) {
       formatButton.click();
       const buttonFormatted = await waitFor(
