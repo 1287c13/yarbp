@@ -12,6 +12,10 @@
 |---|---|---|
 | [`yarbp-bpmn/SKILL.md`](yarbp-bpmn/SKILL.md) | BPMN 2.0 | `! как БПМН` |
 
+У BPMN рядом лежит [`yarbp-bpmn/COVERAGE.md`](yarbp-bpmn/COVERAGE.md) —
+сверка языка с возможностями вьюера `bpmn-js@17.11.1`, матрица покрытия и
+спроектированные ключи со статусами (⏳ — итерация B-16).
+
 Остальные конвертеры (`json`, `xml`, `proto`, `ui`, `xpm`, `flexforms`,
 `openapi`, `json-schema`, `mermaid`, `ast`, `lexer`) пока без скиллов — их
 добавление не требует ничего, кроме новой папки.
