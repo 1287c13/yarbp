@@ -239,7 +239,8 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
    отсюда смещение на внутренние отступы и на желобок номеров строк, чтобы
    рамки ехали вместе с текстом. */
 .flavor-frames { position: absolute; top: 15px; left: 0; right: 0; height: 0;
-  margin-left: calc(15px + var(--editor-gutter, 0px)); pointer-events: none; }
+  margin-left: calc(var(--editor-text-inset, 4px) + var(--editor-gutter, 0px));
+  pointer-events: none; }
 /* Полотно рамок: собственный размер не нужен — контуры рисуются за его
    пределами (`overflow: visible`), координаты в `d` уже в пикселях слоя. */
 .flavor-frame-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px;
@@ -816,10 +817,12 @@ body.dark .suggestion-popup.hint-mode {
 }
 
 /* Направляющие отступов и номера строк */
-#code-editor-container { --editor-gutter: 0px; }
+#code-editor-container { --editor-gutter: 0px; --editor-text-inset: 4px; }
 #code-editor-container .highlight-layer,
 #code-editor-container .code-input {
-  padding-left: calc(15px + var(--editor-gutter, 0px));
+  /* Желобок номеров + небольшой зазор: номера стоят вплотную к тексту, а не
+     через прежние 15px пустоты между ними и нулевой колонкой каретки. */
+  padding-left: calc(var(--editor-text-inset, 4px) + var(--editor-gutter, 0px));
 }
 .indent-guide-overlay {
   position: absolute; inset: 0; z-index: 1; overflow: hidden;
@@ -849,7 +852,7 @@ body.dark .suggestion-popup.hint-mode {
   color: #9aa0a6; opacity: 0.85; white-space: nowrap;
 }
 .indent-guide-number {
-  position: absolute; right: 10px; font-size: 11px;
+  position: absolute; right: var(--editor-text-inset, 4px); font-size: 11px;
   color: #a2a8ad; text-align: right; white-space: pre;
 }
 body.dark .indent-guide-line { background: #9aa0a6; opacity: 0.24; }

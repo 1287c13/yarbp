@@ -2,9 +2,12 @@
 
 import { measureCharWidth } from '../../utils/utils.js';
 
-const MIN_GUTTER_WIDTH = 34;
-const GUTTER_LEFT_PADDING = 10;
-const GUTTER_RIGHT_PADDING = 8;
+const MIN_GUTTER_WIDTH = 26;
+// Внутренние поля желобка: слева — воздух от края, справа — зазор до текста.
+// Справа столько же, сколько `--editor-text-inset` в editor.css: цифры стоят
+// вплотную к нулевой колонке каретки, без прежней пустоты в 25px.
+const GUTTER_LEFT_PADDING = 8;
+const GUTTER_RIGHT_PADDING = 4;
 const FALLBACK_CHAR_WIDTH_RATIO = 0.6;
 
 export class IndentGuides {

@@ -2038,6 +2038,27 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       !!framesHost && Math.abs(framesLeft - layerPadding) < 1,
       framesLeft + ' / ' + layerPadding);
 
+    /* Номера строк всплывают у нулевой колонки каретки и должны стоять
+       вплотную к тексту: желобок — это цифры плюс небольшой зазор, а не
+       прежние 15px пустоты между номерами и первым символом строки. */
+    const editorContainer = view.document.getElementById('code-editor-container');
+    const containerStyle = view.getComputedStyle(editorContainer);
+    const gutterWidth = parseFloat(containerStyle.getPropertyValue('--editor-gutter')) || 0;
+    const textInset = parseFloat(containerStyle.getPropertyValue('--editor-text-inset')) || 0;
+    check('номера строк: текст отступает ровно на желобок и зазор',
+      gutterWidth > 0 && textInset > 0 && textInset <= 4 &&
+      close(layerPadding, gutterWidth + textInset),
+      JSON.stringify({ padding: layerPadding, gutterWidth, textInset }));
+
+    const numbers = Array.from(view.document.querySelectorAll('.indent-guide-number'));
+    const numberRight = numbers.length
+      ? parseFloat(view.getComputedStyle(numbers[0]).right)
+      : NaN;
+    check('номера строк: зазор между номерами и текстом — не больше 8px',
+      numbers.length > 0 && close(numberRight, textInset) &&
+      numberRight + textInset <= 8,
+      JSON.stringify({ count: numbers.length, numberRight, textInset }));
+
     /* Без директив рамок нет вовсе — документ не платит за них. */
     editor.value = join('.ключ значение', '..массив');
     editor.dispatchEvent(new view.Event('input', { bubbles: true }));
