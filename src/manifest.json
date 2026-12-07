@@ -14,6 +14,7 @@
     "js/converters/ast/index.js",
     "js/converters/ast/renderer.js",
     "js/converters/bpmn/BpmnDiGenerator.js",
+    "js/converters/bpmn/BpmnDiagram.js",
     "js/converters/bpmn/BpmnLayoutGenerator.js",
     "js/converters/bpmn/converter.js",
     "js/converters/bpmn/index.js",
@@ -115,6 +116,7 @@
     "static/favicon-32x32.png",
     "static/favicon.ico",
     "static/night-black.svg",
-    "static/night-white.svg"
+    "static/night-white.svg",
+    "vendor/bpmn-js/bpmn-viewer.js"
   ]
 }
