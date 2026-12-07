@@ -739,9 +739,11 @@ import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.
     !renderPane.querySelector('.bpmn-diagram') &&
     !renderPane.classList.contains('bpmn-view-diagram'));
   check('BPMN: destroy освобождает полосу действий',
-    !!bpmnToolbar && bpmnToolbar.children.length === 0 &&
-    !renderTextarea.style.top && !renderTextarea.style.height &&
-    !renderHighlight.style.top && !renderHighlight.style.height,
+    !!bpmnToolbar &&
+      !!bpmnToolbar.querySelector('#render-actions') &&
+      bpmnToolbar.querySelector('#render-actions').children.length === 0 &&
+      !renderTextarea.style.top && !renderTextarea.style.height &&
+      !renderHighlight.style.top && !renderHighlight.style.height,
     renderTextarea.style.top + ' / ' + renderTextarea.style.height);
 
   renderPane.remove();

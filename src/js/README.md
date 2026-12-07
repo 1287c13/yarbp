@@ -46,8 +46,10 @@ modules/
   CommentToggler.js      Ctrl+/
   LineMover.js           Ctrl+Shift+↑/↓
   AutoIndent.js          Enter с отступом
-  AppUpdate.js           кнопка «Обновить»: штамп версии и перекачка статики
-                         мимо кэша (`cache: 'reload'`)
+  AppUpdate.js           блок «Обновление приложения»: штамп версии и перекачка
+                         статики мимо кэша (`cache: 'reload'`)
+  SettingsMenu.js        меню «Настройки» из шестерёнки: попап у кнопки,
+                         Escape, клик мимо
 ```
 
 Направление зависимостей: `app.js → converters/registry.js / suggestions /

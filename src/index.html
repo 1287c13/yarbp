@@ -40,55 +40,6 @@
 </head>
 <body>
 
-<div class="top-controls">
-
-  <div class="theme-btn">
-    <div id="day-icon-box">
-      <img id="day-icon" src="static/day-black.svg" alt="">
-    </div>
-    <hr id="theme-separator" />
-    <div id="night-icon-box">
-      <img id="night-icon" src="static/night-black.svg" alt="">
-    </div>
-  </div>
-  <div class="layout-switch" id="layout-switch" role="group" aria-label="Расположение кода и результата">
-    <button type="button" class="layout-switch-btn" data-layout="auto"
-            title="Авто: по ориентации окна" aria-label="Авто: по ориентации окна"
-            aria-pressed="true">A</button>
-    <button type="button" class="layout-switch-btn" data-layout="horizontal"
-            title="Горизонтально: код слева, результат справа"
-            aria-label="Горизонтально: код слева, результат справа"
-            aria-pressed="false">H</button>
-    <button type="button" class="layout-switch-btn" data-layout="vertical"
-            title="Вертикально: код сверху, результат снизу"
-            aria-label="Вертикально: код сверху, результат снизу"
-            aria-pressed="false">V</button>
-  </div>
-  <!-- Принудительное обновление. Сборки нет, URL модулей постоянные, и браузер
-       держит их в кэше до истечения `max-age` — после выкладки новый HTML
-       собирается со старыми модулями. Кнопка перекачивает статику мимо кэша и
-       перезагружает страницу; точка в углу — на сервере уже другая версия
-       (см. js/modules/AppUpdate.js). -->
-  <button type="button" class="update-btn" id="update-btn"
-          title="Обновить приложение до последней версии"
-          aria-label="Обновить приложение">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-      <path d="M21 3v6h-6"/>
-    </svg>
-  </button>
-  <a class="github-btn"
-     href="https://github.com/1287c13/yarbp"
-     target="_blank"
-     rel="noopener noreferrer"
-     title="Исходный код на GitHub">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18.92-.26 1.91-.38 2.9-.39.98.01 1.97.13 2.9.39 2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56C20.22 21.38 23.5 17.08 23.5 12 23.5 5.65 18.35.5 12 .5z"/>
-    </svg>
-  </a>
-</div>
-
 <div id="app">
 
   <div id="sidebar">
@@ -122,11 +73,96 @@
     <div id="pane-resizer" class="pane-resizer"></div>
 
     <div id="render-pane">
-      <!-- Полоса действий результата. Кнопки выгрузки рендерер кладёт сюда, а не
-           поверх предпросмотра: полоса занимает свою строку, текст и форма под
-           ней не оказываются под кнопками. Пустая полоса не видна (`:empty`),
-           поэтому у флейворов без выгрузки панель начинается с содержимого. -->
-      <div class="pane-toolbar" id="render-toolbar" role="group" aria-label="Действия с результатом"></div>
+      <!-- Полоса действий результата. Слева — кнопки выгрузки: их кладёт
+           рендерер, а не абсолют поверх предпросмотра (иначе текст и форма
+           оказываются под кнопками). Справа — глобальные переключатели: тема
+           день/ночь, раскладка, ссылка на исходники и «Настройки». Они живут
+           здесь, а не «парящей» панелью в углу окна: панель наезжала на схему и
+           на рамку формы ТСД.
+
+           Группы разделены намеренно: `cleanupRenderer` чистит только
+           `#render-actions`, поэтому переключатели переживают смену флейвора
+           (см. js/converters/shared/renderer.js). -->
+      <div class="pane-toolbar" id="render-toolbar">
+        <div class="pane-toolbar-actions" id="render-actions" role="group"
+             aria-label="Действия с результатом"></div>
+        <div class="pane-toolbar-globals" id="render-globals" role="group"
+             aria-label="Оформление и приложение">
+          <!-- День/ночь: на кнопке видны обе половины суток, нажатие включает
+               другую тему (класс `body.dark`). -->
+          <button type="button" class="pane-btn theme-btn" id="theme-btn"
+                  title="Тема: день. Включить ночь"
+                  aria-label="Переключить тему день/ночь"
+                  aria-pressed="false">
+            <img id="day-icon" src="static/day-black.svg" alt="">
+            <span class="theme-sep" aria-hidden="true"></span>
+            <img id="night-icon" src="static/night-black.svg" alt="">
+          </button>
+          <div class="layout-switch" id="layout-switch" role="group" aria-label="Расположение кода и результата">
+            <button type="button" class="layout-switch-btn" data-layout="auto"
+                    title="Авто: по ориентации окна" aria-label="Авто: по ориентации окна"
+                    aria-pressed="true">A</button>
+            <button type="button" class="layout-switch-btn" data-layout="horizontal"
+                    title="Горизонтально: код слева, результат справа"
+                    aria-label="Горизонтально: код слева, результат справа"
+                    aria-pressed="false">H</button>
+            <button type="button" class="layout-switch-btn" data-layout="vertical"
+                    title="Вертикально: код сверху, результат снизу"
+                    aria-label="Вертикально: код сверху, результат снизу"
+                    aria-pressed="false">V</button>
+          </div>
+          <a class="pane-btn pane-btn--icon github-btn"
+             href="https://github.com/1287c13/yarbp"
+             target="_blank"
+             rel="noopener noreferrer"
+             title="Исходный код на GitHub"
+             aria-label="Исходный код на GitHub">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18.92-.26 1.91-.38 2.9-.39.98.01 1.97.13 2.9.39 2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56C20.22 21.38 23.5 17.08 23.5 12 23.5 5.65 18.35.5 12 .5z"/>
+            </svg>
+          </a>
+          <div class="settings" id="settings">
+            <button type="button" class="pane-btn pane-btn--icon settings-btn" id="settings-btn"
+                    title="Настройки" aria-label="Настройки"
+                    aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popup">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </button>
+            <div class="settings-popup" id="settings-popup" role="dialog"
+                 aria-label="Настройки" hidden>
+              <div class="settings-head">
+                <span class="settings-title">Настройки</span>
+              </div>
+              <!-- Обновление приложения. Сборки нет, URL модулей постоянные, и
+                   браузер держит их в кэше до истечения `max-age`: после выкладки
+                   новый HTML может собраться со старыми модулями, и предпросмотр
+                   ломается. Кнопка перекачивает статику мимо кэша и перезагружает
+                   страницу; строка статуса сверяет штамп выложенной версии
+                   (см. js/modules/AppUpdate.js). -->
+              <section class="settings-group" aria-label="Обновление приложения">
+                <div class="settings-group-title">Обновление приложения</div>
+                <p class="settings-hint">Приложение раздаётся статикой без сборки:
+                  браузер держит файлы в кэше, и после выкладки старые модули
+                  могут не сойтись с новой страницей. Кнопка перекачивает файлы
+                  приложения мимо кэша и перезагружает редактор.</p>
+                <button type="button" class="settings-action" id="update-btn"
+                        data-state="unknown">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                    <path d="M21 3v6h-6"/>
+                  </svg>
+                  <span>Обновить приложение</span>
+                </button>
+                <p class="settings-status" id="update-status" role="status" aria-live="polite"></p>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="editor-container">
         <div id="render-highlight-div" class="highlight-layer" contenteditable="false">
         </div>

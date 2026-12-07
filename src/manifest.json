@@ -94,6 +94,7 @@
     "js/modules/CommentToggler.js",
     "js/modules/FileManager.js",
     "js/modules/LineMover.js",
+    "js/modules/SettingsMenu.js",
     "js/suggestions/SuggestionProvider.js",
     "js/suggestions/SuggestionUI.js",
     "js/suggestions/commonDirectives.js",

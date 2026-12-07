@@ -11,6 +11,7 @@ import { moveLines } from './modules/LineMover.js';
 import { insertIndentedNewline } from './modules/AutoIndent.js';
 import { applyColorScheme, mountColorScheme } from './modules/ColorScheme.js';
 import { AppUpdate } from './modules/AppUpdate.js';
+import { SettingsMenu } from './modules/SettingsMenu.js';
 
 import { SuggestionProvider } from './suggestions/SuggestionProvider.js';
 import { SuggestionUI } from './suggestions/SuggestionUI.js';
@@ -360,10 +361,17 @@ function cleanupRenderer() {
   // Страховка для флейворов, которые рисуют кнопки/контейнеры вне редактора: после смены флейвора в панели результата не…
   const renderPane = renderTextarea ? renderTextarea.closest('#render-pane') : null;
   if (renderPane) {
-    // Кнопки выгрузки живут в полосе действий панели результата: чистим её
-    // целиком, иначе у нового флейвора остались бы действия прошлого.
-    const toolbar = renderPane.querySelector('#render-toolbar');
-    if (toolbar) toolbar.replaceChildren();
+    // Кнопки выгрузки живут в полосе действий панели результата: чистим группу
+    // действий, иначе у нового флейвора остались бы действия прошлого. Глобальные
+    // переключатели (`#render-globals`: тема, раскладка, GitHub, «Настройки») —
+    // в той же полосе, но их смена флейвора не касается.
+    const actions = renderPane.querySelector('#render-actions');
+    if (actions) {
+      actions.replaceChildren();
+    } else {
+      const toolbar = renderPane.querySelector('#render-toolbar');
+      if (toolbar) toolbar.replaceChildren();
+    }
     renderPane.querySelectorAll('.ui-render-container, .bpmn-status')
       .forEach(element => element.remove());
   }
@@ -724,10 +732,24 @@ if (sidebar && app && resizer) {
 // смена темы обновляет и её свотч.
 let colorSchemeUi = null;
 
+// Кнопка день/ночь стоит в полосе действий результата (`#render-globals`):
+// иконки обеих половин суток окрашены в цвет текущей темы, `aria-pressed`
+// сообщает, включена ли ночь, — так состояние читается и с клавиатуры, и
+// скринридером.
+function applyThemeChrome(dark) {
+  const dayIcon = document.getElementById('day-icon');
+  const nightIcon = document.getElementById('night-icon');
+  if (nightIcon) nightIcon.src = dark ? 'static/night-white.svg' : 'static/night-black.svg';
+  if (dayIcon) dayIcon.src = dark ? 'static/day-white.svg' : 'static/day-black.svg';
+  if (themeBtn) {
+    themeBtn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    themeBtn.title = dark ? 'Тема: ночь. Включить день' : 'Тема: день. Включить ночь';
+  }
+}
+
 function setTheme(dark) {
   document.body.classList.toggle('dark', !!dark);
-  document.getElementById('night-icon').src = dark ? 'static/night-white.svg' : 'static/night-black.svg';
-  document.getElementById('day-icon').src = dark ? 'static/day-white.svg' : 'static/day-black.svg';
+  applyThemeChrome(!!dark);
   writeStored('theme', dark ? 'dark' : 'light');
   if (YarbpAppGlobals.lexer) YarbpAppGlobals.lexer.callRendererObserver();
   if (YarbpAppGlobals.suggestionUI) YarbpAppGlobals.suggestionUI.refresh();
@@ -742,8 +764,7 @@ themeBtn.addEventListener('click', toggleTheme);
 
 if (readStored('theme') === 'dark') {
   document.body.classList.add('dark');
-  document.getElementById('night-icon').src = 'static/night-white.svg';
-  document.getElementById('day-icon').src = 'static/day-white.svg';
+  applyThemeChrome(true);
 }
 
 // Цвета токенов — в той же панели, что и «Формат»: попап с карточками языков
@@ -1156,10 +1177,22 @@ fileManager.init(textarea, fileManagerContainer, updateViews);
 setupPaneResizer();
 updateLayoutSwitch();
 
-// Кнопка «Обновить» в верхней панели: сверяет выложенный штамп версии и по
-// клику перекачивает статику мимо кэша (см. modules/AppUpdate.js). Модуль
-// молча ничего не делает, если кнопки в разметке нет.
-new AppUpdate({ button: document.getElementById('update-btn') }).start();
+// Меню «Настройки» — шестерёнка в полосе действий результата. Внутри блок
+// «Обновление приложения»: штамп версии сверяется при открытии меню, а по клику
+// статика перекачивается мимо кэша (см. modules/SettingsMenu.js и
+// modules/AppUpdate.js). Модули молча ничего не делают, если разметки нет.
+const appUpdate = new AppUpdate({
+  button: document.getElementById('update-btn'),
+  status: document.getElementById('update-status'),
+});
+appUpdate.start();
+
+const settingsMenu = new SettingsMenu({
+  button: document.getElementById('settings-btn'),
+  popup: document.getElementById('settings-popup'),
+  onOpen: () => appUpdate.check(),
+});
+settingsMenu.start();
 
 window.addEventListener('resize', () => {
   requestAnimationFrame(() => {
