@@ -28,7 +28,9 @@ export class SuggestionProvider {
     const result = this.resolveContext({
       tokens, ast, cursorOffset, text, flavor, force,
     });
-    return this.revealMenu(result, force || expanded);
+    // `reveal` — список открывается сам: пользователь только что начал ключ
+    // (` .`), и чип «▼ Alt» заставил бы его искать вызов меню вместо набора.
+    return this.revealMenu(result, force || expanded || result?.reveal === true);
   }
 
   // Свёрнутое меню: подсказки есть, но список раскрывается только явно.
@@ -405,6 +407,9 @@ export class SuggestionProvider {
         replaceFrom: from,
         replace: node.replace !== false,
         prefix: word,
+        // Пользователь только что набрал точку ключа (` .` / ` ..`) — список
+        // открываем сразу: иначе имя ключа набирается вслепую.
+        reveal: this.isDanglingDotWord(word),
         mode: 'list',
       };
     }
@@ -454,6 +459,8 @@ export class SuggestionProvider {
         replaceFrom: cursorOffset - dangling[1].length,
         replace: true,
         prefix: dangling[1],
+        // Ключ уже начат точкой: список показываем сразу, без явного Alt.
+        reveal: true,
         mode: 'list',
       };
     }
@@ -466,6 +473,14 @@ export class SuggestionProvider {
       prefix: '',
       mode: 'list',
     };
+  }
+
+  /**
+   * Пользователь только что набрал точку ключа: ` .` или ` ..`. Это уже
+   * ключевая позиция, и список ключей должен открыться сам, без Alt.
+   */
+  isDanglingDotWord(word) {
+    return word === '.' || word === '..';
   }
 
   /**

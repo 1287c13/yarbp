@@ -46,6 +46,7 @@ export class SuggestionUI {
     this.expanded = false;
     this.activeIndex = 0;
     this.current = null;
+    this.currentHint = null;
 
     if (this.textarea) {
       this.textarea.setAttribute('aria-controls', id);
@@ -71,21 +72,41 @@ export class SuggestionUI {
     return this.expanded;
   }
 
-  show({ suggestions, blockDoc, replaceFrom, replace, replaceTo, hint, prefix }) {
-    const variants = suggestions || [];
+  show(payload) {
+    const variants = payload.suggestions || [];
 
     if (variants.length) {
+      const signature = this.listSignature(payload, variants);
+
+      // Тот же список уже на экране — не перестраиваем DOM и не трогаем
+      // активный пункт. Иначе фоновый пересчёт (тяжёлый рендер пишет XML в
+      // панель результата, приложение переспрашивает подсказки на каждый
+      // `selectionchange`) выглядел бы как «моргание»: список мигал и
+      // выбранный стрелками пункт сбрасывался.
+      if (this.state === 'list' && !this.root.hidden && this.current &&
+          this.current.signature === signature) {
+        this.position();
+        return;
+      }
+
       this.state = 'list';
       this.expanded = true;
+
+      const previousLabel = this.current && this.current.suggestions
+        ? this.current.suggestions[this.activeIndex]?.label
+        : null;
+
       this.current = {
         suggestions: variants,
-        blockDoc: blockDoc || '',
-        replaceFrom,
-        replace: replace !== false,
-        replaceTo,
-        prefix: prefix || '',
+        blockDoc: payload.blockDoc || '',
+        replaceFrom: payload.replaceFrom,
+        replace: payload.replace !== false,
+        replaceTo: payload.replaceTo,
+        prefix: payload.prefix || '',
+        signature,
       };
-      this.activeIndex = this.findActiveIndex(variants, prefix);
+      this.activeIndex = this.pickActiveIndex(
+        variants, this.current.prefix, previousLabel);
 
       this.root.hidden = false;
       this.root.classList.remove('hint-mode');
@@ -99,21 +120,62 @@ export class SuggestionUI {
       return;
     }
 
-    if (hint) {
+    if (payload.hint) {
+      // Повторный чип на том же месте не перерисовываем: фоновые пересчёты
+      // не должны давать видимых миганий.
+      if (this.state === 'hint' && !this.root.hidden &&
+          this.currentHint === payload.hint) {
+        this.position();
+        return;
+      }
+
       this.state = 'hint';
       this.current = null;
+      this.currentHint = payload.hint;
       this.activeIndex = 0;
 
       this.root.hidden = false;
       this.root.classList.add('hint-mode');
 
-      this.renderHint(hint);
+      this.renderHint(payload.hint);
       this.position();
       this.textarea?.setAttribute('aria-expanded', 'true');
       return;
     }
 
     this.hide();
+  }
+
+  /**
+   * Отпечаток списка: всё, что видно в popup. Два одинаковых прохода
+   * подсказок дают одинаковый отпечаток — меню второй раз не перерисовывается.
+   */
+  listSignature({ blockDoc, replaceFrom, replace, replaceTo, prefix }, variants) {
+    return [
+      blockDoc || '',
+      replaceFrom ?? '',
+      replace === false ? '1' : '0',
+      replaceTo ?? '',
+      prefix || '',
+      variants.map(item =>
+        (item.label ?? '') + '\u0002' + (item.insert ?? '') +
+        '\u0002' + (item.doc ?? '')).join('\u0001'),
+    ].join('\u0000');
+  }
+
+  /**
+   * Активный пункт при обновлении списка: выбранный вариант остаётся выбранным,
+   * если он всё ещё есть в списке и подходит к набранному префиксу. Раньше
+   * каждый пересчёт сбрасывал выбор на первый подходящий вариант.
+   */
+  pickActiveIndex(suggestions, prefix, previousLabel) {
+    if (previousLabel != null) {
+      const p = String(prefix || '').toLowerCase();
+      const label = String(previousLabel).toLowerCase();
+      const index = suggestions.findIndex(item => item.label === previousLabel);
+      if (index >= 0 && (!p || label.startsWith(p))) return index;
+    }
+    return this.findActiveIndex(suggestions, prefix);
   }
 
   findActiveIndex(suggestions, prefix) {
@@ -129,6 +191,7 @@ export class SuggestionUI {
     this.root.hidden = true;
     this.root.classList.remove('hint-mode');
     this.current = null;
+    this.currentHint = null;
     this.activeIndex = 0;
     this.textarea?.setAttribute('aria-expanded', 'false');
     this.textarea?.removeAttribute('aria-activedescendant');

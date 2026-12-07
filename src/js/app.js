@@ -513,6 +513,39 @@ function tabbedSuggestionsSkipped() {
   return true;
 }
 
+// Последний выполненный проход подсказок: текст, каретка и флейвор. Поводов
+// для пересчёта больше, чем правок: `selectionchange` приходит и от тяжёлого
+// рендера, который пишет XML в панель результата, и от кликов по самому меню.
+// Пока текст и каретка не менялись, меню уже описывает эту позицию — повторный
+// проход только перестраивал бы список и сбрасывал выбранный пункт («моргание»).
+let lastSuggestionPass = { text: null, caret: -1, flavor: '' };
+
+function runSuggestionPass({ flavor, ast, force = false }) {
+  const text = textarea.value;
+  const caret = textarea.selectionStart;
+  const flavorName = flavor && flavor.flavorName ? flavor.flavorName : '';
+
+  if (!force && text === lastSuggestionPass.text &&
+      caret === lastSuggestionPass.caret &&
+      flavorName === lastSuggestionPass.flavor) {
+    return;
+  }
+  lastSuggestionPass = { text, caret, flavor: flavorName };
+
+  const result = YarbpAppGlobals.suggestionProvider.update({
+    tokens: YarbpAppGlobals.lexer.tokens,
+    ast,
+    cursorOffset: caret,
+    text,
+    flavor,
+    force,
+    // Пока меню не раскрыто явно, провайдер отдаёт чип «▼ Alt» вместо списка.
+    expanded: YarbpAppGlobals.suggestionUI.isExpanded(),
+  });
+  if (result) YarbpAppGlobals.suggestionUI.show(result);
+  else YarbpAppGlobals.suggestionUI.hide();
+}
+
 function scheduleSuggestions(flavor, ast) {
   YarbpAppGlobals.suggestionTicker.schedule(() => {
     if (tabbedSuggestionsSkipped()) {
@@ -520,17 +553,7 @@ function scheduleSuggestions(flavor, ast) {
       return;
     }
 
-    const result = YarbpAppGlobals.suggestionProvider.update({
-      tokens: YarbpAppGlobals.lexer.tokens,
-      ast,
-      cursorOffset: textarea.selectionStart,
-      text: textarea.value,
-      flavor,
-      // Пока меню не раскрыто явно, провайдер отдаёт чип «▼ Alt» вместо списка.
-      expanded: YarbpAppGlobals.suggestionUI.isExpanded(),
-    });
-    if (result) YarbpAppGlobals.suggestionUI.show(result);
-    else YarbpAppGlobals.suggestionUI.hide();
+    runSuggestionPass({ flavor, ast });
   });
 }
 
@@ -1052,16 +1075,11 @@ if (textarea) {
       }
 
       YarbpAppGlobals.suggestionTicker.schedule(() => {
-        const result = YarbpAppGlobals.suggestionProvider.update({
-          tokens: YarbpAppGlobals.lexer.tokens,
-          ast,
-          cursorOffset: textarea.selectionStart,
-          text: textarea.value,
+        runSuggestionPass({
           flavor: YarbpAppGlobals.flavor,
+          ast,
           force: true,
         });
-        if (result) YarbpAppGlobals.suggestionUI.show(result);
-        else YarbpAppGlobals.suggestionUI.hide();
       });
       return;
     }

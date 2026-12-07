@@ -21,6 +21,12 @@
 <div id="code-pane">
   <textarea id="code-textarea" spellcheck="false"></textarea>
 </div>
+<!-- Панель результата для тяжёлого рендерера: та же запись `value`, что в
+     app.js провоцирует `selectionchange` и раньше сбивала меню подсказок. -->
+<div id="render-host">
+  <textarea id="render-textarea" readonly></textarea>
+  <div id="render-highlight-div"></div>
+</div>
 <pre id="result">running...</pre>
 <script>
   window.addEventListener('unhandledrejection', (event) => {
@@ -44,6 +50,7 @@ import { YarbpParser } from '../../src/js/core/YarbpParser.js';
 import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
 import { flexFormsSuggestions } from '../../src/js/converters/flexforms/suggestions.js';
 import { bpmnSuggestions } from '../../src/js/converters/bpmn/suggestions.js';
+import { BPMNRenderer } from '../../src/js/converters/bpmn/renderer.js';
 import { YarbpFlavor } from '../../src/js/converters/registry.js';
 import { SuggestionProvider } from '../../src/js/suggestions/SuggestionProvider.js';
 import { resolveContext } from '../../src/js/suggestions/contextResolver.js';
@@ -88,6 +95,31 @@ const provider = new SuggestionProvider();
 const ticker = new Ticker();
 const ui = new SuggestionUI(editor, pane);
 const popup = ui.root;
+
+/* Тяжёлый рендерер BPMN — тот же, что в app.js: общий лексер/парсер,
+   observer и тикер автообновления (2 с). Подключается только в BPMN-сценарии,
+   чтобы фоновые перерисовки не влияли на остальные проверки. Запись XML в
+   `render-textarea.value` — это и есть «фактический рендер»: именно она в
+   приложении порождает `selectionchange` и раньше сбивала меню. */
+const renderTextarea = document.getElementById('render-textarea');
+const renderHighlightDiv = document.getElementById('render-highlight-div');
+let heavyRenderer = null;
+
+function attachHeavyRenderer() {
+  if (heavyRenderer) return heavyRenderer;
+  heavyRenderer = new BPMNRenderer(
+    lexer, parser, renderTextarea, renderHighlightDiv, () => {});
+  lexer.setObserver(heavyRenderer);
+  return heavyRenderer;
+}
+
+function detachHeavyRenderer() {
+  if (!heavyRenderer) return;
+  heavyRenderer.ticker.cancel();
+  heavyRenderer.destroy();
+  heavyRenderer = null;
+  lexer.setObserver(null);
+}
 
 let pendingUpdateFrame = 0;
 let lastAST = null;
@@ -461,6 +493,52 @@ check('стенд: поле ввода и меню подсказок созда
   ].join('\n'));
   check('BPMN: «.сообщение» — имена, объявленные в документе',
     msgLabels.includes('Заявка'), msgLabels.join(' | '));
+
+  // « .» после имени узла — это уже начало ключа, а не продолжение имени.
+  // Меню обязано открыться само (без Alt) и заменить точку выбранным ключом:
+  // иначе пользователь продолжит набирать ключ вслепую.
+  const suggestRaw = (text, flavorName, force = false) => {
+    const rawLexer = new YarbpLexer();
+    rawLexer.setInitialState(text);
+    rawLexer.tokenize();
+    const rawAst = new YarbpParser(rawLexer).getAST();
+    return provider.update({
+      tokens: rawLexer.tokens,
+      ast: rawAst,
+      cursorOffset: text.length,
+      text,
+      flavor: new YarbpFlavor(flavorName),
+      force,
+    });
+  };
+
+  const dotText = '! как бпмн\nпроцесс = П\n  событие = Старт\n    задача = Собрать заказ .';
+  const dotResult = suggestRaw(dotText, 'как бпмн');
+  const dotLabels = (dotResult?.suggestions || []).map(item => item.label);
+  check('BPMN: после « .» список ключей открыт сразу (без Alt)',
+    dotResult?.mode === 'list' && dotResult?.reveal === true,
+    dotResult?.mode + ', reveal=' + dotResult?.reveal);
+  check('BPMN: после « .» предлагаются ключи задачи, включая «.роль»',
+    dotLabels.includes('.роль') && dotLabels.includes('.тип'),
+    dotLabels.join(' | '));
+  check('BPMN: « .» заменяет точку ключом, а не дописывает второй',
+    dotResult?.replaceFrom === dotText.length - 1 && dotResult?.prefix === '.',
+    JSON.stringify({ from: dotResult?.replaceFrom, prefix: dotResult?.prefix }));
+
+  const bareName = suggestRaw(
+    '! как бпмн\nпроцесс = П\n  событие = Старт\n    задача = Собрать заказ',
+    'как бпмн');
+  check('BPMN: без « .» на строке имени меню само не всплывает',
+    bareName === null, JSON.stringify(bareName && bareName.mode));
+
+  // Массивные ключи диалекта (`..приемник`) — та же логика: « ..» открывает
+  // список сам, иначе ключ с двумя точками набрать невозможно.
+  const dotsResult = suggestRaw('! как форма-тсд\nформа\n  операция = X ..',
+    'как форма-тсд');
+  const dotsLabels = (dotsResult?.suggestions || []).map(item => item.label);
+  check('форма-тсд: после « ..» открыт список ключей операции',
+    dotsResult?.mode === 'list' && dotsLabels.includes('..приемник'),
+    dotsResult?.mode + ': ' + dotsLabels.join(' | '));
 }
 
 async function type(text, delay = 180) {
@@ -469,6 +547,22 @@ async function type(text, delay = 180) {
   editor.setRangeText(text, start, end, 'end');
   fireInput();
   await wait(delay);
+  await waitFreshPass();
+}
+
+/**
+ * Побуквенный ввод, как у пользователя: каждый символ — отдельное событие
+ * `input` и отдельный кадр обновления. `type()` вставляет строку целиком и
+ * промежуточных состояний (чип после пробела, список после точки) не видит —
+ * именно поэтому дефект « . не открывает ключи» стендом не ловился.
+ */
+async function typeLetters(text, delay = 35) {
+  for (const ch of text) {
+    editor.setRangeText(ch, editor.selectionStart, editor.selectionEnd, 'end');
+    fireInput();
+    await wait(delay);
+  }
+  await wait(250);
   await waitFreshPass();
 }
 
@@ -1742,6 +1836,85 @@ items = await uiFormSuggest(
   '! как форма\nформа\n  кнопка = Оформить\n    .событие з', 'загрузка');
 check('форма: у «.событие» предложено «загрузка»',
   items.includes('загрузка'), items.slice(0, 5).join(' | '));
+
+stage('scenario: bpmn typing');
+/* ------------------------------------------------------------------ */
+/* 9. BPMN: разметка набирается побуквенно, как пользователем. После   */
+/*    « .» список ключей обязан открыться сам, а тяжёлый рендер по     */
+/*    тикеру (2 с) — не сбивать его: меню не исчезает, выбранный пункт */
+/*    не сбрасывается. Раньше `render-textarea.value = XML` порождал    */
+/*    `selectionchange`, приложение переспрашивало подсказки и меню     */
+/*    «моргало» — стенд этого не видел, потому что вставлял текст       */
+/*    целиком и не подключал рендерер.                                 */
+/* ------------------------------------------------------------------ */
+editor.value = '';
+editor.focus();
+editor.setSelectionRange(0, 0);
+skipSuggestionsOnce = false;
+fireInput();
+await wait(250);
+
+attachHeavyRenderer();
+
+await typeLetters('! как бпмн\n');
+await typeLetters('процесс = Приём заказа\n');
+await typeLetters('  событие = Заказ получен\n');
+await typeLetters('    задача = Проверить заказ');
+
+const bpmnTyped = '! как бпмн\nпроцесс = Приём заказа\n' +
+  '  событие = Заказ получен\n    задача = Проверить заказ';
+check('BPMN побуквенно: текст набран с разделителями строк',
+  editor.value === bpmnTyped, JSON.stringify(editor.value));
+
+await typeLetters(' ');
+await typeLetters('.');
+check('BPMN побуквенно: после « .» список ключей задачи открыт сам',
+  menuState() === 'list' && listVisible() &&
+  labels().includes('.роль') && labels().includes('.тип'),
+  menuState() + ': ' + labels().slice(0, 6).join(' | '));
+
+// Выбранный стрелками пункт — состояние меню, которое рендер не имеет права
+// сбрасывать: пользователь уже целится в конкретный ключ.
+const arrowSelected = activate('.повторение');
+check('BPMN побуквенно: стрелки выбирают «.повторение»',
+  arrowSelected, activeLabel());
+
+// Ждём тикер BPMN (2 с) и всё это время следим за меню: скрытие — «моргание».
+const watch = { lost: 0, hiddenFlips: 0 };
+const popupObserver = new view.MutationObserver(records => {
+  for (const record of records) {
+    if (record.attributeName !== 'hidden') continue;
+    watch.hiddenFlips++;
+    if (popup.hidden) watch.lost++;
+  }
+});
+popupObserver.observe(popup, { attributes: true, attributeFilter: ['hidden'] });
+
+const renderedBefore = renderTextarea.value;
+for (let tick = 0; tick < 23; tick++) {
+  await wait(100);
+  if (menuState() !== 'list' || !listVisible()) watch.lost++;
+}
+popupObserver.disconnect();
+
+check('BPMN побуквенно: тикеру было что рендерить (XML изменился)',
+  renderTextarea.value.length > 0 && renderTextarea.value !== renderedBefore,
+  'было ' + renderedBefore.length + ', стало ' + renderTextarea.value.length);
+check('BPMN побуквенно: тяжёлый рендер не скрыл меню (не моргает)',
+  watch.lost === 0,
+  'потерь списка: ' + watch.lost +
+  ', переключений hidden: ' + watch.hiddenFlips);
+check('BPMN побуквенно: тяжёлый рендер не сбросил выбранный пункт',
+  activeLabel() === '.повторение',
+  'активен «' + activeLabel() + '»');
+
+await typeLetters('р');
+check('BPMN побуквенно: « .р» фильтрует список по набранному ключу',
+  menuState() === 'list' && labels()[0] === '.роль',
+  menuState() + ': ' + labels().slice(0, 4).join(' | '));
+
+await press('Escape', {}, 160);
+detachHeavyRenderer();
 
 } catch (error) {
   check('сценарий: исключение', false,

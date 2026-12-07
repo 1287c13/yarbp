@@ -79,9 +79,11 @@ export function resolveContext(ast, cursorOffset, text, options = {}) {
       const beforeChildren = childrenStart === null || cursorOffset < childrenStart;
 
       if (afterName && beforeChildren) {
-        if (options.afterNameKeys) {
+        if (options.afterNameKeys || danglingKeyAt(text, cursorOffset)) {
           // Свойства узла встают после имени через пробел (см. SuggestionProvider):
-          // слот отдаём как ключевой, но помечаем, что имя уже написано.
+          // слот отдаём как ключевой, но помечаем, что имя уже написано. Плюс
+          // « » + `.`: пользователь уже начал ключ, и молчать здесь нельзя —
+          // он набирал бы имя ключа вслепую.
           return withMeta(
             { parentKey: node.key, childKey: null, slot: 'key', outerKey: null,
               afterName: true },
@@ -210,6 +212,18 @@ function nearestNamedNode(path, startIndex) {
 
 // Хвост ключа с идом: `#a1_f1` — без пробелов, `=` и типа.
 const ID_TAIL = /^#[^\s=:]*$/u;
+
+/**
+ * Каретка сразу после ` .` / ` ..` в конце строки: ключ уже начат. Такой
+ * хвост — не продолжение имени узла (`задача = Собрать .`): молчать здесь
+ * значит заставлять пользователя набирать ключ вслепую.
+ */
+const DANGLING_KEY_TAIL = /(?:^|\s)(\.{1,2})$/u;
+
+function danglingKeyAt(text, cursorOffset) {
+  const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
+  return DANGLING_KEY_TAIL.test(text.slice(lineStart, cursorOffset));
+}
 
 /** Каретка внутри ида ключа (`поле#a1|`), а не в значении. */
 function isIdTail(text, from, to) {
