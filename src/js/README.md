@@ -46,6 +46,8 @@ modules/
   CommentToggler.js      Ctrl+/
   LineMover.js           Ctrl+Shift+↑/↓
   AutoIndent.js          Enter с отступом
+  AppUpdate.js           кнопка «Обновить»: штамп версии и перекачка статики
+                         мимо кэша (`cache: 'reload'`)
 ```
 
 Направление зависимостей: `app.js → converters/registry.js / suggestions /

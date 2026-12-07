@@ -343,6 +343,32 @@ body.dark .render-status { color: #b8c0cc; background: #2a2d33; border-top-color
    плашка GitHub и светлая рамка переключателя темы светятся на тёмном фоне. */
 body.dark .github-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
 body.dark .theme-btn { border-color: #4a4d55; }
+/* Кнопка «Обновить»: та же плашка, что у GitHub, и та же высота, что у
+   переключателей. Точка в углу — на сервере лежит версия новее загруженной
+   (`version.json`); во время перекачки статики иконка крутится, курсор
+   показывает ожидание. Источник состояний — `js/modules/AppUpdate.js`. */
+.update-btn { position: relative; display: flex; align-items: center;
+  justify-content: center; width: 32px; height: 32px; padding: 0;
+  background: #ffffff; border: 1px solid #ccc; border-radius: 4px;
+  color: #111111; cursor: pointer; box-sizing: border-box;
+  transition: color 0.16s ease, border-color 0.16s ease; }
+.update-btn svg { display: block; }
+.update-btn:hover,
+.update-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+.update-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+.update-btn[data-state="available"]::after { content: ''; position: absolute;
+  top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
+  background: #e5534b; }
+.update-btn[data-state="applying"] { cursor: progress;
+  color: var(--accent); border-color: var(--accent); }
+.update-btn[data-state="applying"] svg { animation: update-spin 0.9s linear infinite; }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+/* Вращение — украшение: кому анимация мешает, тот её не увидит. */
+@media (prefers-reduced-motion: reduce) {
+  .update-btn[data-state="applying"] svg { animation: none; } }
+body.dark .update-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
+body.dark .update-btn:hover,
+body.dark .update-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
 .theme-btn { position: fixed; top: 10px; right: 20px; padding: 3px 3px 3px 3px;
   cursor: pointer; z-index: 10000; background: #ffffff; border: 1px solid #ccc; border-radius: 4px; display: flex; }
 .layout-switch {

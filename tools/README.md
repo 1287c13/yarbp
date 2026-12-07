@@ -9,6 +9,7 @@ Python 3 и стандартная библиотека.
 | `openapi2yarbp.py` | OpenAPI JSON → разметка `! как openapi` |
 | `schema2yarbp.py` | JSON Schema → разметка `! как схема` |
 | `yarbp_text.py` | общие правила кавычек и экранирования для импортёров |
+| `stamp_version.py` | штамп выкладки: пишет `src/version.json` и `src/manifest.json` для кнопки «Обновить» (`--check` — сверить) |
 
 ## Импортёры
 
