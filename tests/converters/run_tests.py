@@ -332,6 +332,17 @@ PADDING_TOLERANCE = 2.0
 # а трасса округляется до десятых.
 ANCHOR_TOLERANCE = 0.51
 
+# Подпись события стоит под кружком и является контентом ряда. Граничные события
+# сюда не входят: их подпись ставится сбоку от рамки задачи (`placeArtifactLabel`).
+EVENT_TAGS = ('startEvent', 'endEvent', 'intermediateCatchEvent',
+              'intermediateThrowEvent')
+
+# Подпись события стоит по центру под кружком. Раскладка вправе подвинуть её на
+# единицы пикселей, если рядом в том же ряду стоит фигура (`placeEventLabel`
+# держит `visualIndent` до соседа), но не больше: дефект «событие уехало от
+# своей подписи» — это десятки пикселей, а не пиксели.
+EVENT_LABEL_CENTER_TOLERANCE = 5.0
+
 
 def label_problems(xml):
     """Подписи, которые не влезают в свою фигуру даже с переносом.
@@ -457,7 +468,10 @@ def check_layout():
     failed = check_dead_bands(paths)
     if failed:
         return failed
-    return check_visual_columns(paths)
+    failed = check_visual_columns(paths)
+    if failed:
+        return failed
+    return check_event_label_centering(paths)
 
 
 def check_labels(paths):
@@ -1497,6 +1511,76 @@ def check_visual_columns(paths):
 
     if failed:
         print('  FAIL есть фигуры одного столбца с разными центрами')
+        return 1
+    return 0
+
+
+def event_label_problems(xml):
+    """Подписи событий, съехавшие с центра кружка: [(id, текст, смещение)].
+
+    Сравниваются центры рамки подписи и фигуры: у события подпись стоит под
+    кружком и должна быть с ним на одной оси. Смещение до
+    `EVENT_LABEL_CENTER_TOLERANCE` — это зажим по соседу в том же ряду
+    (`placeEventLabel`), он допустим; больше — уже дефект раскладки.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+    labels = shape_labels(root)
+
+    problems = []
+    for element_id, label in labels.items():
+        tag, text = elements.get(element_id) or ('', '')
+        if tag not in EVENT_TAGS or not text:
+            continue
+        rect = rects.get(element_id)
+        if rect is None or label[2] <= 0:
+            continue
+
+        delta = (label[0] + label[2] / 2.0) - (rect[0] + rect[2] / 2.0)
+        if abs(delta) > EVENT_LABEL_CENTER_TOLERANCE:
+            problems.append((element_id, text, delta))
+    return problems
+
+
+def check_event_label_centering(paths):
+    """Проверка №13: подпись события — по центру под кружком.
+
+    Кружок события (36 px) уже своей подписи, и по стандарту текст стоит ровно
+    под ним. Пока подпись вытеснялась вертикалью возвратного потока, кружки
+    «уезжали» от текста на 19–22 px (`bpmn_branch_deadend`), хотя координаты
+    подписи были верны: читалось как сдвинутые события. Проверка ловит возврат
+    этого дефекта.
+    """
+    print('')
+    print('13. подписи событий BPMN по центру под кружком')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = event_label_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: подписи событий не по центру (%d):' % (name, len(problems)))
+            for element_id, text, delta in problems[:5]:
+                print('        %s «%s»: центр подписи на %+.1f px от центра кружка'
+                      % (element_id, text, delta))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: подписи событий по центру' % name)
+
+    if failed:
+        print('  FAIL есть события, у которых подпись съехала с центра')
         return 1
     return 0
 

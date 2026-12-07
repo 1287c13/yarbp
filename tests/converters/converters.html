@@ -906,7 +906,12 @@ import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.
 
     if (expectedSet.has(name)) {
       try {
-        const expected = (await fetchText('expected/' + name + '.bpmn')).replace(/\s+$/, '');
+        // EOL не в счёт: git с `core.autocrlf` отдаёт эталон из клона с CRLF, а
+        // конвертер всегда пишет LF — иначе проверка падала бы не на дефекте, а
+        // на переводе строк.
+        const expected = (await fetchText('expected/' + name + '.bpmn'))
+          .replace(/\r\n/g, '\n')
+          .replace(/\s+$/, '');
         check('эталон ' + name + ': XML совпадает с принятым (буква в букву)',
           expected === xml.replace(/\s+$/, ''), firstDifference(expected, xml));
       } catch (e) {

@@ -273,6 +273,25 @@ export class BpmnLayoutGenerator {
     this.pullNodesLeft(null, this.repr);
     for (const sp of this.subprocesses) this.pullNodesLeft(sp.id, sp.repr);
 
+    // D31: подпись события — по центру под кружком, даже если рядом прошла
+    // вертикаль возвратного потока (см. `spreadEventLabelsFromStrokes`). Пасс
+    // идёт после `pullNodesLeft`: подтягивание тянет концы влево по графу и
+    // вернуло бы столбец на место, ничего не зная о коридоре трассы. Трассы
+    // пересчитываются ДО проверки: коридор возврата выбирается по фактическим
+    // координатам, и на устаревшей трассе проверка «свободно» ничего не значит.
+    for (let pass = 0; pass < 3; pass++) {
+      this.calcEdges(this.repr);
+      if (!this.spreadEventLabelsFromStrokes(this.repr, null)) break;
+      this.attachNodeLabels(this.repr);
+    }
+    for (const sp of this.subprocesses) {
+      for (let pass = 0; pass < 3; pass++) {
+        this.calcEdges(sp.repr);
+        if (!this.spreadEventLabelsFromStrokes(sp.repr, sp.id)) break;
+        this.attachNodeLabels(sp.repr);
+      }
+    }
+
     // D26: события конца снова на одной правой границе процесса (подтягивание
     // расставляет их лесенкой — каждый сразу за своей веткой).
     this.alignEndEventRight(null, this.repr);
@@ -1259,7 +1278,12 @@ export class BpmnLayoutGenerator {
           && !this.isUpperBranchOfGateway(targetParams.id, id)) {
         arrowType = 'rb';
       } else if (isRightShift && isUpShift) {
-        // Подъём из нижнего ряда в верхний: идём вправо до правой грани, поднимаемся в промежутке между задачами и входим в…
+        // Возврат из нижнего ряда в верхний (обычно ветка, ушедшая в дорожку
+        // другой роли): вправо из правого джойнта, вертикаль в свободном
+        // коридоре между столбцами, вправо в левый джойнт цели (см.
+        // `upShiftRoute`). Раньше здесь стояла вертикаль сразу от правой грани:
+        // она шла вплотную к фигуре источника и насквозь через подпись события,
+        // в которое входит.
         arrowType = 'rlv';
       } else if (this.isGatewayId(sourceParams.id)
           && this.isGatewayId(targetParams.id)
@@ -1280,9 +1304,13 @@ export class BpmnLayoutGenerator {
         // Слияние: первая ветка входит в левый джойнт ромба, то есть СБОКУ, —
         // подход обязан быть горизонтальным (см. `jointRoute`).
         waypoints = this.jointRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
-      } else if (arrowType === 'bl' || arrowType === 'tl' || arrowType === 'rlv') {
+      } else if (arrowType === 'bl' || arrowType === 'tl') {
         // Вертикаль от грани источника, затем горизонталь в грань цели.
         waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, false, routeOwner, routeSkip);
+      } else if (arrowType === 'rlv') {
+        // Возврат в верхний ряд: три звена, вертикаль — в коридоре между
+        // столбцами (`upShiftRoute`), вход в левый джойнт цели.
+        waypoints = this.upShiftRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
       } else if (arrowType === 'rb' || arrowType === 'rt') {
         // Горизонталь от правой грани, затем вертикаль в центр горизонтальной
         // грани цели (`faceEntryRoute`: анкер — центр грани, при занятой осевой
@@ -1332,6 +1360,42 @@ export class BpmnLayoutGenerator {
     return this.labelBlocked(straight, owner, skipIds)
       ? this.corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds)
       : straight;
+  }
+
+
+  /**
+   * Трасса возврата в верхний ряд: вправо, вверх, вправо в левый джойнт цели.
+   *
+   * `rlv` — единственный вид потока, который поднимается в верхнюю дорожку и
+   * входит в левый джойнт: подход обязан быть горизонтальным, поэтому вертикаль
+   * не может стоять на оси цели. Двузвенная трасса «вертикаль → горизонталь»
+   * ставила её прямо на правую грань источника: линия шла вплотную к фигуре (на
+   * картинке сливалась с её рамкой) и насквозь через подпись события, в которое
+   * входит, — `placeEventLabel` вынужденно сдвигал подпись вправо, и текст
+   * читался «съехавшим» с кружка (`bpmn_branch_deadend`).
+   *
+   * Вертикаль встаёт в свободном коридоре между столбцами (`freeCorridor`:
+   * сначала по фактической геометрии, затем «сразу за источником» → середина →
+   * «перед целью»). Точки входа и выхода в фигуры не меняются — приспосабливается
+   * форма трассы.
+   */
+  upShiftRoute(firstWaypoint, lastWaypoint, owner, skipIds) {
+    const indent = LAYOUT.visualIndent;
+    const span = lastWaypoint[0] - firstWaypoint[0];
+
+    // Промежутка на вертикаль нет (цель почти на той же вертикали) — работает
+    // прежний уголок, иначе получился бы нулевой «штырёк».
+    if (span < 2 * indent) {
+      return this.twoSegmentRoute(firstWaypoint, lastWaypoint, false, owner, skipIds);
+    }
+
+    const x = this.freeCorridor([
+      firstWaypoint[0] + indent,
+      (firstWaypoint[0] + lastWaypoint[0]) / 2,
+      lastWaypoint[0] - indent,
+    ], firstWaypoint, lastWaypoint, owner, skipIds);
+
+    return [firstWaypoint, [x, firstWaypoint[1]], [x, lastWaypoint[1]], lastWaypoint];
   }
 
 
@@ -1870,6 +1934,61 @@ export class BpmnLayoutGenerator {
         }
         shifted = true;
       }
+    }
+
+    return shifted;
+  }
+
+
+  /**
+   * Подпись события не должна упираться в вертикаль возвратного потока.
+   *
+   * Подпись стоит по центру под кружком, а её ширина заметно больше кружка
+   * (36 px). Вертикальный отрезок потока, который возвращается из нижней дорожки
+   * в верхнюю, идёт по коридору между столбцами — ровно через полосу подписи.
+   * `placeEventLabel` в этом случае сдвигает подпись вправо от вертикали, и текст
+   * читается «съехавшим» с события (`bpmn_branch_deadend`: «Закупка завершена»
+   * стояла на 19 px правее центра кружка, «Заявка отклонена» — на 22).
+   *
+   * Правило то же, что у соседа слева в `spreadForEventLabels`: двигается не
+   * подпись, а столбец события — на столько, чтобы центрированная подпись встала
+   * от вертикали на `visualIndent`. Трассы и подписи пересчитываются вызывающим
+   * кодом: коридор возврата зависит от координат события.
+   */
+  spreadEventLabelsFromStrokes(repr, processId) {
+    const owner = processId || null;
+    let shifted = false;
+
+    for (const [id, elem] of repr) {
+      if (!LABELED_EVENT_TAGS.has(elem.tag)) continue;
+      if (!elem.name) continue;
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined) continue;
+      if ((p.p || null) !== owner) continue;
+
+      const size = eventLabelSize(elem.name);
+      const rect = {
+        x: p.x + (p.w || 0) / 2 - size.width / 2,
+        y: p.y + (p.realH || p.h) + LAYOUT.eventLabelGap,
+        width: size.width,
+        height: size.height,
+      };
+
+      let dx = 0;
+      for (const stroke of this.strokeRects(id)) {
+        if (!overlaps(rect, stroke)) continue;
+        dx = Math.max(dx, stroke.x + stroke.width + LAYOUT.visualIndent - rect.x);
+      }
+      if (dx <= 0.5) continue;
+
+      for (const other of this.elemParams.values()) {
+        if (!other.id || other.x === undefined) continue;
+        if (other.spec) continue;
+        if ((other.p || null) !== owner) continue;
+        if ((other.c || 0) < (p.c || 0)) continue;
+        other.x += dx;
+      }
+      shifted = true;
     }
 
     return shifted;
