@@ -11,10 +11,16 @@ UI-макет, BPMN, форма-ТСД. Проверяется контракт,
 значения из разметки; XML и BPMN дополнительно разбираются XML-парсером.
 
 Отдельно — golden-снимки BPMN XML по документам из `cases/`: они фиксируют
-текущее поведение конвертера и раскладки. Пересъёмка после осознанного
-изменения вывода:
+текущее поведение конвертера и раскладки. Пересъёмка:
 
     python yarbp/tests/converters/run_tests.py --update
+
+`--update` дописывает только НОВЫЕ снимки. Если вывод по существующему кейсу
+изменился, прогон печатает список таких кейсов и завершается с кодом 2: снимок
+молча не перезаписывается, иначе `--update` после регрессии «замораживал» бы
+сломанный вывод и прогон оставался бы зелёным. Осознанная перезапись:
+
+    python yarbp/tests/converters/run_tests.py --update --force-update
 
 Запуск (из корня репозитория):
     python yarbp/tests/converters/run_tests.py
@@ -192,8 +198,20 @@ def extract_pre(output, pre_id):
     return html_unescape(match.group(1)) if match else None
 
 
-def write_snapshots(output):
-    """Пересъёмка golden-снимков BPMN (запуск с --update)."""
+def normalize_snapshot(text):
+    """Снимок без различий в переводе строк и хвостовых пробелах."""
+    return text.replace('\r\n', '\n').rstrip() + '\n'
+
+
+def write_snapshots(output, force=False):
+    """Пересъёмка golden-снимков BPMN (запуск с --update).
+
+    Существующие снимки по умолчанию НЕ перезаписываются: `--update` пишет
+    только недостающие. Иначе `--update` после регрессии раскладки молча
+    «замораживает» сломанный вывод, и прогон остаётся зелёным — проверка
+    перестаёт отличать «так и было задумано» от «поведение изменилось».
+    Осознанная перезапись — отдельный флаг `--force-update`.
+    """
     text = extract_pre(output, 'golden')
     if text is None:
         print('  FAIL браузер не отдал <pre id="golden">')
@@ -213,6 +231,8 @@ def write_snapshots(output):
     if not os.path.isdir(GOLDEN_DIR):
         os.makedirs(GOLDEN_DIR)
 
+    written = 0
+    changed = []
     for name in sorted(snapshots):
         payload = snapshots[name]
         path = os.path.join(GOLDEN_DIR, name + '.json')
@@ -225,12 +245,26 @@ def write_snapshots(output):
             with io.open(path, 'rb') as probe:
                 if b'\r\n' in probe.read():
                     eol = '\r\n'
+            with io.open(path, encoding='utf-8', newline='') as probe:
+                old = probe.read()
+            if normalize_snapshot(old) != normalize_snapshot(data):
+                changed.append(name)
+                if not force:
+                    continue
         with io.open(path, 'w', encoding='utf-8', newline=eol) as handle:
             handle.write(data)
+        written += 1
         print('  записан golden/%s.json (%d символов XML)' % (name, len(payload.get('xml', ''))))
 
     print('')
-    print('СНИМКИ ОБНОВЛЕНЫ: %d' % len(snapshots))
+    print('СНИМКИ: записано файлов %d' % written)
+    if changed and not force:
+        print('  ИЗМЕНИЛСЯ ВЫВОД (снимки не перезаписаны): %s' % ', '.join(sorted(changed)))
+        print('  Это регрессия или осознанная правка? Для осознанной — '
+              'python yarbp/tests/converters/run_tests.py --update --force-update')
+        return 2
+    if changed:
+        print('  перезаписаны существующие снимки: %s' % ', '.join(sorted(changed)))
     return 0
 
 
@@ -332,6 +366,10 @@ PADDING_TOLERANCE = 2.0
 # а трасса округляется до десятых.
 ANCHOR_TOLERANCE = 0.51
 
+# Допуск на «кружок висит ровно на грани задачи»: центр кружка равен грани,
+# координаты в DI округлены до десятых.
+BOUNDARY_FACE_TOLERANCE = 0.6
+
 # Подпись события стоит под кружком и является контентом ряда. Граничные события
 # сюда не входят: их подпись ставится сбоку от рамки задачи (`placeArtifactLabel`).
 EVENT_TAGS = ('startEvent', 'endEvent', 'intermediateCatchEvent',
@@ -344,6 +382,25 @@ EVENT_TAGS = ('startEvent', 'endEvent', 'intermediateCatchEvent',
 EVENT_LABEL_CENTER_TOLERANCE = 5.0
 
 
+def collapsed_subprocesses(root, elements):
+    """id свёрнутых подпроцессов: фигура задачи, подпись внутри рамки.
+
+    bpmn-js пишет `isExpanded="true"` только у развёрнутого подпроцесса, у
+    свёрнутого атрибута нет. Такой подпроцесс рисуется фигурой задачи 100×80,
+    поэтому его подпись обязана влезать в рамку наравне с задачей.
+    """
+    collapsed = set()
+    for shape in root.iter(DI_NS + 'BPMNShape'):
+        element_id = shape.get('bpmnElement')
+        if not element_id:
+            continue
+        if (elements.get(element_id) or ('', ''))[0] != 'subProcess':
+            continue
+        if shape.get('isExpanded') != 'true':
+            collapsed.add(element_id)
+    return collapsed
+
+
 def label_problems(xml):
     """Подписи, которые не влезают в свою фигуру даже с переносом.
 
@@ -351,15 +408,23 @@ def label_problems(xml):
     переносится внутри фигуры, а не растягивает её. Поэтому проверяем не
     «сколько нужно по ширине», а «сколько строк получится и влезают ли они
     по высоте».
+
+    Свёрнутый подпроцесс проверяется наравне с задачей: он рисуется той же
+    фигурой 100×80 и подпись тоже внутри рамки. Пока его здесь не было,
+    «подпроцесс … .свернутый да» с длинным названием оставался 80 px и текст
+    вылезал за рамку — ни одна проверка этого не видела.
     """
     root = ET.fromstring(xml.encode('utf-8'))
     elements = model_elements(root)
     rects = di_rects(root)
+    collapsed = collapsed_subprocesses(root, elements)
 
     problems = []
     for element_id, rect in rects.items():
         tag, name = elements.get(element_id) or ('', '')
-        if tag not in LABEL_TAGS or not name:
+        if not name:
+            continue
+        if tag not in LABEL_TAGS and element_id not in collapsed:
             continue
         per_line = max(1, int((rect[2] - 2 * LABEL_MIN_MARGIN) / LABEL_CHAR_WIDTH))
         lines = -(-len(name) // per_line)
@@ -372,6 +437,38 @@ def label_problems(xml):
 def describe(element_id, elements):
     tag, name = elements.get(element_id) or ('?', '')
     return '%s %s%s' % (tag, element_id, ' «%s»' % name if name else '')
+
+
+def duplicate_boundary_problems(xml):
+    """Два граничных события одной задачи нарисованы в одной точке.
+
+    `boundaryEvent` исключён из проверки наложений (`LAYOUT_SKIP_TAGS`): по
+    стандарту он стоит на рамке своей задачи и с ней пересекается. Из-за этого
+    дубль — второе событие с тем же `attachedToRef` и теми же координатами —
+    проходил молча: на картинке виден один кружок, а из задачи выходят два
+    потока. Так выглядел `событие … .расположение конец` внутри задачи: конец
+    ветки открывал второй boundary вместо того, чтобы её закрыть (B-16).
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+
+    by_owner = {}
+    for event in root.iter(MODEL_NS + 'boundaryEvent'):
+        by_owner.setdefault(event.get('attachedToRef') or '', []).append(event.get('id'))
+
+    problems = []
+    for ids in by_owner.values():
+        for i in range(len(ids)):
+            for j in range(i + 1, len(ids)):
+                first = rects.get(ids[i])
+                second = rects.get(ids[j])
+                if not first or not second:
+                    continue
+                if overlap_area(first, second) > 0:
+                    problems.append((describe(ids[i], elements),
+                                     describe(ids[j], elements)))
+    return problems
 
 
 def layout_problems(xml):
@@ -422,16 +519,19 @@ def check_layout():
 
         try:
             problems, nodes = layout_problems(xml)
+            doubles = duplicate_boundary_problems(xml)
         except ET.ParseError as error:
             failed += 1
             print('  FAIL %s: XML не разбирается (%s)' % (name, error))
             continue
 
-        if problems:
+        if problems or doubles:
             failed += 1
-            print('  FAIL %s: наложены узлы (%d):' % (name, len(problems)))
+            print('  FAIL %s: наложены узлы (%d):' % (name, len(problems) + len(doubles)))
             for first, second in problems[:5]:
                 print('        %s ↔ %s' % (first, second))
+            for first, second in doubles[:5]:
+                print('        два граничных события в одной точке: %s ↔ %s' % (first, second))
             if len(problems) > 5:
                 print('        … и ещё %d' % (len(problems) - 5))
         else:
@@ -471,7 +571,13 @@ def check_layout():
     failed = check_visual_columns(paths)
     if failed:
         return failed
-    return check_event_label_centering(paths)
+    failed = check_event_label_centering(paths)
+    if failed:
+        return failed
+    failed = check_gateway_joints(paths)
+    if failed:
+        return failed
+    return check_boundary_faces(paths)
 
 
 def check_labels(paths):
@@ -1585,6 +1691,261 @@ def check_event_label_centering(paths):
     return 0
 
 
+GATEWAY_TAGS = ('exclusiveGateway', 'parallelGateway', 'inclusiveGateway',
+                'eventBasedGateway', 'complexGateway')
+
+# Допуск на совпадение начала трассы со стыком ромба.
+GATEWAY_JOINT_TOLERANCE = 0.6
+
+
+def gateway_joint_problems(xml):
+    """Ветки шлюза, вышедшие не из своего стыка: [(шлюз, поток, причина)].
+
+    У ромба четыре стыка — центры граней. Правило (оно же в
+    `BpmnLayoutGenerator.calcEdges`):
+
+    1. ПЕРВАЯ ветка (первый `outgoing` в модели) выходит из ПРАВОГО стыка —
+       продолжение процесса читается как одна линия;
+    2. каждая следующая ветка выходит из стыка, обращённого к её цели: цель
+       ниже — нижний стык, выше — верхний, в той же строке — правый (у слияния
+       в другой шлюз той же строки — нижний: вертикаль из правого стыка прошла
+       бы сквозь ромб);
+    3. нескольким НЕ ПЕРВЫМ веткам РАЗРЕШЕНО выходить из одного стыка: две
+       ветки вниз — это общий ствол от нижнего стыка, который потом расходится.
+       Запрещать общий стык нельзя, иначе вторая ветка уезжает вбок и схема
+       врёт про развилку.
+
+    Проверка ловит исходный дефект «Согласовано?»: все ветки выходили из
+    правого стыка, и `нет` (ушедшая вверх) читалась как продолжение `да`.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    rects = di_rects(root)
+    ends = flow_ends(root)
+
+    starts = {}
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
+                  for p in edge.iter(DDDI_NS + 'waypoint')]
+        if points:
+            starts[edge.get('bpmnElement')] = points[0]
+
+    problems = []
+    for gateway in root.iter():
+        tag = gateway.tag.split('}')[-1]
+        if tag not in GATEWAY_TAGS:
+            continue
+        gateway_id = gateway.get('id')
+        rect = rects.get(gateway_id)
+        if rect is None:
+            continue
+
+        out_ids = [(ref.text or '').strip()
+                   for ref in gateway.findall(MODEL_NS + 'outgoing')]
+        out_ids = [flow_id for flow_id in out_ids if flow_id]
+        if len(out_ids) < 2:
+            continue
+
+        x, y, width, height = rect
+        joints = {
+            'r': (x + width, y + height / 2.0),
+            't': (x + width / 2.0, y),
+            'b': (x + width / 2.0, y + height),
+            'l': (x, y + height / 2.0),
+        }
+        center_y = y + height / 2.0
+
+        for index, flow_id in enumerate(out_ids):
+            start = starts.get(flow_id)
+            if start is None:
+                continue
+            face = None
+            for name, point in joints.items():
+                if (abs(start[0] - point[0]) <= GATEWAY_JOINT_TOLERANCE
+                        and abs(start[1] - point[1]) <= GATEWAY_JOINT_TOLERANCE):
+                    face = name
+                    break
+            if face is None:
+                problems.append((gateway_id, flow_id,
+                                 'вышла из (%.1f, %.1f) — не из стыка ромба'
+                                 % start))
+                continue
+
+            if index == 0:
+                if face != 'r':
+                    problems.append((gateway_id, flow_id,
+                                     'первая ветка вышла из стыка «%s», а не из правого'
+                                     % face))
+                continue
+
+            target = (ends.get(flow_id) or ('', ''))[1]
+            target_rect = rects.get(target)
+            if target_rect is None:
+                continue
+            target_y = target_rect[1] + target_rect[3] / 2.0
+            if target_y > center_y + 1:
+                allowed = ('b',)
+                where = 'ниже'
+            elif target_y < center_y - 1:
+                allowed = ('t',)
+                where = 'выше'
+            else:
+                allowed = ('r', 'b')
+                where = 'в той же строке'
+            if face not in allowed:
+                problems.append((gateway_id, flow_id,
+                                 'цель %s %s, а ветка вышла из стыка «%s» (ждали «%s»)'
+                                 % (target, where, face, '/'.join(allowed))))
+    return problems
+
+
+def check_gateway_joints(paths):
+    """Проверка №14: ветки шлюза выходят из своих стыков ромба."""
+    print('')
+    print('14. ветки шлюза BPMN выходят из стыков ромба')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = gateway_joint_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: ветки вышли не из своих стыков (%d):'
+                  % (name, len(problems)))
+            for gateway_id, flow_id, reason in problems[:5]:
+                print('        %s: %s — %s' % (gateway_id, flow_id, reason))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: стыки веток на месте' % name)
+
+    if failed:
+        print('  FAIL есть ветки, вышедшие не из своего стыка ромба')
+        return 1
+    return 0
+
+
+def boundary_face_problems(xml):
+    """Граничные события, висящие не на той грани задачи: [(событие, причина)].
+
+    Правило (оно же в `BpmnLayoutGenerator.attachBoundaryParams`/`calcEdges`):
+    грань задачи выбирается по направлению ветки события.
+
+    1. цель ветки в дорожке ВЫШЕ задачи → кружок на ВЕРХНЕЙ грани, стрелка
+       выходит из его верхнего стыка;
+    2. иначе (цель ниже или в той же дорожке) → кружок на НИЖНЕЙ грани, как
+       было всегда.
+
+    Проверка ловит исходный дефект `bpmn_travel_booking`: эскалация уходила
+    вверх («Напомнить руководителю» — дорожка Агента), а кружок висел внизу, и
+    стрелка шла от нижнего стыка вертикально вверх — сквозь тело задачи.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    rects = di_rects(root)
+    ends = flow_ends(root)
+
+    starts = {}
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
+                  for p in edge.iter(DDDI_NS + 'waypoint')]
+        if points:
+            starts[edge.get('bpmnElement')] = points[0]
+
+    problems = []
+    for node in root.iter():
+        if node.tag.split('}')[-1] != 'boundaryEvent':
+            continue
+        event_id = node.get('id')
+        owner_id = node.get('attachedToRef')
+        rect = rects.get(event_id)
+        owner_rect = rects.get(owner_id)
+        if rect is None or owner_rect is None:
+            continue
+
+        out_ids = [(ref.text or '').strip()
+                   for ref in node.findall(MODEL_NS + 'outgoing')]
+        out_ids = [flow_id for flow_id in out_ids if flow_id in ends]
+        # Ветки нет — грани не выбирают: кружок висит там, где ему место.
+        if not out_ids:
+            continue
+
+        owner_y, owner_h = owner_rect[1], owner_rect[3]
+        owner_center_y = owner_y + owner_h / 2.0
+        targets = [rects[ends[flow_id][1]] for flow_id in out_ids
+                   if ends[flow_id][1] in rects]
+        if not targets:
+            continue
+
+        upward = any(t[1] + t[3] / 2.0 < owner_center_y - 1 for t in targets)
+        center_y = rect[1] + rect[3] / 2.0
+        expected_y = owner_y if upward else owner_y + owner_h
+
+        if abs(center_y - expected_y) > BOUNDARY_FACE_TOLERANCE:
+            problems.append(('%s' % event_id,
+                             'ветка уходит %s, а кружок висит на %s грани '
+                             '(центр по y = %.1f, ждали %.1f)'
+                             % ('вверх' if upward else 'вниз',
+                                'нижней' if upward else 'верхней',
+                                center_y, expected_y)))
+            continue
+
+        # Стык выхода стрелки — на той же грани, что и у кружка.
+        start = starts.get(out_ids[0])
+        if start is None:
+            continue
+        face_y = rect[1] if upward else rect[1] + rect[3]
+        face_x = rect[0] + rect[2] / 2.0
+        if (abs(start[0] - face_x) > ANCHOR_TOLERANCE
+                or abs(start[1] - face_y) > ANCHOR_TOLERANCE):
+            problems.append(('%s' % event_id,
+                             'стрелка вышла из (%.1f, %.1f), а стык кружка — '
+                             '(%.1f, %.1f)' % (start[0], start[1], face_x, face_y)))
+    return problems
+
+
+def check_boundary_faces(paths):
+    """Проверка №15: граничное событие висит на грани, обращённой к цели ветки."""
+    print('')
+    print('15. граничное событие BPMN — на грани задачи по направлению ветки')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = boundary_face_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: граничных событий не на своей грани (%d):'
+                  % (name, len(problems)))
+            for event_id, reason in problems[:5]:
+                print('        %s: %s' % (event_id, reason))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: граничные события на своих гранях' % name)
+
+    if failed:
+        print('  FAIL есть граничные события не на той грани задачи')
+        return 1
+    return 0
+
+
 def main(argv):
     prepare_stdout()
 
@@ -1592,13 +1953,14 @@ def main(argv):
         print(__doc__)
         return 0
 
-    unknown = [arg for arg in argv if arg != '--update']
+    unknown = [arg for arg in argv if arg not in ('--update', '--force-update')]
     if unknown:
         print('Неизвестные аргументы: %s' % ' '.join(unknown))
         print(__doc__)
         return 2
 
-    update = '--update' in argv
+    force = '--force-update' in argv
+    update = '--update' in argv or force
 
     browser = find_browser()
     if not browser:
@@ -1622,8 +1984,9 @@ def main(argv):
             print('  FAIL страница не сняла снимки (нет итогового title)')
             print(output[-800:])
             return 1
-        if write_snapshots(output):
-            return 1
+        code = write_snapshots(output, force)
+        if code:
+            return code
         return check_layout()
 
     lines = result_lines(output)

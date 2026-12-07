@@ -100,6 +100,10 @@ function snapshotGeometry(model) {
       id: node.id,
       bounds: copyPoint(node.bounds),
       labelPos: copyPoint(node.labelPos),
+      // Грань, на которой висит граничное событие: `fixBoundaryBounds` считает
+      // рамку кружка от рамки задачи, и без флага кэшированная раскладка
+      // вернула бы кружок на нижнюю грань, а трассу потока — с верхней.
+      boundaryUp: node.boundaryUp === true,
     }));
 
     const flows = [];
@@ -148,6 +152,7 @@ function applyGeometry(model, snapshot) {
       if (!nodeSnapshot) return false;
       node.bounds = nodeSnapshot.bounds ? { ...nodeSnapshot.bounds } : null;
       node.labelPos = nodeSnapshot.labelPos ? { ...nodeSnapshot.labelPos } : null;
+      node.boundaryUp = nodeSnapshot.boundaryUp === true;
     }
 
     const flowById = new Map(saved.flows.map(item => [item.id, item]));
@@ -462,6 +467,27 @@ function placeArtifactGroup(group, pool, annotationSpace, avoidCorridor) {
 }
 
 
+/**
+ * Полоса над задачей, занятая граничными событиями с ветвью вверх.
+ *
+ * Кружок такого события висит на ВЕРХНЕЙ грани задачи, подпись — над кружком
+ * (`BpmnLayoutGenerator.attachBoundaryParams`), и место под них зарезервировано
+ * в полосе артефактов над фигурой. Комментарии и объекты данных стоят в той же
+ * полосе — значит, их координаты обязаны сдвинуться вверх на этот резерв, иначе
+ * подпись кружка ляжет на текст комментария. Числа — те же, что в раскладке.
+ */
+function boundaryBandsOf(process) {
+  const bands = new Map();
+  for (const node of collectAllNodes(process.flowNodes)) {
+    if (node.tag !== 'boundaryEvent' || node.boundaryUp !== true) continue;
+    const labelH = node.name ? eventLabelSize(node.name).height : 0;
+    const need = LAYOUT.boundarySize / 2 + LAYOUT.eventLabelGap + labelH;
+    bands.set(node.attachedToRef, Math.max(bands.get(node.attachedToRef) || 0, need));
+  }
+  return bands;
+}
+
+
 function applyArtifactBounds(model, process) {
   const nodesById = new Map();
   collectNodesById(process.flowNodes, nodesById);
@@ -477,6 +503,13 @@ function applyArtifactBounds(model, process) {
       annotationSpace.set(assoc.sourceRef,
         LAYOUT.textAnnotationAbove + annotationSize(ta.text).height);
     }
+  }
+
+  // Полоса граничного события с ветвью вверх стоит МЕЖДУ фигурой и артефактами:
+  // кружок и его подпись занимают место над верхней гранью задачи, а объекты
+  // данных и комментарии поднимаются выше неё (см. `boundaryBandsOf`).
+  for (const [ownerId, need] of boundaryBandsOf(process)) {
+    annotationSpace.set(ownerId, (annotationSpace.get(ownerId) || 0) + need);
   }
 
   // Артефакты группируются по (владелец, сторона, внутри/снаружи): `.положение`
@@ -604,6 +637,15 @@ function applyCollaborationArtifacts(model) {
   const collab = model.collaboration;
   if (!collab) return;
 
+  // Полосы граничных событий с ветвью вверх — по всем процессам сразу:
+  // комментарий может стоять над задачей любого из них.
+  const boundaryBands = new Map();
+  for (const proc of model.processes) {
+    for (const [ownerId, need] of boundaryBandsOf(proc)) {
+      boundaryBands.set(ownerId, Math.max(boundaryBands.get(ownerId) || 0, need));
+    }
+  }
+
   const nodesById = new Map();
   for (const proc of model.processes) {
     collectNodesById(proc.flowNodes, nodesById);
@@ -622,10 +664,13 @@ function applyCollaborationArtifacts(model) {
       // поэтому «внутри дорожки» ему ни на что не влияет.
       const ob = owner.bounds;
       const side = ta.side || 't';
+      // Над задачей с граничным событием, чья ветка уходит вверх, комментарий
+      // стоит ВЫШЕ полосы кружка и его подписи (`boundaryBandsOf`).
+      const band = boundaryBands.get(owner.id) || 0;
       if (side === 't') {
         ta.bounds = {
           x: ob.x + ob.width / 2 - size.width / 2,
-          y: ob.y - LAYOUT.textAnnotationAbove - size.height,
+          y: ob.y - band - LAYOUT.textAnnotationAbove - size.height,
           width: size.width,
           height: size.height,
         };
@@ -696,9 +741,13 @@ function fixBoundaryBounds(process) {
     if (!owner || !owner.bounds) continue;
     const ob = owner.bounds;
     const half = LAYOUT.boundarySize / 2;
+    // Ветка уходит в дорожку выше — кружок на ВЕРХНЕЙ грани задачи
+    // (`BpmnLayoutGenerator.attachBoundaryParams` решает это по дорожкам и
+    // кладёт ответ в `node.boundaryUp`).
+    const up = node.boundaryUp === true;
     node.bounds = {
       x: ob.x + ob.width - half - LAYOUT.boundaryRightShift,
-      y: ob.y + ob.height - half,
+      y: up ? ob.y - half : ob.y + ob.height - half,
       width: LAYOUT.boundarySize,
       height: LAYOUT.boundarySize,
     };

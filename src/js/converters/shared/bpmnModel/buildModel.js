@@ -566,7 +566,8 @@ function buildTask(node, ctx, process, opts) {
   // (`buildBoundaryBranches` собирает сегмент «событие + хвост»). Раньше эти же
   // узлы строились ещё и как цепочка после задачи, и `шлюз = g4` в примере
   // редактора появлялся два раза — отдельным `Gateway_N` и в ветке boundary.
-  const boundaryIndex = children.findIndex(child => child.key === 'событие');
+  const boundaryIndex = children.findIndex(
+    child => child.key === 'событие' && !closesBoundaryBranch(child));
   const tailChildren = boundaryIndex < 0 ? children : children.slice(0, boundaryIndex);
   const nested = tailChildren.filter(child => child.key !== 'событие');
   if (!nested.length) {
@@ -760,6 +761,16 @@ function buildMessageFlow(node, task, ctx, process) {
 }
 
 
+// Конечное событие (`.расположение конец`) внутри задачи ветку граничного
+// события ЗАКРЫВАЕТ, а не открывает вторую: раньше `событие = … .расположение
+// конец` после ветки становилось ещё одним boundary той же задачи, и в схеме
+// появлялись два кружка с одним `attachedToRef`, нарисованные точно друг на
+// друге (проверка на наложения boundary-события пропускает).
+function closesBoundaryBranch(node) {
+  return childValue(node, 'расположение') === LOCATION.END;
+}
+
+
 function buildBoundaryBranches(node, parentTask, ctx, process, opts) {
   const children = (node.children || []).filter(isFlowNode);
   if (!children.length) return [];
@@ -768,7 +779,7 @@ function buildBoundaryBranches(node, parentTask, ctx, process, opts) {
   let current = null;
 
   for (const child of children) {
-    if (child.key === 'событие') {
+    if (child.key === 'событие' && !closesBoundaryBranch(child)) {
       current = [child];
       segments.push(current);
     } else if (current) {
@@ -776,8 +787,17 @@ function buildBoundaryBranches(node, parentTask, ctx, process, opts) {
     }
   }
 
+  // Дорожка ветки граничного события не должна протекать в продолжение цепочки
+  // после задачи: `.роль` внутри ветки переключала общий `laneState`, и весь
+  // остаток процесса (включая соседние ветки) уезжал в дорожку исполнителя
+  // эскалации. `ветка` шлюза клонирует состояние точно так же.
+  const laneState = opts && opts.laneState;
+  const branchLane = laneState ? laneState.current : null;
+
   const branches = [];
   for (const segment of segments) {
+    const branchState = laneState ? { current: branchLane } : null;
+    const branchOpts = branchState ? { ...opts, laneState: branchState } : opts;
     const boundaryNode = segment[0];
     const name = nodeName(boundaryNode);
     const explicitId = extractExplicitId(boundaryNode);
@@ -793,14 +813,16 @@ function buildBoundaryBranches(node, parentTask, ctx, process, opts) {
 
     const cancelling = childValue(boundaryNode, 'прерывающее');
     if (isFlagOff(cancelling)) boundary.cancelActivity = false;
-    registerNode(boundary, null, ctx, process, opts);
+    // Само граничное событие остаётся в дорожке задачи: `branchState` стартует
+    // с неё же, а `.роль` внутри ветки меняет только клон.
+    registerNode(boundary, null, ctx, process, branchOpts);
 
     const rest = segment.slice(1);
     if (!rest.length) continue;
 
     const inner = buildChainOfNodes(rest, ctx, process, {
       isFirst: false,
-      laneState: opts.laneState,
+      laneState: branchState,
       container: opts.container,
     });
 

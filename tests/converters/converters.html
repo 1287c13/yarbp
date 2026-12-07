@@ -884,8 +884,9 @@ import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.
   // Принятые человеком эталоны (`expected/<имя>.bpmn`). В отличие от снимков
   // `golden/*.json` они НЕ переснимаются `--update`: это контракт, его меняют
   // только правкой файла в ревью. Список — `expected/index.json`; сейчас в нём
-  // четыре кейса (`bpmn_autoend`, `bpmn_branch_deadend`, `bpmn_collapsed_lanes`,
-  // `bpmn_ide_example`), остальные снимки фиксируют текущее поведение.
+  // пять кейсов (`bpmn_autoend`, `bpmn_branch_deadend`, `bpmn_collapsed_lanes`,
+  // `bpmn_ide_example`, `bpmn_travel_booking`), остальные снимки фиксируют
+  // текущее поведение.
   let expectedNames = [];
   try {
     expectedNames = (JSON.parse(await fetchText('expected/index.json')).files) || [];

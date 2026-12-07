@@ -42,6 +42,20 @@ function orthogonalize(waypoints) {
 }
 
 
+/**
+ * Растёт ли фигура от своей подписи.
+ *
+ * Подпись рисуется ВНУТРИ рамки только у задачи и у свёрнутого подпроцесса:
+ * свёрнутый подпроцесс bpmn.io рисует фигурой задачи 100×80 и текст кладёт в
+ * рамку. У развёрнутого подпроцесса подпись своя, у шлюза и события — снаружи
+ * фигуры, поэтому их размер от текста не зависит.
+ */
+function labelGrowsFigure(elem) {
+  if (isTaskTag(elem.tag)) return true;
+  return elem.tag === 'subProcess' && elem.node && elem.node.isExpanded === false;
+}
+
+
 export class BpmnLayoutGenerator {
   constructor(model) {
     this.model = model;
@@ -179,18 +193,30 @@ export class BpmnLayoutGenerator {
       this.alignEndEventsToRight(sp.repr);
     }
 
+    // Дорожки узлов расставлены — можно понять, уходит ли ветка граничного
+    // события в дорожку выше. Резерв нужен ДО `calcGridSizes`: он входит в
+    // полосу артефактов над задачей (см. `reserveBoundaryBands`).
+    this.reserveBoundaryBands(this.repr);
+
     this.calcGridSizes(process);
 
     this.calcElemsCoords(this.repr, this.grid);
     // Подписи фигур ставятся ДО раздвижки дорожек: рамка подписи — часть контента,
     // а дорожки раздвигаются по контенту. После сдвига рядов подписи переставляются.
     this.attachNodeLabels(this.repr);
+    // Граничное событие висит на нижней границе своей задачи, то есть съедает
+    // половину зазора до соседней дорожки. Значит, его координаты нужны ДО
+    // раздвижки дорожек и пересчитываются в каждом проходе: без этого замер
+    // дорожки выходил «сверху 18, снизу 9», а кружок торчал в дорожку соседа
+    // (`bpmn_travel_booking`).
+    this.attachBoundaryParams(this.repr);
     // Дорожки раздвигаются после первой посадки: их зазор считается по факту, а
     // не по сумме рядов сетки. Проход повторяется, потому что сдвиг дорожки сам
     // меняет замер — одного пересчёта не хватает.
     for (let pass = 0; pass < 4; pass++) {
       if (!this.padLaneRows(process)) break;
       this.calcElemsCoords(this.repr, this.grid);
+      this.attachBoundaryParams(this.repr);
       this.attachNodeLabels(this.repr);
     }
     for (const sp of this.subprocesses) {
@@ -906,9 +932,10 @@ export class BpmnLayoutGenerator {
 
     // Ширина задачи фиксированная, высота — по числу строк подписи: длинный
     // текст не растягивает фигуру вширь (иначе поедет вся схема), но и не
-    // обрезается. Считается только для задач: у шлюза и события подпись живёт
-    // снаружи фигуры и в её размер не входит.
-    const labelH = isTaskTag(elem.tag)
+    // обрезается. Считается только там, где подпись живёт внутри рамки: у
+    // задачи и у свёрнутого подпроцесса (он рисуется фигурой задачи). У шлюза и
+    // события подпись стоит снаружи фигуры и в её размер не входит.
+    const labelH = labelGrowsFigure(elem)
       ? taskLabelHeight(elem.name, size.width)
       : 0;
 
@@ -1060,6 +1087,61 @@ export class BpmnLayoutGenerator {
     return bottom + (params.labelsBelow || 0);
   }
 
+  /**
+   * Уходит ли ветка граничного события в дорожку ВЫШЕ своей задачи.
+   *
+   * Сравниваются ДОРОЖКИ, а не ряды сетки: «сверху» здесь — это дорожка другой
+   * роли, а не ряд другой ветки. От ответа зависят три вещи: грань задачи, на
+   * которой висит кружок (`attachBoundaryParams`), сторона выхода стрелки
+   * (`calcEdges`) и полоса над задачей (`reserveBoundaryBands`).
+   */
+  boundaryBranchGoesUp(repr, elem) {
+    const ownerId = elem && elem.node && elem.node.attachedToRef;
+    if (!ownerId) return false;
+    const owner = this.nodesById.get(ownerId);
+    if (!owner || !owner.laneId) return false;
+    const ownerLane = this.laneIndexById.get(owner.laneId) || 1;
+
+    for (const flowId of elem.outgoing || []) {
+      const flow = repr.get(flowId);
+      if (!flow) continue;
+      const target = this.nodesById.get(flow.targetRef);
+      if (!target || !target.laneId) continue;
+      if ((this.laneIndexById.get(target.laneId) || 1) < ownerLane) return true;
+    }
+
+    return false;
+  }
+
+
+  /**
+   * Полоса над задачей, занятая граничным событием с ветвью вверх.
+   *
+   * Кружок висит на ВЕРХНЕЙ грани задачи, его подпись — над кружком. Оба живут
+   * в полосе над фигурой — там же, где стоит комментарий (`collectArtifactReserves`
+   * резервирует под него место). Без резерва подпись ложится на текст
+   * комментария, а сама полоса считается «пустой» (проверка №11). Поэтому
+   * резерв входит в `artifactsAboveTask`: комментарий поднимается выше, клетка
+   * задачи и дорожка растут вместе с ним, а кружок с подписью встают под ним.
+   *
+   * Резерв — половина кружка (вынос над гранью), зазор подписи и сама подпись:
+   * те же числа, что в `attachBoundaryParams`. Подписи нет — остаётся вынос.
+   */
+  reserveBoundaryBands(repr) {
+    for (const [, elem] of repr) {
+      if (elem.tag !== 'boundaryEvent') continue;
+      const ownerId = elem.node && elem.node.attachedToRef;
+      if (!ownerId) continue;
+      if (!this.boundaryBranchGoesUp(repr, elem)) continue;
+
+      const labelH = elem.name ? eventLabelSize(elem.name).height : 0;
+      const need = LAYOUT.boundarySize / 2 + LAYOUT.eventLabelGap + labelH;
+      const cur = this.artifactsAboveTask.get(ownerId) || 0;
+      this.artifactsAboveTask.set(ownerId, cur + need);
+    }
+  }
+
+
   attachBoundaryParams(repr) {
     for (const [id, elem] of repr) {
       if (elem.tag !== 'boundaryEvent') continue;
@@ -1068,18 +1150,43 @@ export class BpmnLayoutGenerator {
       const owner = this.elemParams.get(ownerId);
       if (!owner) continue;
       const ownerRealH = owner.realH || owner.h;
-      // Центр boundary-события — на нижней границе задачи (как в BPMN):
-      // раньше x считался «внутри», а y «снаружи», и кружок залезал в текст.
+      // Центр boundary-события — на границе задачи (как в BPMN): раньше x
+      // считался «внутри», а y «снаружи», и кружок залезал в текст.
+      //
+      // Грань — по направлению ветки: эскалация вверх (`boundaryBranchGoesUp`)
+      // ставит кружок на ВЕРХНЮЮ грань. Пока он висел внизу при ветке наверх,
+      // стрелка выходила из нижнего стыка и шла вертикально вверх — то есть
+      // сквозь тело самой задачи (`bpmn_travel_booking`, «Напомнить
+      // руководителю»).
+      const up = this.boundaryBranchGoesUp(repr, elem);
       const half = LAYOUT.boundarySize / 2;
+      const x = owner.x + owner.w - half - LAYOUT.boundaryRightShift;
+      const y = up ? owner.y - half : owner.y + ownerRealH - half;
+
       this.elemParams.set(id, {
         id,
-        x: owner.x + owner.w - half - LAYOUT.boundaryRightShift,
-        y: owner.y + ownerRealH - half,
+        x,
+        y,
         w: LAYOUT.boundarySize,
         h: LAYOUT.boundarySize,
         realH: LAYOUT.boundarySize,
+        boundaryUp: up,
         c: owner.c, r: owner.r, p: owner.p || null, node: elem.node,
       });
+      if (elem.node) elem.node.boundaryUp = up;
+
+      // Подпись граничного события bpmn.io ставит под кружком — на верхней
+      // грани она легла бы на текст задачи. Своя рамка НАД кружком; место под
+      // неё резервирует `reserveBoundaryBands`.
+      if (up && elem.name) {
+        const size = eventLabelSize(elem.name);
+        elem.node.labelPos = {
+          x: x + half - size.width / 2,
+          y: y - LAYOUT.eventLabelGap - size.height,
+          width: size.width,
+          height: size.height,
+        };
+      }
     }
   }
 
@@ -1092,9 +1199,15 @@ export class BpmnLayoutGenerator {
       // bpmn.io рисует подпись шлюза над ромбом и уважает заданные `dc:Bounds`:
       // пишем настоящую рамку, иначе текст ломается по буквам в узкую полоску.
       const size = gatewayLabelSize(elem.name);
+      // Если из верхнего стыка ромба уходит ветка, подпись над ромбом стоит ровно
+      // на её вертикали — текст перечёркивается стрелкой. Тогда подпись уходит
+      // под ромб: там вертикали нет.
+      const below = this.gatewayHasTopExit(id, repr);
       elem.node.labelPos = {
         x: p.x + p.w / 2 - size.width / 2,
-        y: p.y - LAYOUT.gatewayLabelAbove - size.height,
+        y: below
+          ? p.y + p.h + LAYOUT.gatewayLabelAbove
+          : p.y - LAYOUT.gatewayLabelAbove - size.height,
         width: size.width,
         height: size.height,
       };
@@ -1107,6 +1220,33 @@ export class BpmnLayoutGenerator {
       if (!p) continue;
       elem.node.labelPos = this.placeEventLabel(id, elem, p);
     }
+  }
+
+
+  /**
+   * Уходит ли из верхнего стыка ромба ветка (`tl`), которая не первая.
+   *
+   * Ветка из верхнего стыка идёт вертикально вверх — ровно там, где bpmn.io
+   * рисует подпись шлюза. Подпись тогда ставится под ромб (`attachNodeLabels`).
+   * Слияние в другой шлюз (`rb`) сюда не входит: там вертикали от верхнего стыка
+   * нет, линия выходит справа.
+   */
+  gatewayHasTopExit(id, repr) {
+    const gateway = repr.get(id);
+    if (!gateway || !gateway.outgoing) return false;
+
+    const source = this.elemParams.get(id);
+    if (!source) return false;
+
+    for (const flowId of gateway.outgoing) {
+      const flow = repr.get(flowId);
+      if (!flow) continue;
+      if (this.isUpperBranchOfGateway(id, flowId)) continue;
+      if (this.isGatewayId(flow.targetRef)) continue;
+      const target = this.elemParams.get(flow.targetRef);
+      if (target && target.r < source.r) return true;
+    }
+    return false;
   }
 
 
@@ -1239,6 +1379,18 @@ export class BpmnLayoutGenerator {
       const sourceIsBoundary = sourceParams.node && sourceParams.node.tag === 'boundaryEvent';
 
       if (sourceIsBoundary) {
+        // Ветка граничного события в дорожку ВЫШЕ: кружок висит на верхней
+        // грани задачи (`attachBoundaryParams`), стрелка выходит из его
+        // верхнего стыка и входит в НИЖНЮЮ грань цели — она выше. Пока маршрут
+        // всегда стартовал из нижнего стыка и шёл вертикально вверх по оси
+        // кружка, линия проходила сквозь тело задачи, на которой кружок висит.
+        if (sourceParams.boundaryUp) {
+          const firstWaypoint = this.getNodeHandleCoords(sourceParams.id, 't');
+          const lastWaypoint  = this.getNodeHandleCoords(targetParams.id, 'b');
+          this.setEdgeParams(id, this.boundaryUpRoute(firstWaypoint, lastWaypoint), elem);
+          continue;
+        }
+
         const firstWaypoint = this.getNodeHandleCoords(sourceParams.id, 'b');
         const lastWaypoint  = this.getNodeHandleCoords(targetParams.id, 'l');
         const waypoints = [
@@ -1273,6 +1425,23 @@ export class BpmnLayoutGenerator {
         arrowType = 'bl';
       } else if (isRightShift && isDownShift) {
         arrowType = 'rt';
+      } else if (isRightShift && isUpShift && sourceIsGateway
+          && !this.isGatewayId(targetParams.id)
+          && !this.isUpperBranchOfGateway(sourceParams.id, id)) {
+        // Ветка шлюза, ушедшая ВВЕРХ (обычно в дорожку другой роли). У ветвей
+        // шлюза свои стыки ромба: первая выходит из ПРАВОГО, остальные — из
+        // верхнего или нижнего по положению цели. Двум НЕ ПЕРВЫМ веткам
+        // разрешено выходить из одного стыка (общий ствол, который потом
+        // расходится) — запрещать это нельзя: вторая ветка уедет вбок и схема
+        // соврёт про развилку. Пока здесь стоял `rlv`, все ветки выходили из
+        // правого стыка: две стрелки стартовали из одной точки и читались как
+        // одна линия с развилкой («Согласовано?»: `да` — вправо, `нет` — тоже
+        // вправо и вверх).
+        //
+        // Слияние в другой ШЛЮЗ сюда не входит: там вход в его грань идёт по
+        // вертикали, а она из центра верхней грани прошла бы сквозь ромб, —
+        // остаётся правый стык (`rb`).
+        arrowType = 'tl';
       } else if (isRightShift && isUpShift
           && this.isGatewayId(targetParams.id)
           && !this.isUpperBranchOfGateway(targetParams.id, id)) {
@@ -1284,6 +1453,13 @@ export class BpmnLayoutGenerator {
         // `upShiftRoute`). Раньше здесь стояла вертикаль сразу от правой грани:
         // она шла вплотную к фигуре источника и насквозь через подпись события,
         // в которое входит.
+        //
+        // Выход из ВЕРХНЕГО стыка (`tl`) здесь нельзя: у задачи верхняя грань
+        // часто уже занята входящей стрелкой, и тогда две линии ложатся друг на
+        // друга (`bpmn_travel_booking`: стрелка `да` входит в верх «Оформить
+        // заказ», а возврат наверх стартовал ровно из этой же точки). Верхний
+        // стык — привилегия ветвей шлюза, у них своя развилка и своих стрелок на
+        // грани нет (см. выше).
         arrowType = 'rlv';
       } else if (this.isGatewayId(sourceParams.id)
           && this.isGatewayId(targetParams.id)
@@ -1360,6 +1536,24 @@ export class BpmnLayoutGenerator {
     return this.labelBlocked(straight, owner, skipIds)
       ? this.corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds)
       : straight;
+  }
+
+
+  /**
+   * Трасса ветки граничного события ВВЕРХ: из верхнего стыка кружка, затем
+   * горизонталь и вертикаль в нижнюю грань цели.
+   *
+   * Горизонталь идёт первой и по верхнему стыку кружка: подпись граничного
+   * события стоит НАД кружком, и вертикаль от того же стыка прошла бы по
+   * тексту. Цель выше — вход в её нижнюю грань; подход к ней получается снизу,
+   * как и у любой стрелки, идущей вверх.
+   *
+   * Цель почти на оси кружка — трасса в одно звено: вертикаль от стыка в грань.
+   */
+  boundaryUpRoute(firstWaypoint, lastWaypoint) {
+    const span = Math.abs(lastWaypoint[0] - firstWaypoint[0]);
+    if (span < 2 * LAYOUT.visualIndent) return [firstWaypoint, lastWaypoint];
+    return [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
   }
 
 
@@ -2193,7 +2387,15 @@ export class BpmnLayoutGenerator {
     for (const p of params) {
       const above = (p.artifactsH || 0) + (p.labelsH || 0);
       const below = (p.labelsBelow || 0) + (p.artifactsBelow || 0);
-      intervals.push([p.y - above, p.y + (p.realH || p.h) + below]);
+      // Рамка подписи (`node.labelPos`) — тоже контент, как и для полос дорожек
+      // (`contentTop`/`contentBottom`). Пока она не входила в интервал, сжатие
+      // считало полосу под подписью мёртвой: у шлюза с ветвью из верхнего стыка
+      // подпись висит ПОД ромбом, сжатие съедало её высоту, и зазор между
+      // дорожками, выверенный `padLaneRows`, схлопывался на эти пиксели
+      // (`bpmn_travel_booking`: 36 → 29, отступ 14.5 вместо 18).
+      const top = Math.min(p.y - above, this.contentTop(p));
+      const bottom = Math.max(p.y + (p.realH || p.h) + below, this.contentBottom(p));
+      intervals.push([top, bottom]);
     }
     for (const edge of this.edgesParams.values()) {
       const label = edge && edge.labelBox;
