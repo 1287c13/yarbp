@@ -525,6 +525,11 @@ function runSuggestionPass({ flavor, ast, force = false }) {
   const caret = textarea.selectionStart;
   const flavorName = flavor && flavor.flavorName ? flavor.flavorName : '';
 
+  // Текст уже изменился, а лексер/AST ещё нет (ждём кадр `updateViews`):
+  // проход по устаревшим токенам показал бы меню не для той позиции. Свежий
+  // проход запланирует сам `updateViews`.
+  if (!force && text !== lastRenderedCode) return;
+
   if (!force && text === lastSuggestionPass.text &&
       caret === lastSuggestionPass.caret &&
       flavorName === lastSuggestionPass.flavor) {

@@ -124,6 +124,11 @@ function detachHeavyRenderer() {
 let pendingUpdateFrame = 0;
 let lastAST = null;
 
+/* Текст, для которого собран текущий AST. Проход подсказок, пришедший по
+   устаревшим токенам (тикер сработал между вводом и кадром обновления),
+   пропускается: свежий проход запланирует `updateViews`. */
+let lastLexedText = null;
+
 /* Текст последнего выполненного прохода подсказок: по нему стенд понимает,
    что меню описывает уже текущий текст, а не предыдущий (см. waitFreshPass). */
 let passText = null;
@@ -146,6 +151,10 @@ function scheduleSuggestions(flavor, ast, force = false) {
       ui.hide();
       return;
     }
+
+    // Текст уже изменился, а лексер/AST ещё нет (ждём кадр `updateViews`):
+    // проход по устаревшим токенам показал бы меню не для той позиции.
+    if (!force && editor.value !== lastLexedText) return;
 
     let result = null;
     try {
@@ -172,6 +181,7 @@ function scheduleSuggestions(flavor, ast, force = false) {
 }
 
 function updateViews() {
+  lastLexedText = editor.value;
   lexer.setInitialState(editor.value);
   lexer.tokenize();
 
