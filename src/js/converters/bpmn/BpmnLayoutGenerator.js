@@ -1437,9 +1437,7 @@ export class BpmnLayoutGenerator {
         // кружок висит.
         if (sourceParams.boundaryUp) {
           const firstWaypoint = this.getNodeHandleCoords(sourceParams.id, 't');
-          const routeSkip = new Set([sourceParams.id, targetParams.id]);
-          this.setEdgeParams(id, this.boundaryUpRoute(firstWaypoint, targetParams,
-            sourceParams.p || null, routeSkip), elem);
+          this.setEdgeParams(id, this.boundaryUpRoute(firstWaypoint, targetParams), elem);
           continue;
         }
 
@@ -1577,16 +1575,15 @@ export class BpmnLayoutGenerator {
    * Слияние (`rlj`) сюда не относится: там вход в левый джойнт ромба, и подход
    * к нему считается по-своему — см. `jointRoute`.
    *
-   * `corridorRoute` — страховка: если прямая трасса перечёркивает подпись
-   * фигуры (`labelBlocked`) или проходит сквозь чужую фигуру (`figureBlocked`),
-   * уголок сдвигается в промежуток между столбцами.
+   * `corridorRoute` — только страховка: если прямая трасса перечёркивает подпись
+   * фигуры, уголок сдвигается в промежуток между столбцами.
    */
   twoSegmentRoute(firstWaypoint, lastWaypoint, horizontalFirst, owner, skipIds) {
     const straight = horizontalFirst
       ? [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint]
       : [firstWaypoint, [firstWaypoint[0], lastWaypoint[1]], lastWaypoint];
 
-    return this.routeBlocked(straight, owner, skipIds)
+    return this.labelBlocked(straight, owner, skipIds)
       ? this.corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds)
       : straight;
   }
@@ -1608,32 +1605,15 @@ export class BpmnLayoutGenerator {
    * стоит на оси КРУЖКА, а не на оси цели (вертикаль по оси цели прошла бы сквозь
    * задачу-владельца или сквозь сам кружок).
    *
-   * Ось кружка занята (его подпись — она теперь сбоку, но может встать и сверху,
-   * или фигура выше) — вертикаль уходит в свободный коридор между столбцами
-   * (`freeCorridor`), как в `jointRoute`. Первое звено остаётся вертикальным:
-   * выход из грани не меняется ни при каком раскладе.
+   * Свободное место под вертикаль и горизонталь даёт подсетка: ветка получает
+   * свой номер и полосу, поэтому трасса не переигрывается на препятствиях —
+   * никаких обходных звеньев здесь нет.
    */
-  boundaryUpRoute(firstWaypoint, targetParams, owner, skipIds) {
+  boundaryUpRoute(firstWaypoint, targetParams) {
     const lastWaypoint = this.getNodeHandleCoords(targetParams.id, 'l');
-    const straight = [
-      firstWaypoint,
-      [firstWaypoint[0], lastWaypoint[1]],
-      lastWaypoint,
-    ];
-    if (!this.routeBlocked(straight, owner, skipIds)) return straight;
-
-    const midY = firstWaypoint[1] + (lastWaypoint[1] - firstWaypoint[1]) / 2;
-    const x = this.freeCorridor([
-      firstWaypoint[0] + LAYOUT.visualIndent,
-      (firstWaypoint[0] + lastWaypoint[0]) / 2,
-      lastWaypoint[0] - LAYOUT.visualIndent,
-    ], firstWaypoint, lastWaypoint, owner, skipIds);
-
     return [
       firstWaypoint,
-      [firstWaypoint[0], midY],
-      [x, midY],
-      [x, lastWaypoint[1]],
+      [firstWaypoint[0], lastWaypoint[1]],
       lastWaypoint,
     ];
   }
@@ -1689,7 +1669,7 @@ export class BpmnLayoutGenerator {
    */
   faceEntryRoute(firstWaypoint, lastWaypoint, targetParams, owner, skipIds) {
     const straight = [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
-    if (!this.routeBlocked(straight, owner, skipIds)) return straight;
+    if (!this.labelBlocked(straight, owner, skipIds)) return straight;
 
     const sideEntry = this.getNodeHandleCoords(targetParams.id, 'l');
     return this.corridorRoute(firstWaypoint, sideEntry, owner, skipIds);
@@ -1741,9 +1721,9 @@ export class BpmnLayoutGenerator {
    * Подпись события висит под кружком, подпись шлюза — над ромбом: вертикальный
    * отрезок соседнего потока проходит прямо по тексту («Оплата» под ловящим
    * событием оказывалась под стрелкой от «Отмены»). Проверяются только подписи
-   * фигур своего контейнера. Сами фигуры проверяет `figureBlocked`: прямой маршрут
-   * «от грани источника в грань цели» их не задевает только на соседних рядах, а
-   * ветка через ряд проходит сквозь чужую задачу.
+   * фигур своего контейнера: сами фигуры и рамки подпроцессов прямой маршрут
+   * «от грани источника в грань цели» не задевает по построению, и лишняя
+   * проверка только гнала бы трассу в коридор без причины.
    */
   labelBlocked(waypoints, owner, skipIds) {
     for (let i = 0; i + 1 < waypoints.length; i++) {
@@ -1771,66 +1751,6 @@ export class BpmnLayoutGenerator {
     }
 
     return false;
-  }
-
-
-  /**
-   * Перечёркивает ли трасса ФИГУРУ своего контейнера.
-   *
-   * Прямой уголок «от грани источника в грань цели» фигуры не задевает, только
-   * пока источник и цель стоят в соседних рядах. Ветка через ряд вертикальна на
-   * всю высоту промежутка и проходит сквозь задачу, стоящую между ними по той же
-   * оси: `Flow_1` в `bpmn_branches_artifacts` («да»: шлюз → «Передать в
-   * доставку») шла сквозь «Дособрать», а `Flow_17` в `bpmn_travel_booking`
-   * («нет»: «Согласовано?» → «Вернуть заявку на доработку») — сквозь «Напомнить
-   * руководителю». На картинке линия перечёркивает рамку и текст задачи.
-   *
-   * Проверяются фигуры (`task`, шлюзы, события, кружки граничных событий).
-   * Рамки подпроцессов (`subProcess`, `transaction`, `adHocSubProcess`) —
-   * контейнеры: поток к узлу внутри рамки пересекает её по построению.
-   * Артефакты сюда не входят: их расставляет `BpmnDiGenerator` уже
-   * после раскладки, и выбранную пользователем сторону (`.положение право`)
-   * маршрут не переигрывает.
-   *
-   * Касание грани (конец отрезка на рамке) пересечением не считается: маршрут
-   * начинается и заканчивается ровно на гранях.
-   */
-  figureBlocked(waypoints, owner, skipIds) {
-    for (let i = 0; i + 1 < waypoints.length; i++) {
-      const [x1, y1] = waypoints[i];
-      const [x2, y2] = waypoints[i + 1];
-      const isVertical = Math.abs(x1 - x2) < 0.5;
-      const top = Math.min(y1, y2);
-      const bottom = Math.max(y1, y2);
-      const left = Math.min(x1, x2);
-      const right = Math.max(x1, x2);
-
-      for (const p of this.elemParams.values()) {
-        if (!p.id || p.spec) continue;
-        if (skipIds && skipIds.has(p.id)) continue;
-        if ((p.p || null) !== (owner || null)) continue;
-        if (p.x === undefined || p.y === undefined) continue;
-        if (p.node && isSubProcessTag(p.node.tag)) continue;
-
-        const w = p.w || 0;
-        const h = p.realH || p.h || 0;
-        const hit = isVertical
-          ? x1 > p.x + 0.5 && x1 < p.x + w - 0.5
-            && top < p.y + h - 0.5 && bottom > p.y + 0.5
-          : y1 > p.y + 0.5 && y1 < p.y + h - 0.5
-            && left < p.x + w - 0.5 && right > p.x + 0.5;
-        if (hit) return true;
-      }
-    }
-
-    return false;
-  }
-
-
-  /** Трасса задевает подпись фигуры или саму фигуру — нужен обход. */
-  routeBlocked(waypoints, owner, skipIds) {
-    return this.labelBlocked(waypoints, owner, skipIds)
-      || this.figureBlocked(waypoints, owner, skipIds);
   }
 
 

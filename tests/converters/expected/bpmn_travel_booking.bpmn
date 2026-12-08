@@ -347,11 +347,10 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_17_di" bpmnElement="Flow_17">
         <di:waypoint x="1160" y="825" />
-        <di:waypoint x="1227.75" y="825" />
-        <di:waypoint x="1227.75" y="490" />
+        <di:waypoint x="1160" y="490" />
         <di:waypoint x="1246" y="490" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1187" y="804" width="29" height="19" />
+          <dc:Bounds x="1162" y="469" width="29" height="19" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_18_di" bpmnElement="Flow_18">
