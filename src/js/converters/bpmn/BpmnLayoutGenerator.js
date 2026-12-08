@@ -13,6 +13,19 @@ const LABELED_EVENT_TAGS = new Set([
   'startEvent', 'endEvent', 'intermediateCatchEvent', 'intermediateThrowEvent',
 ]);
 
+/**
+ * Допуск «касание не считается пересечением» для подписи события и вертикали
+ * потока (px).
+ *
+ * Текст подписи стоит внутри рамки, а рамка не рисуется: вертикаль, идущая
+ * вплотную к краю рамки, текст не перечёркивает. Тот же допуск у `overlaps`
+ * (0.5) слишком мал — линия толщиной 1 px, прошедшая в 2 px от кружка, давала
+ * пересечение 1 px, и подпись уезжала на полширины от своего события
+ * (`bpmn_layout_hard`, EndEvent_1: вертикаль Flow_16 в 2 px от кружка, подпись
+ * сдвинута на +19 px).
+ */
+const LABEL_STROKE_TOUCH = 1.5;
+
 
 /**
  * Пересечение прямоугольников с ненулевой площадью (касание — не пересечение).
@@ -392,11 +405,18 @@ export class BpmnLayoutGenerator {
     // отрезков уже разложенных потоков, а трассы обходят рамки подписей. Одного
     // прохода не хватает — сдвинутая подпись может попасть на коридор, который
     // выберет следующий `calcEdges`, поэтому пара повторяется до устойчивости.
-    for (let pass = 0; pass < 2; pass++) {
+    // Потолок — 4 прохода, а не 2: на плотной сетке (`columnGap`) вертикаль,
+    // сдвинувшая подпись, следующим `calcEdges` исчезала, и подпись оставалась
+    // стоять на полширины в стороне от кружка (`bpmn_layout_hard`,
+    // EndEvent_1: +19 px). Выход по устойчивости — чтобы лишние проходы не
+    // пересчитывали трассы там, где всё уже сошлось.
+    for (let pass = 0; pass < 4; pass++) {
+      const before = this.labelsSignature();
       this.attachNodeLabels(this.repr);
       for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
       this.calcEdges(this.repr);
       for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+      if (this.labelsSignature() === before) break;
     }
 
     this.updatePool(process);
@@ -1223,13 +1243,15 @@ export class BpmnLayoutGenerator {
 
     for (let i = 0; i < grid.cols.length; i++) {
       const inCol = paramsList.filter(y => y.c === i + 1);
-      // Ширина столбца — по ширине клетки (фигура или её подпись, что шире).
+      // Ширина столбца — по ширине клетки (фигура или её подпись, что шире) плюс
+      // горизонтальный зазор `columnGap`: поля клетки и есть зазор между
+      // колонками.
       grid.cols[i] = inCol.length
-        ? Math.max(...inCol.map(x => Math.max(x.w, x.cellW || 0))) + 2 * LAYOUT.visualIndent
+        ? Math.max(...inCol.map(x => Math.max(x.w, x.cellW || 0))) + LAYOUT.columnGap
         : 0;
     }
     // Вертикальный зазор между фигурами — `visualIndent` (18), вдвое меньше
-    // горизонтального `2*visualIndent`: между рядами внутри дорожки и так нет
+    // горизонтального `columnGap`: между рядами внутри дорожки и так нет
     // ничего, кроме стрелки, а схема становится заметно компактнее. Внутри
     // подпроцесса шаг прежний: там высота рамки считается по сумме рядов, и
     // менять их согласованно с `fitSubprocessFrame` — отдельная задача.
@@ -1381,6 +1403,30 @@ export class BpmnLayoutGenerator {
     }
   }
 
+  /**
+   * Отпечаток расстановки подписей: `id:x:y` по всем фигурам с `labelPos`.
+   *
+   * Нужен циклу «сходимость подпись ↔ трасса» (`optimizeLayout`): он повторяет
+   * `attachNodeLabels` + `calcEdges`, пока подписи не перестанут двигаться.
+   * Сравниваются координаты, а не флаг «что-то сдвинулось»: `attachNodeLabels`
+   * каждый раз ПЕРЕсчитывает рамки, и флаг пришлось бы поднимать на любое
+   * присваивание, включая совпадающее.
+   */
+  labelsSignature() {
+    const parts = [];
+    const collect = (repr) => {
+      for (const [id, elem] of repr) {
+        const label = elem.node && elem.node.labelPos;
+        if (!label) continue;
+        parts.push(id + ':' + label.x + ':' + label.y);
+      }
+    };
+    collect(this.repr);
+    for (const sp of this.subprocesses) collect(sp.repr);
+    return parts.join('|');
+  }
+
+
   attachNodeLabels(repr) {
     for (const [id, elem] of repr) {
       if (!this.isGatewayId(id)) continue;
@@ -1477,10 +1523,16 @@ export class BpmnLayoutGenerator {
 
     // Подпись не должна ложиться на вертикальный отрезок уже разложенного
     // потока (текст читался перечёркнутым): сдвигаем её вправо до свободного
-    // места. Влево нельзя — там межколоночный коридор.
+    // места. Влево нельзя — там межколоночный коридор. Касание рамкой не в
+    // счёт (`LABEL_STROKE_TOUCH`): рамка не рисуется, а текст стоит внутри неё.
     const labelY = p.y + (p.realH || p.h) + LAYOUT.eventLabelGap;
     for (const stroke of this.strokeRects(id)) {
-      const rect = { x, y: labelY, width: size.width, height: size.height };
+      const rect = {
+        x: x + LABEL_STROKE_TOUCH,
+        y: labelY,
+        width: size.width - 2 * LABEL_STROKE_TOUCH,
+        height: size.height,
+      };
       if (!overlaps(rect, stroke)) continue;
       x = Math.max(x, stroke.x + stroke.width + LAYOUT.visualIndent);
     }
@@ -1850,9 +1902,9 @@ export class BpmnLayoutGenerator {
     // источником» уводил бы вертикаль вплотную к нему и растягивал нижнюю
     // горизонталь на весь промежуток до ромба.
     const x = this.freeCorridor([
-      lastWaypoint[0] - 2 * LAYOUT.visualIndent,
+      lastWaypoint[0] - LAYOUT.columnGap,
       (firstWaypoint[0] + lastWaypoint[0]) / 2,
-      firstWaypoint[0] + 2 * LAYOUT.visualIndent,
+      firstWaypoint[0] + LAYOUT.columnGap,
     ], firstWaypoint, lastWaypoint, owner, skipIds);
 
     return [firstWaypoint, [x, firstWaypoint[1]], [x, lastWaypoint[1]], lastWaypoint];
@@ -1909,7 +1961,7 @@ export class BpmnLayoutGenerator {
    * сквозь рамку «Проектирование»).
    */
   corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds) {
-    const indent = 2 * LAYOUT.visualIndent;
+    const indent = LAYOUT.columnGap;
     const span = lastWaypoint[0] - firstWaypoint[0];
 
     // Кандидаты — только там, где остаётся место на подход к цели: коридор
@@ -1938,7 +1990,7 @@ export class BpmnLayoutGenerator {
    * выхода в фигуры не двигаются — приспосабливается только форма трассы.
    */
   freeCorridor(candidates, firstWaypoint, lastWaypoint, owner, skipIds) {
-    const indent = 2 * LAYOUT.visualIndent;
+    const indent = LAYOUT.columnGap;
 
     // Середина свободного промежутка — самый устойчивый вариант: вертикаль не
     // прижимается ни к фигуре, ни к подписи.
@@ -2485,15 +2537,15 @@ export class BpmnLayoutGenerator {
    * `realignByLogicalColumns` / `resolveColumnOverlaps` / `spreadFor*` уже
    * двигали фигуры, и границы сетки могли разойтись с геометрией. Полоса
    * определяется как промежуток между объединёнными интервалами содержимого;
-   * если он шире `2*visualIndent`, вся часть схемы справа от полосы едет влево
-   * на `ширина - 2*visualIndent`. Внутри правой части относительное положение
+   * если он шире `columnGap`, вся часть схемы справа от полосы едет влево
+   * на `ширина - columnGap`. Внутри правой части относительное положение
    * фигур не меняется — поэтому конец процесса не может «заехать» в задачу.
    *
    * Подписи шлюзов и событий входят в интервалы: иначе полоса, занятая только
    * подписью, считалась бы мёртвой, и сжатие наложило бы текст на фигуру.
    */
   compactDeadColumns() {
-    const threshold = 2 * LAYOUT.visualIndent;
+    const threshold = LAYOUT.columnGap;
     const params = [...this.elemParams.values()].filter(
       p => p.id && !p.p && p.x !== undefined && p.w !== undefined);
 
@@ -2584,11 +2636,22 @@ export class BpmnLayoutGenerator {
    * фактическим габаритам фигур, их подписей и плашек потоков; весь низ
    * сдвигается вверх целиком, поэтому относительное положение фигур
    * сохраняется.
+   *
+   * Порог зависит от вида промежутка. Пустой ряд внутри дорожки — это тот же
+   * зазор, что между соседними рядами фигур, и он равен `visualIndent` (18).
+   * Промежуток, через который проходит линия-разделитель дорожек, — другое
+   * дело: его выверил `padLaneRows`, разделитель должен стоять на равном
+   * расстоянии от контента обеих дорожек (`2 * contentPadding`, D30), и
+   * сжимать его до 18 нельзя — разделитель «прилипнет» к нижней дорожке.
+   * Поэтому предел выбирается по `laneBoundaries`: если внутри промежутка есть
+   * граница дорожек, действует предел дорожки.
    */
   compactDeadRows(process) {
-    const threshold = 2 * LAYOUT.visualIndent;
+    const rowLimit = LAYOUT.visualIndent;
+    const laneLimit = 2 * LAYOUT.contentPadding;
     const params = [...this.elemParams.values()].filter(
       p => p.id && !p.p && p.y !== undefined && p.h !== undefined);
+    const laneBounds = this.laneBoundaries(process, params);
 
     const intervals = [];
     for (const p of params) {
@@ -2636,20 +2699,68 @@ export class BpmnLayoutGenerator {
 
     const gaps = [];
     for (let i = 0; i < merged.length - 1; i++) {
-      const width = merged[i + 1][0] - merged[i][1];
-      if (width > threshold + 1e-6) {
-        gaps.push({ bottom: merged[i + 1][0], width });
+      const top = merged[i][1];
+      const bottom = merged[i + 1][0];
+      const width = bottom - top;
+      // Граница дорожек внутри промежутка — значит, это зазор под разделитель.
+      const limit = laneBounds.some(b => top < b && b < bottom) ? laneLimit : rowLimit;
+      if (width > limit + 1e-6) {
+        gaps.push({ bottom, width, limit });
       }
     }
 
     for (let i = gaps.length - 1; i >= 0; i--) {
       const gap = gaps[i];
-      const shift = gap.width - threshold;
+      const shift = gap.width - gap.limit;
       if (shift <= 0) continue;
       for (const p of params) {
         if (p.y >= gap.bottom - 1e-6) p.y -= shift;
       }
     }
+  }
+
+  /**
+   * Y-координаты разделителей дорожек процесса (пустой массив — дорожек нет).
+   *
+   * Считаются по фактическому контенту, как в `updatePool`: граница — середина
+   * промежутка между низом содержимого верхней дорожки и верхом содержимого
+   * нижней. Нужны `compactDeadRows`: по ним видно, какой промежуток — пустой
+   * ряд внутри дорожки, а какой — зазор под линию-разделитель.
+   */
+  laneBoundaries(process, params) {
+    if (!process || process.lanes.length < 2) return [];
+
+    const order = new Map();
+    process.lanes.forEach((lane, i) => order.set(lane.id, i));
+
+    const spans = process.lanes.map(() => ({ top: null, bottom: null }));
+    for (const p of params) {
+      const laneId = p.node && p.node.laneId;
+      if (!laneId || !order.has(laneId)) continue;
+      const span = spans[order.get(laneId)];
+      const top = this.contentTop(p);
+      const bottom = this.contentBottom(p);
+      span.top = span.top === null ? top : Math.min(span.top, top);
+      span.bottom = span.bottom === null ? bottom : Math.max(span.bottom, bottom);
+    }
+    // Обводная трасса идёт ниже фигур своей дорожки — это тоже её контент (D23).
+    process.lanes.forEach((lane, i) => {
+      const bypass = this.laneBypassBottom(lane);
+      if (spans[i].bottom !== null) spans[i].bottom = Math.max(spans[i].bottom, bypass);
+    });
+
+    const marked = [];
+    spans.forEach((span, i) => {
+      if (span.top !== null) marked.push(i);
+    });
+
+    const bounds = [];
+    for (let k = 0; k + 1 < marked.length; k++) {
+      const upper = spans[marked[k]];
+      const lower = spans[marked[k + 1]];
+      bounds.push((upper.bottom + lower.top) / 2);
+    }
+    return bounds;
   }
 
   optimizeLayout() {
@@ -2701,7 +2812,7 @@ export class BpmnLayoutGenerator {
     }
 
     if (!distances.length) return Math.max(idx - 1, 0);
-    const shiftValue = Math.max(Math.min(...distances) - 2 * LAYOUT.visualIndent, 0);
+    const shiftValue = Math.max(Math.min(...distances) - LAYOUT.columnGap, 0);
     if (!shiftValue) return Math.max(idx - 1, 0);
 
     let closestShiftedDot = Infinity;
@@ -2986,7 +3097,7 @@ export class BpmnLayoutGenerator {
         // Защита: сдвиг не должен прижать фигуру к соседу по ряду — иначе
         // подпись конца «уезжала» на рамку подпроцесса (`bpmn_ide_example`:
         // t2 вставала в 4 px от рамки s1).
-        const minGap = 2 * LAYOUT.visualIndent - 0.5;
+        const minGap = LAYOUT.columnGap - 0.5;
         let blocked = false;
         for (const other of this.elemParams.values()) {
           if (other === p || !other.id || other.spec || other.x === undefined) continue;
@@ -3188,7 +3299,7 @@ export class BpmnLayoutGenerator {
 
   /** Один раунд `pullNodesLeft`; `true` — что-то сдвинулось. */
   pullNodesLeftRound(nodes, repr, owner) {
-    const gap = 2 * LAYOUT.visualIndent;
+    const gap = LAYOUT.columnGap;
     const rightOf = p => p.x + (p.w || 0);
     // Правый край содержимого клетки: фигура + её поля (рамка подписи и место
     // под артефакт сбоку). Без этого подтягивание сжимало колонку под текст и
@@ -3321,7 +3432,7 @@ export class BpmnLayoutGenerator {
       const minX = Math.min(...elems.map(e => e.x));
 
       if (prevRight !== -Infinity) {
-        const requiredX = prevRight + 2 * LAYOUT.visualIndent;
+        const requiredX = prevRight + LAYOUT.columnGap;
         if (minX < requiredX) {
           const dx = requiredX - minX;
           for (const e of elems) e.x += dx;
