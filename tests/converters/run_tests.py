@@ -580,7 +580,10 @@ def check_layout():
     failed = check_boundary_faces(paths)
     if failed:
         return failed
-    return check_boundary_normals(paths)
+    failed = check_boundary_normals(paths)
+    if failed:
+        return failed
+    return check_flow_figures(paths)
 
 
 def check_labels(paths):
@@ -2055,6 +2058,97 @@ def check_boundary_normals(paths):
 
     if failed:
         print('  FAIL есть ветки граничных событий, вышедшие не по нормали')
+        return 1
+    return 0
+
+
+def flow_figure_problems(xml):
+    """Стрелка прошла сквозь фигуру: [(id потока, описание фигуры)].
+
+    Раскладка держит свободное место подсеткой: номер ветки задаёт ряд, номер
+    глубины — колонку, и вертикаль трассы идёт по оси источника ВНУТРИ своей
+    колонки. Значит, чужих фигур в этой колонке быть не должно: иначе стрелка
+    перечёркивает рамку. Так выглядел дефект `bpmn_travel_booking` — вертикаль
+    ветки «нет» шла по задаче «напомнить руководителю», стоявшей в той же
+    колонке рядом по ряду. Разводит их по колонкам генератор
+    (`reserveCrossedBands` + `applyBranchSlots`), а проверка стережёт инвариант,
+    а не конкретную схему.
+
+    Не в счёт:
+      * дорожки и рамки-контейнеры (`FRAME_TAGS`, `CONTAINER_TAGS`) — дорожка
+        лежит поверх содержимого по смыслу, а рамку подпроцесса поток обязан
+        пересечь на входе и на выходе;
+      * артефакты (`ARTIFACT_TAGS`) — ассоциация к комментарию пересекает его
+        рамку по стандарту, и это не поток управления, а `sequenceFlow` такого
+        не делает;
+      * концы самого потока — стрелка выходит из своей фигуры и входит в свою.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+
+    figures = []
+    for element_id, rect in rects.items():
+        tag = (elements.get(element_id) or ('', ''))[0]
+        if not tag or tag in LAYOUT_SKIP_TAGS or tag in ARTIFACT_TAGS:
+            continue
+        if tag in FRAME_TAGS or tag in CONTAINER_TAGS:
+            continue
+        figures.append((element_id, rect))
+
+    ends = {}
+    for flow in root.iter(MODEL_NS + 'sequenceFlow'):
+        flow_id = flow.get('id')
+        if flow_id:
+            ends[flow_id] = (flow.get('sourceRef') or '', flow.get('targetRef') or '')
+
+    problems = []
+    for edge_id, start, finish in flow_segments(root):
+        if edge_id not in ends:
+            continue        # ассоциация данных или межпуловый message flow
+        source, target = ends[edge_id]
+        thin = (min(start[0], finish[0]) - 0.5, min(start[1], finish[1]) - 0.5,
+                abs(finish[0] - start[0]) + 1.0, abs(finish[1] - start[1]) + 1.0)
+        for element_id, rect in figures:
+            if element_id in (source, target):
+                continue
+            # Рамка на пиксель уже фигуры: стрелка по самому её краю — норма.
+            inner = (rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0)
+            if overlap_area(inner, thin) > 0.5:
+                problems.append((edge_id, describe(element_id, elements)))
+    return problems
+
+
+def check_flow_figures(paths):
+    """Проверка №17: ни один сегмент потока не проходит сквозь фигуру."""
+    print('')
+    print('17. стрелки BPMN не проходят сквозь фигуры')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = flow_figure_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: стрелки перечёркивают фигуры (%d):' % (name, len(problems)))
+            for flow_id, figure in problems[:5]:
+                print('        %s сквозь %s' % (flow_id, figure))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: стрелки фигуры не перечёркивают' % name)
+
+    if failed:
+        print('  FAIL есть стрелки, проходящие сквозь фигуры')
         return 1
     return 0
 

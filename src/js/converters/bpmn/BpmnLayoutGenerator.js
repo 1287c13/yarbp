@@ -77,6 +77,9 @@ export class BpmnLayoutGenerator {
     this.artifactsAboveTask = new Map();
     this.artifactsBelowTask = new Map();
     this.artifactsSideTask  = new Map();
+    // Полосы глубины, добавленные веткам, чью фигуру перечёркивала вертикаль
+    // трассы (см. `reserveCrossedBands`): ключ `<контейнер>:<номер ветки>`.
+    this.branchSlotShift = new Map();
   }
 
   generate() {
@@ -159,7 +162,27 @@ export class BpmnLayoutGenerator {
     return result;
   }
 
+  /**
+   * Раскладка процесса — с повтором, пока вертикали не встанут в свободные полосы.
+   *
+   * Гарантия «вверх/вниз/влево/вправо свободно» держится не трассой, а подсеткой:
+   * номер ветки задаёт ряд, номер глубины — колонку. Вертикаль трассы стоит
+   * ВНУТРИ колонки (на оси источника или цели, см. `twoSegmentRoute`), поэтому
+   * колонка на всём протяжении вертикали обязана быть свободной от фигур. Если
+   * её делит соседняя ветка (её фигура попадает в промежуточный ряд), эта ветка
+   * получает следующую полосу глубины (`reserveCrossedBands`) и раскладка
+   * повторяется: линия уже не может перечеркнуть рамку, потому что рамки в её
+   * полосе нет. Сама трасса не переигрывается — обходных звеньев не появляется.
+   */
   generateForProcess(process) {
+    this.branchSlotShift = new Map();
+    for (let pass = 0; pass < 3; pass++) {
+      this.layoutProcess(process);
+      if (!this.reserveCrossedBands()) break;
+    }
+  }
+
+  layoutProcess(process) {
     this.branchCounter = 1;
     this.subprocesses = [];
     this.nodesById = new Map();
@@ -189,7 +212,7 @@ export class BpmnLayoutGenerator {
     // Столбцы правим до расчёта размеров: иначе координаты уже посчитаны.
     this.alignEndEventsToRight(this.repr);
     for (const sp of this.subprocesses) {
-      this.calcGridStructure(sp.repr);
+      this.calcGridStructure(sp.repr, sp.id);
       this.alignEndEventsToRight(sp.repr);
     }
 
@@ -380,6 +403,95 @@ export class BpmnLayoutGenerator {
 
     this.applyToModel(process);
     for (const sp of this.subprocesses) this.applyToSubprocess(sp);
+  }
+
+
+  /**
+   * Полоса глубины, добавленная ветке (0 — обычная клетка логической колонки).
+   */
+  branchSlotShiftOf(elem, processId) {
+    if (!elem || elem.branch === undefined) return 0;
+    return this.branchSlotShift.get((processId || '') + ':' + elem.branch) || 0;
+  }
+
+
+  /**
+   * Полосы глубины для веток, чью фигуру перечёркивает вертикаль.
+   *
+   * Вертикаль трассы стоит ВНУТРИ колонки: `twoSegmentRoute` ведёт её по оси
+   * источника либо цели, `boundaryUpRoute` — по оси кружка. Значит, вся колонка
+   * на протяжении вертикали обязана быть пустой, а ряд ей даёт номер ветки.
+   * Соседняя ветка, чья фигура стоит в той же колонке в промежуточном ряду,
+   * получает следующую полосу глубины: у вертикали появляется свой коридор, и
+   * пересечение исчезает до того, как построена первая линия — трасса потом не
+   * переигрывается.
+   *
+   * Возвращает true, если полосы прибавились (раскладка процесса повторяется).
+   * Предел в две полосы на ветку — страховка от раскачки: если и там фигура на
+   * линии, значит дело не в полосе, и молчаливое расширение схемы хуже ошибки
+   * (её поймает проверка «поток не пересекает фигуру»).
+   */
+  reserveCrossedBands() {
+    const victims = new Set();
+
+    const scan = (repr) => {
+      for (const [id, elem] of repr) {
+        if (elem.tag !== 'sequenceFlow') continue;
+        const route = this.edgesParams.get(id);
+        if (!route || !route.waypoints) continue;
+        const source = this.elemParams.get(elem.sourceRef);
+        if (!source) continue;
+        const container = source.p || null;
+
+        for (let i = 0; i + 1 < route.waypoints.length; i++) {
+          const from = route.waypoints[i];
+          const to = route.waypoints[i + 1];
+          const thin = {
+            x: Math.min(from[0], to[0]) - 0.5,
+            y: Math.min(from[1], to[1]) - 0.5,
+            width: Math.abs(to[0] - from[0]) + 1,
+            height: Math.abs(to[1] - from[1]) + 1,
+          };
+
+          for (const params of this.elemParams.values()) {
+            if (!params.id || params.x === undefined) continue;
+            if (params.id === elem.sourceRef || params.id === elem.targetRef) continue;
+            if ((params.p || null) !== container) continue;
+            // Рамка подпроцесса — не препятствие: трасса соседей, идущая мимо,
+            // её не пересекает, а содержимое живёт внутри неё.
+            if (isSubProcessTag(params.node && params.node.tag)) continue;
+
+            const rect = {
+              x: params.x + 1,
+              y: params.y + 1,
+              width: (params.w || 0) - 2,
+              height: (params.realH || params.h || 0) - 2,
+            };
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            if (!overlaps(rect, thin)) continue;
+
+            const victim = repr.get(params.id);
+            if (!victim || victim.branch === undefined) continue;
+            // Своя же ветка: перенос полосы ничего не даст (рядом стоит её же
+            // ветка того же номера) — оставляем как есть.
+            if (victim.branch === elem.branch) continue;
+            victims.add((container || '') + ':' + victim.branch);
+          }
+        }
+      }
+    };
+
+    scan(this.repr);
+    for (const sp of this.subprocesses) scan(sp.repr);
+
+    let changed = false;
+    for (const key of victims) {
+      const current = this.branchSlotShift.get(key) || 0;
+      if (current >= 2) continue;
+      this.branchSlotShift.set(key, current + 1);
+      changed = true;
+    }
+    return changed;
   }
 
 
@@ -665,7 +777,7 @@ export class BpmnLayoutGenerator {
   }
 
 
-  calcGridStructure(repr) {
+  calcGridStructure(repr, processId) {
     const currentColElemsIds = this.getEntryNodesIds(repr);
     const delayedProcessingQueue = new Set();
     const sourceNodesIdsCache = new Map();
@@ -751,6 +863,38 @@ export class BpmnLayoutGenerator {
     // и в обходе выше не получают ни столбца, ни ряда. Без места они делят
     // клетку со стартом процесса — ставим их отдельным нижним рядом.
     this.placeDetachedNodes(repr);
+
+    // Ветке, чью фигуру перечёркивала вертикаль чужого потока, — своя полоса
+    // глубины (`reserveCrossedBands`). Столбец двигаем здесь, до `updateGrid`:
+    // тогда его видят ВСЕ пассы, которые группируют фигуры по `col`/`c`
+    // (`realignByLogicalColumns`, `alignVisualColumns`, `pullNodesLeft`,
+    // `alignEndEventsToRight`). Поправка клетки в `calcElementGridParams` этого
+    // не даёт: фигура остаётся в логической колонке соседа, и выравнивание по
+    // ней ставит её в шов между полосами — вплотную к той самой вертикали.
+    this.applyBranchSlots(repr, processId);
+  }
+
+
+  /**
+   * Полоса глубины ветки: сдвинуть её узлы на `branchSlotShift` столбцов.
+   *
+   * Сдвигается вся ветка (ряд не меняется), поэтому её внутренняя форма и
+   * подписи сохраняются. Конечные события пропускаются: их место задаёт
+   * `alignEndEventsToRight` — общий правый столбец контейнера, и личный сдвиг
+   * одного конца сломал бы общую границу.
+   */
+  applyBranchSlots(repr, processId) {
+    if (!this.branchSlotShift.size) return;
+
+    for (const [, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+      if (elem.tag === 'endEvent') continue;
+      if (elem.col === undefined) continue;
+
+      const shift = this.branchSlotShiftOf(elem, processId);
+      if (shift) elem.col += shift;
+    }
   }
 
 
@@ -3022,6 +3166,10 @@ export class BpmnLayoutGenerator {
       if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
       if (elem.tag === 'boundaryEvent') continue;      // x считается от владельца
       if (elem.col === undefined) continue;
+      // Ветка получила собственную полосу глубины (`reserveCrossedBands`).
+      // Подтягивать её к источнику нельзя: полоса нужна вертикали чужого
+      // потока, и подтянутая фигура снова встанет на её пути.
+      if (this.branchSlotShiftOf(elem, owner)) continue;
 
       const p = this.elemParams.get(id);
       if (!p || p.x === undefined || p.spec) continue;

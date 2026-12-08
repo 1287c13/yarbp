@@ -39,11 +39,85 @@ function dump(g) {
     const pts = (ep.waypoints || []).map(pt => '(' + pt[0].toFixed(1) + ',' + pt[1].toFixed(1) + ')').join(' ');
     out.push('edge ' + id + ' ' + pts);
   }
+  out.push('--- пересечения ---');
+  for (const line of crossings(g)) out.push(line);
   return out.join('\n');
 }
 
-try {
-  const response = await fetch('cases/' + caseName + '.yarbp');
+function overlapArea(a, b) {
+  const dx = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const dy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return dx > 0.5 && dy > 0.5 ? dx * dy : 0;
+}
+
+function pointOn(pt, a, b, eps) {
+  const cross = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]);
+  if (Math.abs(cross) > eps) return false;
+  return pt[0] >= Math.min(a[0], b[0]) - eps && pt[0] <= Math.max(a[0], b[0]) + eps &&
+    pt[1] >= Math.min(a[1], b[1]) - eps && pt[1] <= Math.max(a[1], b[1]) + eps;
+}
+
+function properCrossing(a, b, eps) {
+  const d = (a[1][0] - a[0][0]) * (b[1][1] - b[0][1]) - (a[1][1] - a[0][1]) * (b[1][0] - b[0][0]);
+  if (Math.abs(d) < 1e-6) return null;
+  const t = ((b[0][0] - a[0][0]) * (b[1][1] - b[0][1]) - (b[0][1] - a[0][1]) * (b[1][0] - b[0][0])) / d;
+  const u = ((b[0][0] - a[0][0]) * (a[1][1] - a[0][1]) - (b[0][1] - a[0][1]) * (a[1][0] - a[0][0])) / d;
+  if (t < -1e-6 || t > 1 + 1e-6 || u < -1e-6 || u > 1 + 1e-6) return null;
+  const p = [a[0][0] + t * (a[1][0] - a[0][0]), a[0][1] + t * (a[1][1] - a[0][1])];
+  for (const pt of [a[0], a[1], b[0], b[1]]) {
+    if (Math.abs(pt[0] - p[0]) < eps && Math.abs(pt[1] - p[1]) < eps) return null;
+  }
+  return p;
+}
+
+function crossings(g) {
+  const eps = 0.75;
+  const figures = [...g.elemParams.values()]
+    .filter(p => p.id && p.x !== undefined && p.w)
+    // Дорожки и laneSet живут в `elemParams` с флагом `spec`: их рамка равна
+    // пулу, и любой отрезок «пересекает» её.
+    .filter(p => !p.spec);
+  const flows = [];
+  for (const [id, e] of g.repr) {
+    if (e.tag !== 'sequenceFlow') continue;
+    const ep = g.edgesParams.get(id);
+    if (!ep || !ep.waypoints) continue;
+    for (let i = 0; i + 1 < ep.waypoints.length; i++) {
+      flows.push({ id, src: e.sourceRef, tgt: e.targetRef, a: ep.waypoints[i], b: ep.waypoints[i + 1] });
+    }
+  }
+  const out = [];
+  for (const seg of flows) {
+    for (const f of figures) {
+      if (f.id === seg.src || f.id === seg.tgt) continue;
+      const owner = f.p || null;
+      const srcOwner = (g.elemParams.get(seg.src) || {}).p || null;
+      const tgtOwner = (g.elemParams.get(seg.tgt) || {}).p || null;
+      if (owner !== srcOwner && owner !== tgtOwner) continue;   // рамка чужого контейнера
+      const isFrame = /SubProcess/.test(String(f.node && f.node.tag));
+      if (isFrame) continue;
+      const box = { x: f.x + 1, y: f.y + 1, w: f.w - 2, h: f.realH - 2 || f.h - 2 };
+      const thin = {
+        x: Math.min(seg.a[0], seg.b[0]) - 0.5, y: Math.min(seg.a[1], seg.b[1]) - 0.5,
+        w: Math.abs(seg.b[0] - seg.a[0]) + 1, h: Math.abs(seg.b[1] - seg.a[1]) + 1,
+      };
+      if (overlapArea(box, thin) > 0.5) {
+        out.push('FIG ' + seg.id + ' ' + seg.src + '->' + seg.tgt + ' x ' + f.id);
+      }
+    }
+  }
+  for (let i = 0; i < flows.length; i++) {
+    for (let j = i + 1; j < flows.length; j++) {
+      if (flows[i].id === flows[j].id) continue;
+      const p = properCrossing([flows[i].a, flows[i].b], [flows[j].a, flows[j].b], eps);
+      if (p) out.push('SEG ' + flows[i].id + ' x ' + flows[j].id + ' (' + p[0].toFixed(1) + ',' + p[1].toFixed(1) + ')');
+    }
+  }
+  return out;
+}
+
+async function runOne(name) {
+  const response = await fetch('cases/' + name + '.yarbp');
   const code = await response.text();
   const lexer = new YarbpLexer();
   lexer.setInitialState(code);
@@ -52,7 +126,30 @@ try {
   const model = buildModel(ast, { source: '' });
   const g = new BpmnLayoutGenerator(model);
   g.generate();
-  box.textContent = dump(g);
+  return { g, text: dump(g) };
+}
+
+try {
+  if (caseName === 'all') {
+    const list = await (await fetch('cases.json')).json();
+    const out = [];
+    for (const name of list.files) {
+      try {
+        const { text } = await runOne(name);
+        const lines = text.split('\n');
+        const at = lines.indexOf('--- пересечения ---');
+        const found = lines.slice(at + 1).filter(Boolean);
+        out.push(name + ': ' + (found.length ? '' : 'чисто'));
+        for (const line of found) out.push('  ' + line);
+      } catch (err) {
+        out.push(name + ': ERR ' + (err && err.message ? err.message : err));
+      }
+    }
+    box.textContent = out.join('\n');
+  } else {
+    const { text } = await runOne(caseName);
+    box.textContent = text;
+  }
 } catch (err) {
   box.textContent = 'ERR ' + (err && err.stack ? err.stack : err);
 }
