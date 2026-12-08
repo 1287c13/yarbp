@@ -1199,7 +1199,8 @@ export class BpmnLayoutGenerator {
     // клетки задачи: столбец шире, соседняя колонка отъезжает, текст не режется.
     const boundaryW = this.boundaryLabelWidth(elem.id);
     const boundaryOverhang = boundaryW
-      ? Math.max(0, boundaryW + LAYOUT.eventLabelGap - LAYOUT.boundaryRightShift)
+      ? Math.max(0, boundaryW + 2.25 * LAYOUT.eventLabelGap
+          + LAYOUT.boundarySize / 2 - LAYOUT.boundaryRightShift)
       : 0;
 
     return {
@@ -1384,8 +1385,10 @@ export class BpmnLayoutGenerator {
       if (!ownerId) continue;
       if (!this.boundaryBranchGoesUp(repr, elem)) continue;
 
-      const labelH = elem.name ? eventLabelSize(elem.name).height : 0;
-      const need = LAYOUT.boundarySize / 2 + LAYOUT.eventLabelGap + labelH;
+      // Подпись стоит РОВНО СПРАВА от кружка, по его центру. Сверху нужен
+      // резерв под половину кружка и два отступа контента (кружок + зазор до
+      // линии дорожки); высота подписи в верхнюю полосу не входит.
+      const need = LAYOUT.boundarySize / 2 + 2 * LAYOUT.contentPadding;
       const cur = this.artifactsAboveTask.get(ownerId) || 0;
       this.artifactsAboveTask.set(ownerId, cur + need);
     }
@@ -1442,21 +1445,20 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Рамка подписи граничного события: справа от кружка, внутри расширенной
-   * клетки задачи-родителя.
+   * Рамка подписи граничного события: РОВНО СПРАВА от кружка, по его центру.
    *
-   * Клетка задачи резервирует справа полосу под подпись (`cellW`/`contentRight`
-   * в `calcElementGridParams`), поэтому текст стоит вплотную к событию и не
-   * пересекает ни его ветку (она уходит вверх по оси), ни вертикали входа в
-   * задачу (они остаются слева от кружка).
+   * Подпись входит в ширину клетки задачи-родителя (`contentRight`), а не в
+   * вертикальную полосу над ней: резерв сверху нужен только под половину
+   * кружка, выступающую над гранью задачи.
    */
   placeBoundaryLabel(id, elem, p) {
     const size = eventLabelSize(elem.name);
-    const half = (p.w || LAYOUT.boundarySize) / 2;
-    const gap = LAYOUT.eventLabelGap;
+    // Подпись отодвинута от кружка на 13.5 px (2.25 обычного зазора).
+    const gap = 2.25 * LAYOUT.eventLabelGap;
+    const eventH = p.realH || p.h || LAYOUT.boundarySize;
     return {
-      x: p.x + half + gap,
-      y: p.y - gap - size.height,
+      x: p.x + (p.w || LAYOUT.boundarySize) + gap,
+      y: p.y + (eventH - size.height) / 2,
       width: size.width,
       height: size.height,
     };
