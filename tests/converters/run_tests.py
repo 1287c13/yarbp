@@ -381,6 +381,15 @@ EVENT_TAGS = ('startEvent', 'endEvent', 'intermediateCatchEvent',
 # своей подписи» — это десятки пикселей, а не пиксели.
 EVENT_LABEL_CENTER_TOLERANCE = 5.0
 
+# Подпись граничного события стоит справа от кружка; слева она допустима лишь
+# на единицы пикселей (зажим), а не на десятки (`bpmn_travel_booking`).
+BOUNDARY_LABEL_LEFT_TOLERANCE = 5.0
+
+# Плашка подписи потока должна стоять у СВОЕЙ линии. 20 px — больше зазоров
+# `edgeLabelGap` (6) и `edgeLabelGapX` (10); дефект «нет» на 89 px ниже шлюза
+# ловится с запасом.
+EDGE_LABEL_PROXIMITY_TOLERANCE = 20.0
+
 
 def collapsed_subprocesses(root, elements):
     """id свёрнутых подпроцессов: фигура задачи, подпись внутри рамки.
@@ -826,13 +835,36 @@ def flow_ends(root):
     return result
 
 
+def rect_segment_distance(rect, start, end):
+    """Расстояние от рамки подписи до отрезка трассы (трассы ортогональны)."""
+    x, y, width, height = rect
+    right = x + width
+    bottom = y + height
+    if abs(start[1] - end[1]) <= 0.5:                 # горизонталь
+        left, right_seg = min(start[0], end[0]), max(start[0], end[0])
+        dx = max(0.0, left - right, x - right_seg)
+        dy = max(0.0, start[1] - bottom, y - start[1])
+        return (dx * dx + dy * dy) ** 0.5
+    if abs(start[0] - end[0]) <= 0.5:                 # вертикаль
+        top, bottom_seg = min(start[1], end[1]), max(start[1], end[1])
+        dx = max(0.0, start[0] - right, x - start[0])
+        dy = max(0.0, top - bottom, y - bottom_seg)
+        return (dx * dx + dy * dy) ** 0.5
+    best = float('inf')
+    for px, py in (start, end):
+        dx = max(0.0, px - right, x - px)
+        dy = max(0.0, py - bottom, y - py)
+        best = min(best, (dx * dx + dy * dy) ** 0.5)
+    return best
+
+
 def edge_label_problems(xml):
     """Плашки подписей потоков: [(id ребра, причина)].
 
-    Три беды разом: подпись нулевого размера (bpmn.io ломает такой текст по
+    Четыре беды разом: подпись нулевого размера (bpmn.io ломает такой текст по
     буквам), подпись, налезающая на фигуру — «да» поверх задачи или поверх
-    соседней подписи, и подпись, выехавшая за рамку своего пула. Место под
-    плашку раскладка обязана раздвинуть.
+    соседней подписи, подпись, выехавшая за рамку своего пула, и подпись,
+    оторванная от СВОЕЙ линии (стоит в чужом столбце).
     """
     root = ET.fromstring(xml.encode('utf-8'))
     elements = model_elements(root)
@@ -865,6 +897,16 @@ def edge_label_problems(xml):
             problems.append((edge_id, 'подпись нулевого размера (%.0f×%.0f)' %
                              (label[2], label[3])))
             continue
+
+        points = []
+        for waypoint in edge.findall(DI_NS + 'waypoint'):
+            points.append((float(waypoint.get('x', 0) or 0),
+                           float(waypoint.get('y', 0) or 0)))
+        if len(points) >= 2:
+            distance = min(rect_segment_distance(label, points[index], points[index + 1])
+                           for index in range(len(points) - 1))
+            if distance > EDGE_LABEL_PROXIMITY_TOLERANCE:
+                problems.append((edge_id, 'подпись в %.0f px от своей трассы' % distance))
 
         for node_id, node_rect in nodes:
             if overlap_area(label, node_rect) > 0:
@@ -1477,7 +1519,17 @@ def dead_band_problems(xml):
 
         for element_id, rect in rects.items():
             element_tag = (elements.get(element_id) or ('', ''))[0]
-            if not element_tag or element_tag in LAYOUT_SKIP_TAGS:
+            if not element_tag:
+                continue
+            # boundaryEvent: фигура исключена из проверки наложений, но её ПОДПИСЬ —
+            # такой же контент, как подпись задачи; без неё полоса под подписью
+            # считается мёртвой (`bpmn_travel_booking`, 61.5 px справа от задачи).
+            if element_tag == 'boundaryEvent':
+                for label in shape_labels.get(element_id, []):
+                    if inside(label):
+                        intervals.append((label[0], label[0] + label[2]))
+                continue
+            if element_tag in LAYOUT_SKIP_TAGS:
                 continue
             if inside(rect):
                 intervals.append((rect[0], rect[0] + rect[2]))
@@ -1643,6 +1695,16 @@ def event_label_problems(xml):
     problems = []
     for element_id, label in labels.items():
         tag, text = elements.get(element_id) or ('', '')
+        if tag == 'boundaryEvent':
+            # Подпись граничного события — справа от кружка; слева допустим
+            # только зажим на единицы пикселей.
+            rect = rects.get(element_id)
+            if not text or rect is None or label[2] <= 0:
+                continue
+            delta = (label[0] + label[2] / 2.0) - (rect[0] + rect[2] / 2.0)
+            if delta < -BOUNDARY_LABEL_LEFT_TOLERANCE:
+                problems.append((element_id, text, delta))
+            continue
         if tag not in EVENT_TAGS or not text:
             continue
         rect = rects.get(element_id)

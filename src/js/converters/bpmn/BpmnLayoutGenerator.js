@@ -379,6 +379,12 @@ export class BpmnLayoutGenerator {
     this.alignVisualColumns(this.repr, null);
     for (const sp of this.subprocesses) this.alignVisualColumns(sp.repr, sp.id);
 
+    // Подпись граничного события — часть ширины блока задачи. Поздние проходы
+    // могли притянуть соседнюю колонку к фигуре; отодвигаем правую часть ровно
+    // на ширину подписи, чтобы текст не лёг на шлюз/вертикаль.
+    this.clearBoundaryLabelColumns(this.repr);
+    for (const sp of this.subprocesses) this.clearBoundaryLabelColumns(sp.repr);
+
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
     // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
     // отдельное поле, которое иначе осталось бы на старом месте.
@@ -1125,6 +1131,25 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * Ширина подписи граничного события, висящего над задачей.
+   *
+   * Подпись стоит справа от кружка, за правой гранью задачи. Её ширина входит
+   * в клетку задачи-родителя (`contentRight`), поэтому соседняя колонка
+   * отъезжает, а текст не пересекает чужие вертикали.
+   */
+  boundaryLabelWidth(ownerId) {
+    let widest = 0;
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'boundaryEvent' || !elem.name) continue;
+      if (!elem.node || elem.node.attachedToRef !== ownerId) continue;
+      if (!this.boundaryBranchGoesUp(this.repr, elem)) continue;
+      widest = Math.max(widest, eventLabelSize(elem.name).width);
+    }
+    return widest;
+  }
+
+
   calcElementGridParams(elem, lane, processId) {
     let subprocessWidth = null;
     let subprocessHeight = null;
@@ -1170,6 +1195,12 @@ export class BpmnLayoutGenerator {
     // Подписи ветвей открывающего шлюза стоят справа от него — их ширина тоже
     // часть клетки (столбец шире, подпись ни на что не наезжает).
     const flowLabelW = this.isGatewayId(elem.id) ? this.outgoingFlowLabelWidth(elem.id) : 0;
+    // Подпись граничного события — справа от кружка. Её ширина — правый вынос
+    // клетки задачи: столбец шире, соседняя колонка отъезжает, текст не режется.
+    const boundaryW = this.boundaryLabelWidth(elem.id);
+    const boundaryOverhang = boundaryW
+      ? Math.max(0, boundaryW + LAYOUT.eventLabelGap - LAYOUT.boundaryRightShift)
+      : 0;
 
     return {
       id: elem.id,
@@ -1190,9 +1221,9 @@ export class BpmnLayoutGenerator {
       // справа: фигура смещается внутри клетки так, чтобы артефакт встал ровно
       // на `size + gap` от неё (см. `calcElemsCoords`). Подписи ветвей шлюза
       // занимают правую часть клетки тем же полем.
-      cellW: labelW + sideLeft + sideRight + flowLabelW,
+      cellW: labelW + sideLeft + sideRight + flowLabelW + boundaryOverhang,
       contentLeft: labelPad + sideLeft,
-      contentRight: labelPad + sideRight + flowLabelW,
+      contentRight: labelPad + sideRight + flowLabelW + boundaryOverhang,
       h: realH + artifactsH + labelsBelow + artifactsBelow,
       realH,
       artifactsH,
@@ -1411,66 +1442,24 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Рамка подписи граничного события: НАД кружком, сбоку от оси его ветки.
+   * Рамка подписи граничного события: справа от кружка, внутри расширенной
+   * клетки задачи-родителя.
    *
-   * Сторона выбирается по штрихам уже разложенных потоков. Приоритет — правая
-   * (ветка уходит вверх по оси кружка, справа от неё свободно). Когда справа
-   * стоит чужая вертикаль — подпись уходит влево: у граничного события коридор
-   * между вертикалями бывает уже подписи (`bpmn_travel_booking`: «Нет ответа
-   * двое суток» между `Flow_11` и верхним стыком «Согласовано?»). Пока сторона
-   * была одна, текст оставался под линией, а сдвиг вправо от штриха уводил его
-   * на 60+ px от кружка.
+   * Клетка задачи резервирует справа полосу под подпись (`cellW`/`contentRight`
+   * в `calcElementGridParams`), поэтому текст стоит вплотную к событию и не
+   * пересекает ни его ветку (она уходит вверх по оси), ни вертикали входа в
+   * задачу (они остаются слева от кружка).
    */
   placeBoundaryLabel(id, elem, p) {
     const size = eventLabelSize(elem.name);
     const half = (p.w || LAYOUT.boundarySize) / 2;
-    const y = p.y - LAYOUT.eventLabelGap - size.height;
-    const centerX = p.x + half;
-    const rightX = centerX + LAYOUT.eventLabelGap;
-    const leftX = centerX - LAYOUT.eventLabelGap - size.width;
-
-    const strokes = this.strokeRects(id);
-    const blockedBy = (candidate) => {
-      const rect = {
-        x: candidate + LABEL_STROKE_TOUCH,
-        y,
-        width: size.width - 2 * LABEL_STROKE_TOUCH,
-        height: size.height,
-      };
-      return strokes.filter(stroke => overlaps(rect, stroke));
+    const gap = LAYOUT.eventLabelGap;
+    return {
+      x: p.x + half + gap,
+      y: p.y - gap - size.height,
+      width: size.width,
+      height: size.height,
     };
-
-    // Сторона «вплотную к кружку» — правая (ветка уходит вверх по оси, справа
-    // от неё свободно). Если её перечёркивает вертикаль, подпись отводится за
-    // эту вертикаль — вправо или влево, смотря где она встанет ближе к кружку.
-    // Перечёркнутый текст не оставляем ни при каком раскладе: проверка №9
-    // считает это дефектом.
-    let best = null;
-    let bestDelta = Infinity;
-
-    const consider = (candidate) => {
-      if (candidate === null) return;
-      const delta = Math.abs(candidate + size.width / 2 - centerX);
-      if (delta < bestDelta) {
-        best = candidate;
-        bestDelta = delta;
-      }
-    };
-
-    for (const [start, direction] of [[rightX, 1], [leftX, -1]]) {
-      let candidate = start;
-      for (let step = 0; step < 4; step++) {
-        const blocked = blockedBy(candidate);
-        if (!blocked.length) break;
-        candidate = direction > 0
-          ? blocked.reduce((acc, s) => Math.max(acc, s.x + s.width + LAYOUT.visualIndent), candidate)
-          : blocked.reduce((acc, s) => Math.min(acc, s.x - LAYOUT.visualIndent - size.width), candidate);
-        if (step === 3) candidate = null;   // места нет — сторона не годится
-      }
-      consider(candidate);
-    }
-
-    return { x: best === null ? rightX : best, y, width: size.width, height: size.height };
   }
 
   /**
@@ -2375,6 +2364,15 @@ export class BpmnLayoutGenerator {
           nearGateway.push(box(x, branchY - 2 - size.height));
           nearGateway.push(box(x, branchY + 2));
         }
+
+        // Ветка уходит ВВЕРХ — место подписи над ромбом, у начала ветки.
+        // Столбик ниже ромба предназначен ветвям вниз; для верхней он и давал
+        // подпись далеко от линии (bpmn_travel_booking: «нет» на 89 px ниже шлюза).
+        if (y2 < y1) {
+          nearGateway.push(box(x1 + gapX, y1 - gap - size.height));
+          nearGateway.push(box(x1 - gapX - size.width, y1 - gap - size.height));
+        }
+
         const slot = this.gatewayBranchSlot(id, elem.sourceRef);
         const step = size.height + gapX;
         for (let k = 0; k < 4; k++) {
@@ -2750,6 +2748,44 @@ export class BpmnLayoutGenerator {
    * Подписи шлюзов и событий входят в интервалы: иначе полоса, занятая только
    * подписью, считалась бы мёртвой, и сжатие наложило бы текст на фигуру.
    */
+  /**
+   * Раздвигает правую часть схемы под подпись граничного события.
+   *
+   * Подпись стоит справа от кружка, за правой гранью задачи. Клетка задачи уже
+   * шире (`contentRight`), но поздние проходы (`compactDeadColumns`,
+   * `alignVisualColumns`) тянут соседнюю колонку к фигуре и снова кладут её на
+   * текст. Здесь правый сосед отодвигается ровно на ширину подписи: блок задачи
+   * фактически становится шире, а трассы пересчитываются после сдвига.
+   */
+  clearBoundaryLabelColumns(repr) {
+    for (const [id, elem] of repr) {
+      if (elem.tag !== 'boundaryEvent' || !elem.node || !elem.node.labelPos) continue;
+      const owner = this.elemParams.get(elem.node.attachedToRef);
+      if (!owner || owner.x === undefined) continue;
+      const label = elem.node.labelPos;
+      const ownerRight = owner.x + (owner.w || 0);
+
+      let nearest = Infinity;
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec || p.x === undefined) continue;
+        if (p.id === owner.id || p.id === id) continue;
+        if (p.node && isSubProcessTag(p.node.tag)) continue;
+        if (p.x < ownerRight - 0.5) continue;
+        nearest = Math.min(nearest, p.x);
+      }
+      if (!Number.isFinite(nearest)) continue;
+
+      const need = label.x + label.width + LAYOUT.visualIndent - nearest;
+      if (need <= 0.5) continue;
+
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec || p.x === undefined) continue;
+        if (p.x >= ownerRight - 0.5) p.x += need;
+      }
+    }
+  }
+
+
   compactDeadColumns() {
     const threshold = LAYOUT.columnGap;
     const params = [...this.elemParams.values()].filter(
@@ -2765,6 +2801,12 @@ export class BpmnLayoutGenerator {
       if (labelWidth > 0) {
         const center = p.x + (p.w || 0) / 2;
         intervals.push([center - labelWidth / 2, center + labelWidth / 2]);
+      }
+      // Подпись граничного события — тоже контент: её полоса справа от кружка
+      // не должна считаться мёртвой и сжиматься (`bpmn_travel_booking`).
+      const boundaryLabel = p.node && p.node.labelPos;
+      if (boundaryLabel && boundaryLabel.width) {
+        intervals.push([boundaryLabel.x, boundaryLabel.x + boundaryLabel.width]);
       }
     }
 
