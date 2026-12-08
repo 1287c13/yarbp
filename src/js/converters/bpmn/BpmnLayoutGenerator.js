@@ -429,6 +429,13 @@ export class BpmnLayoutGenerator {
       if (this.labelsSignature() === before) break;
     }
 
+    // Цикл выше заканчивается ПОСЛЕ `calcEdges`: последняя трасса могла пройти
+    // мимо подписи граничного события, которую выбрали по предыдущей
+    // геометрии (подпись на трассу не влияет — только наоборот). Отдельный
+    // проход ставит подписи граничных событий по финальным вертикалям.
+    this.attachBoundaryLabels(this.repr);
+    for (const sp of this.subprocesses) this.attachBoundaryLabels(sp.repr);
+
     this.updatePool(process);
 
     this.applyToModel(process);
@@ -1399,18 +1406,76 @@ export class BpmnLayoutGenerator {
       // Ветка выходит из кружка ВВЕРХ — вертикалью по его оси
       // (`boundaryUpRoute`). Центрированная подпись стоит ровно на этой оси и
       // оказывается перечёркнутой стрелкой, поэтому при ветке наверх подпись
-      // ставится СПРАВА от оси выхода, вплотную к кружку (тот же приём, что у
+      // ставится СБОКУ от оси выхода, вплотную к кружку (тот же приём, что у
       // объекта данных над задачей: артефакт уводят с осевой линии потока).
       if (up && elem.name) {
-        const size = eventLabelSize(elem.name);
-        elem.node.labelPos = {
-          x: x + half + LAYOUT.eventLabelGap,
-          y: y - LAYOUT.eventLabelGap - size.height,
-          width: size.width,
-          height: size.height,
-        };
+        elem.node.labelPos = this.placeBoundaryLabel(id, elem, { x, y, w: LAYOUT.boundarySize });
       }
     }
+  }
+
+
+  /**
+   * Рамка подписи граничного события: НАД кружком, сбоку от оси его ветки.
+   *
+   * Сторона выбирается по штрихам уже разложенных потоков. Приоритет — правая
+   * (ветка уходит вверх по оси кружка, справа от неё свободно). Когда справа
+   * стоит чужая вертикаль — подпись уходит влево: у граничного события коридор
+   * между вертикалями бывает уже подписи (`bpmn_travel_booking`: «Нет ответа
+   * двое суток» между `Flow_11` и верхним стыком «Согласовано?»). Пока сторона
+   * была одна, текст оставался под линией, а сдвиг вправо от штриха уводил его
+   * на 60+ px от кружка.
+   */
+  placeBoundaryLabel(id, elem, p) {
+    const size = eventLabelSize(elem.name);
+    const half = (p.w || LAYOUT.boundarySize) / 2;
+    const y = p.y - LAYOUT.eventLabelGap - size.height;
+    const centerX = p.x + half;
+    const rightX = centerX + LAYOUT.eventLabelGap;
+    const leftX = centerX - LAYOUT.eventLabelGap - size.width;
+
+    const strokes = this.strokeRects(id);
+    const blockedBy = (candidate) => {
+      const rect = {
+        x: candidate + LABEL_STROKE_TOUCH,
+        y,
+        width: size.width - 2 * LABEL_STROKE_TOUCH,
+        height: size.height,
+      };
+      return strokes.filter(stroke => overlaps(rect, stroke));
+    };
+
+    // Сторона «вплотную к кружку» — правая (ветка уходит вверх по оси, справа
+    // от неё свободно). Если её перечёркивает вертикаль, подпись отводится за
+    // эту вертикаль — вправо или влево, смотря где она встанет ближе к кружку.
+    // Перечёркнутый текст не оставляем ни при каком раскладе: проверка №9
+    // считает это дефектом.
+    let best = null;
+    let bestDelta = Infinity;
+
+    const consider = (candidate) => {
+      if (candidate === null) return;
+      const delta = Math.abs(candidate + size.width / 2 - centerX);
+      if (delta < bestDelta) {
+        best = candidate;
+        bestDelta = delta;
+      }
+    };
+
+    for (const [start, direction] of [[rightX, 1], [leftX, -1]]) {
+      let candidate = start;
+      for (let step = 0; step < 4; step++) {
+        const blocked = blockedBy(candidate);
+        if (!blocked.length) break;
+        candidate = direction > 0
+          ? blocked.reduce((acc, s) => Math.max(acc, s.x + s.width + LAYOUT.visualIndent), candidate)
+          : blocked.reduce((acc, s) => Math.min(acc, s.x - LAYOUT.visualIndent - size.width), candidate);
+        if (step === 3) candidate = null;   // места нет — сторона не годится
+      }
+      consider(candidate);
+    }
+
+    return { x: best === null ? rightX : best, y, width: size.width, height: size.height };
   }
 
   /**
@@ -1466,6 +1531,25 @@ export class BpmnLayoutGenerator {
       const p = this.elemParams.get(id);
       if (!p) continue;
       elem.node.labelPos = this.placeEventLabel(id, elem, p);
+    }
+
+    // Подпись граничного события тоже зависит от трасс: сторона «над кружком»
+    // выбирается по вертикалям потоков (`placeBoundaryLabel`). В цикле
+    // «подпись ↔ трасса» пересчитывается вместе с остальными, иначе сторона
+    // остаётся выбранной по устаревшей геометрии, а новая вертикаль ложится
+    // на текст.
+    this.attachBoundaryLabels(repr);
+  }
+
+
+  /** Подписи граничных событий — по вертикалям уже разложенных потоков. */
+  attachBoundaryLabels(repr) {
+    for (const [id, elem] of repr) {
+      if (elem.tag !== 'boundaryEvent') continue;
+      if (!elem.name) continue;
+      const p = this.elemParams.get(id);
+      if (!p || !p.boundaryUp) continue;
+      elem.node.labelPos = this.placeBoundaryLabel(id, elem, p);
     }
   }
 
@@ -1577,19 +1661,41 @@ export class BpmnLayoutGenerator {
     if (x < left) x = Math.min(left, centered + maxShift);
 
     // Подпись не должна ложиться на вертикальный отрезок уже разложенного
-    // потока (текст читался перечёркнутым): сдвигаем её вправо до свободного
-    // места. Влево нельзя — там межколоночный коридор. Касание рамкой не в
-    // счёт (`LABEL_STROKE_TOUCH`): рамка не рисуется, а текст стоит внутри неё.
+    // потока (текст читался перечёркнутым). Сторона сдвига — та, где текст
+    // встаёт от штрихов свободно и ближе к центру кружка. Раньше сдвиг был
+    // только вправо («влево — межколоночный коридор»), и на плотной сетке
+    // подпись уезжала от кружка на 60+ px, оставаясь под линией: у граничного
+    // события коридор занят с обеих сторон — вертикалью своей ветки и осью
+    // шлюза соседнего столбца (`bpmn_travel_booking`: «Нет ответа двое суток»
+    // между `Flow_11` и верхним стыком «Согласовано?»).
+    // Касание рамкой не в счёт (`LABEL_STROKE_TOUCH`): рамка не рисуется, а
+    // текст стоит внутри неё.
     const labelY = p.y + (p.realH || p.h) + LAYOUT.eventLabelGap;
-    for (const stroke of this.strokeRects(id)) {
+    const strokes = this.strokeRects(id);
+    const clearOfStrokes = (candidate) => {
       const rect = {
-        x: x + LABEL_STROKE_TOUCH,
+        x: candidate + LABEL_STROKE_TOUCH,
         y: labelY,
         width: size.width - 2 * LABEL_STROKE_TOUCH,
         height: size.height,
       };
-      if (!overlaps(rect, stroke)) continue;
-      x = Math.max(x, stroke.x + stroke.width + LAYOUT.visualIndent);
+      return !strokes.some(stroke => overlaps(rect, stroke));
+    };
+
+    if (!clearOfStrokes(x)) {
+      let rightX = x;
+      let leftX = x;
+      for (const stroke of strokes) {
+        rightX = Math.max(rightX, stroke.x + stroke.width + LAYOUT.visualIndent);
+        leftX = Math.min(leftX, stroke.x - LAYOUT.visualIndent - size.width);
+      }
+      if (clearOfStrokes(rightX)) {
+        x = rightX;
+      } else if (clearOfStrokes(leftX)) {
+        x = leftX;
+      } else {
+        x = rightX;
+      }
     }
 
     return {
@@ -1781,9 +1887,13 @@ export class BpmnLayoutGenerator {
         // Слияние: первая ветка входит в левый джойнт ромба, то есть СБОКУ, —
         // подход обязан быть горизонтальным (см. `jointRoute`).
         waypoints = this.jointRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
-      } else if (arrowType === 'bl' || arrowType === 'tl') {
+      } else if (arrowType === 'bl') {
         // Вертикаль от грани источника, затем горизонталь в грань цели.
         waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, false, routeOwner, routeSkip);
+      } else if (arrowType === 'tl') {
+        // Ветка шлюза вверх — всегда уголок «вверх → вправо», без обхода
+        // подписей (`gatewayUpRoute`).
+        waypoints = this.gatewayUpRoute(firstWaypoint, lastWaypoint);
       } else if (arrowType === 'rlv') {
         // Возврат в верхний ряд: три звена, вертикаль — в коридоре между
         // столбцами (`upShiftRoute`), вход в левый джойнт цели.
@@ -1862,6 +1972,30 @@ export class BpmnLayoutGenerator {
    */
   boundaryUpRoute(firstWaypoint, targetParams) {
     const lastWaypoint = this.getNodeHandleCoords(targetParams.id, 'l');
+    return [
+      firstWaypoint,
+      [firstWaypoint[0], lastWaypoint[1]],
+      lastWaypoint,
+    ];
+  }
+
+
+  /**
+   * Ветка шлюза, ушедшая ВВЕРХ (в дорожку другой роли): уголок «вверх → вправо».
+   *
+   * Форма зафиксирована правилом: стрелка выходит из ВЕРХНЕГО стыка ромба
+   * перпендикулярно грани, идёт вверх и входит в левую грань цели. Обход
+   * подписей здесь запрещён: `corridorRoute` ставил вертикаль в свободный
+   * коридор за подписью события-соседа, и трасса получала две ступеньки по
+   * `columnGap`/2 у самого ромба — «вправо → вверх → вправо». Стрелка читалась
+   * как выходящая вбок, а не из верхней грани (`bpmn_travel_booking`: «нет» от
+   * «Согласовано?»).
+   *
+   * Перечёркивание подписи, из-за которого включался обход, — задача размещения
+   * подписей (`placeEventLabel`/`spreadEventLabelsFromStrokes`), а не трассы:
+   * точки входа и выхода в фигуры не двигаются.
+   */
+  gatewayUpRoute(firstWaypoint, lastWaypoint) {
     return [
       firstWaypoint,
       [firstWaypoint[0], lastWaypoint[1]],
@@ -2936,16 +3070,40 @@ export class BpmnLayoutGenerator {
           parent: flowId, is_virtual: false, is_intermediate: false, add_gap: false,
         });
       }
-      result.push({
-        x: edge.label[0], y: edge.label[1], is_label: true, idx: -1,
-        parent: flowId, is_virtual: false, is_intermediate: true, add_gap: false,
-      });
+      // Подпись потока — контент только когда она есть. У трассы без имени
+      // `label` — служебная точка у старта (`edgeLabelOffsetX/Y`), и как
+      // ограничитель она запрещала сдвигать правую часть ближе `columnGap` к
+      // началу собственной трассы: `Flow_12` (`bpmn_travel_booking`) держала
+      // сдвиг на 14 px, и «Согласовать командировку» не подъезжала к
+      // подпроцессу.
+      if (edge.labelBox) {
+        result.push({
+          x: edge.label[0], y: edge.label[1], is_label: true, idx: -1,
+          parent: flowId, is_virtual: false, is_intermediate: true, add_gap: false,
+        });
+      }
     }
     return result;
   }
 
+  /**
+   * Виртуальные точки трасс — по одной на каждую полосу сетки, которую отрезок
+   * пересекает **поперёк** оси сжатия.
+   *
+   * Точка ставится в середину полосы, на постоянной координате отрезка. Без неё
+   * сжатие «проезжает» сквозь трассу: вертикаль длинного потока не держит ни
+   * один ряд, и правая часть схемы уезжает влево, пока не упрётся в первое
+   * препятствие, которое оказалось в её ряду. Раньше диапазон отрезка считался
+   * по одной оси (`start < acc < end` — Y), а кумулята бралась по другой
+   * (`grid[axis]` — X): точки вставали в случайные полосы, и вертикаль
+   * `Flow_12` (`bpmn_travel_booking`) не ограничивала сдвиг правой части —
+   * «Согласовать командировку» стояла на 74 px правее подпроцесса. `add_gap`
+   * здесь не нужен: точка не препятствие, а координата самой трассы, и запас
+   * `gatewayGap` раздувал бы зазор между колонками.
+   */
   getVirtualWaypoints(axis) {
     const axisIdx = axis === 'cols' ? 0 : 1;
+    const otherIdx = 1 - axisIdx;
     const axisXY = axis === 'cols' ? 'x' : 'y';
     const otherXY = axis === 'cols' ? 'y' : 'x';
 
@@ -2963,20 +3121,22 @@ export class BpmnLayoutGenerator {
 
     const result = [];
     for (const [key, waypoints] of filteredData) {
-      const coords = waypoints.map(p => axis === 'cols' ? p[1] : p[0]);
+      const coords = waypoints.map(p => p[otherIdx]);
       const start = Math.min(...coords);
       const end   = Math.max(...coords);
       const constComp = waypoints[0][axisIdx];
 
       let acc = 0;
-      for (const bar of this.grid[axis]) {
+      for (const bar of this.grid[otherIdx === 0 ? 'cols' : 'rows']) {
+        const lower = acc;
         acc += bar;
-        if (start < acc && acc < end) {
-          result.push({
-            is_label: false, parent: key, idx: null, add_gap: true,
-            is_virtual: true, [axisXY]: constComp, [otherXY]: (2 * acc + bar) / 2,
-          });
-        }
+        if (bar <= 0) continue;
+        // Полосы, которые отрезок реально пересекает: точка нужна в каждой.
+        if (Math.max(start, lower) >= Math.min(end, acc)) continue;
+        result.push({
+          is_label: false, parent: key, idx: null, add_gap: false,
+          is_virtual: true, [axisXY]: constComp, [otherXY]: lower + bar / 2,
+        });
       }
     }
 
@@ -3480,16 +3640,18 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Колонки раздвигаются, если левый край следующей ближе `prevRight + columnGap`.
+   * Колонки раздвигаются, если их фигуры **делят высоту** и левый край следующей
+   * ближе `prevRight + columnGap`.
    *
    * Двигается вся группа фигур колонки целиком, поэтому относительное положение
    * внутри колонки не меняется — общий левый край содержимого сохраняется.
    *
-   * Перекрытие колонок по X здесь НЕ разрешается: подпись артефакта стоит по
-   * центру своей фигуры, и совмещённые по X объекты данных соседних дорожек
-   * ловят вертикаль ассоциации в текст (`bpmn_artifacts_placement`). Колонку под
-   * широкую фигуру другой дорожки подтягивает точечно `pullNodesLeft`, а не этот
-   * пасс — он двигает всю колонку и потому обязан держать общий зазор.
+   * Перекрытие колонок по X разрешено там, где фигуры разнесены по высоте: они
+   * стоят в разных дорожках (или разных рядах) и столкнуться не могут. Пока
+   * колонки раздвигались независимо от дорожки, широкая фигура одной дорожки
+   * (подпроцесс «Забронировать поездку», 540 px) отодвигала колонку целиком,
+   * даже если в соседней дорожке под ней пусто: правая часть схемы не могла
+   * «провалиться» влево, и стрелка от подпроцесса шла по пустому коридору.
    */
   resolveColumnOverlaps(repr) {
     const byCol = new Map();
@@ -3508,22 +3670,27 @@ export class BpmnLayoutGenerator {
     }
 
     const sortedCols = [...byCol.keys()].sort((a, b) => a - b);
-    let prevRight = -Infinity;
+    const placed = [];
 
     for (const col of sortedCols) {
       const elems = byCol.get(col);
-      const minX = Math.min(...elems.map(e => e.x));
 
-      if (prevRight !== -Infinity) {
-        const requiredX = prevRight + LAYOUT.columnGap;
-        if (minX < requiredX) {
-          const dx = requiredX - minX;
-          for (const e of elems) e.x += dx;
+      let dx = 0;
+      for (const e of elems) {
+        const eBottom = (e.y || 0) + (e.realH || e.h || 0);
+        for (const prev of placed) {
+          const overlapY = Math.min(eBottom, (prev.y || 0) + (prev.realH || prev.h || 0)) -
+            Math.max(e.y || 0, prev.y || 0);
+          // Касание по высоте не в счёт: фигуры соседних рядов делят только
+          // разделитель, а не полосу.
+          if (overlapY <= 1) continue;
+          dx = Math.max(dx, prev.x + (prev.w || 0) + LAYOUT.columnGap - e.x);
         }
       }
-
-      const maxRight = Math.max(...elems.map(e => e.x + (e.w || 0)));
-      prevRight = maxRight;
+      if (dx > 0) {
+        for (const e of elems) e.x += dx;
+      }
+      placed.push(...elems);
     }
   }
 

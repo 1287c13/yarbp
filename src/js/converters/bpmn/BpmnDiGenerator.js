@@ -238,6 +238,7 @@ export function recalculateDi(model) {
 
   for (const process of model.processes) {
     refreshAssocWaypoints(process);
+    keepArtifactLabelsOffStrokes(process);
   }
   refreshCollaborationWaypoints(model);
 
@@ -1086,6 +1087,99 @@ function refreshAssocWaypoints(process) {
     a.waypoints = assocWaypoints(source, target);
   }
 }
+
+/**
+ * Подпись артефакта не должна стоять на линии потока или ассоциации.
+ *
+ * `placeArtifactLabel` ставит текст по центру фигуры, на стороне,
+ * противоположной входу ассоциации. Этого хватает, пока рядом нет других
+ * линий. Но когда объект данных стоит над задачей и линия уходит от него
+ * вертикально, центрированная подпись оказывается ровно на этой вертикали —
+ * текст читается перечёркнутым (`bpmn_artifacts_placement`, «Договор» при
+ * совмещённых по X объектах данных соседних дорожек; там же подпись накрывает
+ * `sequenceFlow`, а не свою ассоциацию). Отводим подпись вбок — в ту сторону,
+ * где она встанет ближе к центру фигуры: тот же приём, что у граничного
+ * события (`BpmnLayoutGenerator.placeBoundaryLabel`).
+ */
+function keepArtifactLabelsOffStrokes(process) {
+  const segments = [];
+  const addWaypoints = (items) => {
+    for (const item of items || []) {
+      const points = item && item.waypoints;
+      if (!points) continue;
+      for (let i = 0; i + 1 < points.length; i++) segments.push([points[i], points[i + 1]]);
+    }
+  };
+
+  addWaypoints(process.sequenceFlows);
+  addWaypoints(process.associations);
+  for (const node of collectAllNodes(process.flowNodes)) {
+    addWaypoints(node.sequenceFlows);
+    addWaypoints(node.dataOutputAssocs);
+    addWaypoints(node.dataInputAssocs);
+  }
+  if (!segments.length) return;
+
+  const TOUCH = 1.5;
+  const GAP = 2;
+
+  // Подпись, прижатая на `TOUCH` к своим краям: линия, идущая по самой рамке,
+  // дефектом не считается — рамка не рисуется.
+  const labelBox = (label, x) => ({
+    x: x + TOUCH,
+    y: label.y + TOUCH,
+    width: label.width - 2 * TOUCH,
+    height: label.height - 2 * TOUCH,
+  });
+
+  const segmentBox = ([a, b]) => ({
+    x: Math.min(a[0], b[0]) - 0.5,
+    y: Math.min(a[1], b[1]) - 0.5,
+    width: Math.abs(b[0] - a[0]) + 1,
+    height: Math.abs(b[1] - a[1]) + 1,
+  });
+
+  const intersects = (box, rect) => box.x < rect.x + rect.width && rect.x < box.x + box.width
+    && box.y < rect.y + rect.height && rect.y < box.y + box.height;
+
+  // Отрезки, перечёркивающие подпись в позиции `x`.
+  const blockingAt = (label, x) => {
+    const box = labelBox(label, x);
+    return segments.filter(segment => intersects(box, segmentBox(segment)));
+  };
+
+  for (const ref of [...process.dataObjectRefs, ...process.dataStores]) {
+    const label = ref.labelPos;
+    if (!label || !label.width) continue;
+    if (!blockingAt(label, label.x).length) continue;
+
+    const center = label.x + label.width / 2;
+    let best = null;
+    let bestDelta = Infinity;
+
+    for (const direction of [1, -1]) {
+      let x = label.x;
+      let placed = true;
+      for (let step = 0; step < 4; step++) {
+        const blocking = blockingAt(label, x);
+        if (!blocking.length) break;
+        x = direction > 0
+          ? Math.max(...blocking.map(segment => segmentBox(segment).x + segmentBox(segment).width + GAP))
+          : Math.min(...blocking.map(segment => segmentBox(segment).x - GAP - label.width));
+        if (step === 3) placed = false;   // места нет — сторона не годится
+      }
+      if (!placed) continue;
+      const delta = Math.abs(x + label.width / 2 - center);
+      if (delta < bestDelta) {
+        best = x;
+        bestDelta = delta;
+      }
+    }
+
+    if (best !== null) label.x = best;
+  }
+}
+
 
 function refreshCollaborationWaypoints(model) {
   const collab = model.collaboration;
