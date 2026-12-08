@@ -36,7 +36,7 @@
   import { YarbpJSONConverter } from '../../src/js/converters/json/converter.js';
   import { YarbpXMLConverter } from '../../src/js/converters/xml/converter.js';
   import { YarbpProtoConverter } from '../../src/js/converters/protobuf/converter.js';
-  import { YarbpBPMNConverter, getLayoutStats, resetLayoutStats } from '../../src/js/converters/bpmn/converter.js';
+  import { YarbpBPMNConverter, getLayoutStats, resetLayoutStats, clearLayoutCache } from '../../src/js/converters/bpmn/converter.js';
 import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.js';
 import { recalculateDi } from '../../src/js/converters/bpmn/BpmnDiGenerator.js';
   import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
@@ -1505,6 +1505,61 @@ import { recalculateDi } from '../../src/js/converters/bpmn/BpmnDiGenerator.js';
   check('B-6: изменение структуры пересчитывает раскладку',
     statsExtended.runs === statsRenamed.runs + 1,
     'runs ' + statsRenamed.runs + '→' + statsExtended.runs);
+
+  // Сторона артефакта (`.положение`) — вход геометрии: она задаёт резерв вокруг
+  // владельца. Пока в ключе были только id артефактов, смена стороны попадала в
+  // кэш, и схема возвращала старые резервы, переставляя лишь сам артефакт.
+  const artifactSource = [
+    '! как БПМН',
+    'процесс = П',
+    '  событие = Начало',
+    '    задача = Оформить',
+    '      данные = Билет',
+    '    событие .расположение конец',
+  ].join('\n');
+  const artifactOn = (side) => artifactSource.replace('      данные = Билет',
+    '      данные = Билет .положение ' + side);
+
+  clearLayoutCache();
+  const freshBelow = new YarbpBPMNConverter(buildAST(artifactOn('низ')).ast).convert();
+  const freshLeft = new YarbpBPMNConverter(buildAST(artifactOn('лево')).ast).convert();
+
+  // Кэш занят другой стороной: результат обязан совпасть со свежим расчётом.
+  clearLayoutCache();
+  new YarbpBPMNConverter(buildAST(artifactOn('лево')).ast).convert();
+  const reusedBelow = new YarbpBPMNConverter(buildAST(artifactOn('низ')).ast).convert();
+
+  check('B-6: смена .положение артефакта пересчитывает раскладку',
+    reusedBelow === freshBelow,
+    'снизу с холодного кэша ' + reusedBelow.length + ' символов, после «лево» ' +
+    reusedBelow.length + ' символов, эталон ' + freshBelow.length);
+
+  check('B-6: стороны артефакта дают разную геометрию',
+    freshBelow !== freshLeft);
+
+  // Та же сторона — по-прежнему попадание в кэш: переиспользование не потеряно.
+  const statsBeforeRepeat = getLayoutStats();
+  new YarbpBPMNConverter(buildAST(artifactOn('низ')).ast).convert();
+  const statsRepeat = getLayoutStats();
+
+  check('B-6: та же сторона артефакта берётся из кэша',
+    statsRepeat.runs === statsBeforeRepeat.runs &&
+    statsRepeat.hits === statsBeforeRepeat.hits + 1,
+    'runs ' + statsBeforeRepeat.runs + '→' + statsRepeat.runs +
+    ', hits ' + statsBeforeRepeat.hits + '→' + statsRepeat.hits);
+
+  // Подпись события тоже вход геометрии: она пишется в DI своей рамкой и
+  // резервирует место под кружком.
+  const longEventSource = renameBase.replace('событие = Начало',
+    'событие = Начало обработки заявки клиента');
+  clearLayoutCache();
+  const freshLongEvent = new YarbpBPMNConverter(buildAST(longEventSource).ast).convert();
+  clearLayoutCache();
+  new YarbpBPMNConverter(buildAST(renameBase).ast).convert();
+  const reusedLongEvent = new YarbpBPMNConverter(buildAST(longEventSource).ast).convert();
+
+  check('B-6: новая подпись события пересчитывает раскладку',
+    reusedLongEvent === freshLongEvent);
 
   /* ------------------------------------------------------------------ */
   /* 16. B-7: модель шире — пул, isExecutable, вызов процесса, группы    */

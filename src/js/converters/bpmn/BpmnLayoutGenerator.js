@@ -5,13 +5,8 @@ import { sizeFor, isTaskTag, isSubProcessTag } from '../shared/bpmnModel/definit
 import {
   findAssocOwner, annotationSize,
   edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
-  taskLabelHeight, poolNameHeight, splitPoolName,
+  taskLabelHeight, poolNameHeight, splitPoolName, LABELED_EVENT_TAGS,
 } from './layoutUtils.js';
-
-/** Теги событий, у которых подпись стоит под кружком и является контентом. */
-const LABELED_EVENT_TAGS = new Set([
-  'startEvent', 'endEvent', 'intermediateCatchEvent', 'intermediateThrowEvent',
-]);
 
 /**
  * Допуск «касание не считается пересечением» для подписи события и вертикали

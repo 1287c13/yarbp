@@ -1,9 +1,9 @@
 import { nodeTypes } from '../../core/YarbpParser.js';
 import { buildModel } from '../shared/bpmnModel/buildModel.js';
 import { serializeBpmn } from './serializeBpmn.js';
-import { recalculateDi, getLayoutStats, resetLayoutStats } from './BpmnDiGenerator.js';
+import { recalculateDi, getLayoutStats, resetLayoutStats, clearLayoutCache } from './BpmnDiGenerator.js';
 
-export { getLayoutStats, resetLayoutStats };
+export { getLayoutStats, resetLayoutStats, clearLayoutCache };
 
 export class YarbpBPMNConverter {
   constructor(ast, options = {}) {

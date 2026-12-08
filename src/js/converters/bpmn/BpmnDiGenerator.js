@@ -5,9 +5,18 @@ import {
   findAssocOwner, findAssocOwnerAll, simpleWaypoints, messageFlowWaypoints,
   assocWaypoints,
   annotationSize, artifactLabelSide, artifactJointSide, eventLabelSize,
+  LABELED_EVENT_TAGS,
 } from './layoutUtils.js';
 
 // Переиспользование раскладки (B-6).
+//
+// Кэш живёт между вызовами: редактор пересобирает схему на каждую паузу в наборе,
+// и одна и та же структура не должна раскладываться заново. Поэтому ключ обязан
+// описывать ВСЁ, что раскладка читает как геометрию. Пропущенный вход — это не
+// «лишний пересчёт», а залипшая схема: узлы, дорожки и резервы вернутся из
+// снимка, а изменившийся вход применят только те шаги, что идут ПОСЛЕ
+// восстановления (`applyArtifactBounds`). Ровно так «Билет» с `.положение низ`
+// переезжал на `лево`, оставляя зарезервированную снизу полосу.
 const LAYOUT_CACHE_LIMIT = 8;
 const layoutCache = new Map();
 const layoutStats = { runs: 0, hits: 0 };
@@ -21,6 +30,28 @@ export function resetLayoutStats() {
   layoutStats.hits = 0;
 }
 
+/** Сбросить кэш раскладки: тесты сравнивают свежий расчёт с повторным. */
+export function clearLayoutCache() {
+  layoutCache.clear();
+}
+
+/**
+ * Ключ артефакта: сторона, `.внутри-дорожки` и подпись — входы геометрии.
+ *
+ * `collectArtifactReserves` резервирует место по стороне (`artifactsAboveTask`,
+ * `artifactsBelowTask`, `artifactsSideTask`), а подпись входит в резерв своей
+ * высотой. Одни только id (как было раньше) делали смену `.положение`
+ * невидимой для кэша.
+ */
+function artifactKey(ref) {
+  return [
+    ref.id,
+    ref.side || 't',
+    ref.insideLane === false ? 'out' : 'in',
+    ref.name || '',
+  ].join('>');
+}
+
 function structuralKey(model) {
   const parts = [];
 
@@ -29,7 +60,10 @@ function structuralKey(model) {
     collab.participants.map(p => p.id + '>' + p.processRef).join(','),
     collab.associations.map(a => a.id + ':' + a.sourceRef + '>' + a.targetRef).join(','),
     collab.messageFlows.map(m => m.id + ':' + m.sourceRef + '>' + m.targetRef).join(','),
-    collab.textAnnotations.map(t => t.id).join(','),
+    // Текст комментария — его размер (`annotationSize`) входит в резерв вокруг
+    // владельца, сторона и `.внутри-дорожки` двигают сам комментарий.
+    collab.textAnnotations.map(t => [t.id, t.side || 't',
+      t.insideLane === false ? 'out' : 'in', t.text || ''].join('>')).join(','),
   ].join('|') : '-');
 
   const boundsKey = (node) => (node.bounds
@@ -45,11 +79,14 @@ function structuralKey(model) {
 
     const walk = (nodes) => {
       for (const node of nodes) {
-        // Имя в ключе — только там, где оно меняет геометрию: подпись шлюза
-        // пишется в DI своей рамкой. Подпись задачи bpmn.io верстает сам
-        // внутри фигуры, поэтому переименование задачи раскладку не сдвигает
+        // Имя в ключе — только там, где оно меняет геометрию. Подпись шлюза и
+        // подпись события пишутся в DI своей рамкой (`labelWidth`,
+        // `eventLabelReserve`, резерв подписи шлюза), поэтому новая подпись
+        // сдвигает резервы и рамку. Подпись задачи bpmn.io верстает сам внутри
+        // фигуры, поэтому переименование задачи раскладку не сдвигает
         // (B-6: кэш переиспользуется).
-        const geometryName = String(node.tag || '').includes('Gateway')
+        const geometryName = String(node.tag || '').includes('Gateway') ||
+          LABELED_EVENT_TAGS.has(node.tag)
           ? (node.name || '') : '';
         parts.push([
           node.id, node.tag, geometryName, node.laneId || '', node.attachedToRef || '',
@@ -84,8 +121,9 @@ function structuralKey(model) {
     }
 
     parts.push('d:' + process.dataObjects.map(obj => obj.id).join(','));
-    parts.push('r:' + process.dataObjectRefs.map(ref => ref.id + '>' + ref.dataObjectRef).join(','));
-    parts.push('s:' + process.dataStores.map(ref => ref.id).join(','));
+    parts.push('r:' + process.dataObjectRefs
+      .map(ref => artifactKey(ref) + '>' + ref.dataObjectRef).join(','));
+    parts.push('s:' + process.dataStores.map(ref => artifactKey(ref)).join(','));
   }
 
   return parts.join('|');

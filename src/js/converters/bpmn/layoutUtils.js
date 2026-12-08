@@ -6,6 +6,16 @@ import { LAYOUT } from './layoutConfig.js';
 // `width - 2 * TASK_LABEL_PADDING`, высота — строки × строка + столько же.
 const TASK_LABEL_PADDING = 8;
 
+/**
+ * Теги событий, у которых подпись стоит под кружком и является контентом.
+ *
+ * Набор нужен двум сторонам: раскладке (резерв под подписью, `eventLabelReserve`)
+ * и ключу кэша раскладки (новая подпись меняет резерв — см. `structuralKey`).
+ */
+export const LABELED_EVENT_TAGS = new Set([
+  'startEvent', 'endEvent', 'intermediateCatchEvent', 'intermediateThrowEvent',
+]);
+
 
 export function collectAllNodes(nodes) {
   const result = [];
