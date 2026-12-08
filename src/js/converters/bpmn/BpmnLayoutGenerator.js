@@ -416,6 +416,16 @@ export class BpmnLayoutGenerator {
       for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
       this.calcEdges(this.repr);
       for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+      // Подпись, которую вертикаль вытеснила из-под кружка (`placeEventLabel`
+      // сдвигает текст вправо от штриха), возвращается на ось вместе со
+      // столбцом: без этого «Готово» в `bpmn_layout_hard` стояло на 19 px вбок.
+      // Двигается столбец, а не текст — проверка №13 требует центрирования.
+      if (this.spreadEventLabelsFromStrokes(this.repr, null)) continue;
+      let sub = false;
+      for (const sp of this.subprocesses) {
+        if (this.spreadEventLabelsFromStrokes(sp.repr, sp.id)) sub = true;
+      }
+      if (sub) continue;
       if (this.labelsSignature() === before) break;
     }
 
@@ -1488,19 +1498,15 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Рамка подписи события: по центру под кружком, но без наезда на соседей.
+   * Горизонтальные пределы рамки подписи события.
    *
-   * Позицию выбирает не просмотрщик, а раскладка: без `dc:Bounds` bpmn.io ставит
-   * текст по-своему, и «Заявка отклонена» ложилась на линию дорожки. Подпись
-   * шире кружка (36 px), поэтому её центрирование поджимается по свободному
-   * промежутку ряда — до соседа слева и до соседа справа.
+   * Слева и справа — соседи по ряду в том же контейнере (подпись не налезает на
+   * фигуру), а снаружи — рамка контейнера: подпись события внутри подпроцесса не
+   * должна выезжать за его контур. Пока правого предела не было вовсе,
+   * `bpmn_travel_booking` ставил «Поездка собрана» за правую границу подпроцесса
+   * на 22 px: end-событие прижато к правому краю рамки, а подпись шире кружка.
    */
-  placeEventLabel(id, elem, p) {
-    const size = eventLabelSize(elem.name);
-
-    // Границы — по соседям в том же ряду. Если соседа с какой-то стороны нет,
-    // границы там нет тоже: подпись остаётся по центру под кружком, а пул/дорожка
-    // растягиваются под неё (рамка подписи входит в габарит контента).
+  eventLabelBounds(id, p) {
     let left  = -Infinity;
     let right = Infinity;
     for (const other of this.elemParams.values()) {
@@ -1517,9 +1523,58 @@ export class BpmnLayoutGenerator {
       }
     }
 
-    let x = p.x + p.w / 2 - size.width / 2;
-    if (x + size.width > right) x = right - size.width;
-    if (x < left) x = left;
+    // Контур контейнера: подпроцесс рисуется рамкой, и подпись его содержимого
+    // выходит за неё только если места внутри нет совсем (тогда `placeEventLabel`
+    // отдаёт центр кружка — текст важнее контура).
+    const parent = p.p ? this.elemParams.get(p.p) : null;
+    if (parent && parent.x !== undefined) {
+      left  = Math.max(left,  parent.x + LAYOUT.subProcessPaddingLeft);
+      right = Math.min(right, parent.x + (parent.w || 0) - LAYOUT.subProcessPaddingRight);
+    }
+
+    return { left, right };
+  }
+
+
+  /**
+   * Размер подписи события по месту: если в одну строку не влезает — переносим.
+   *
+   * Перенос считается по промежутку между пределами (`eventLabelBounds`), а не
+   * по общему `eventLabelMaxWidth`: текст, которому тесно между соседом и рамкой
+   * контейнера, верстается в две строки и остаётся внутри контура.
+   */
+  eventLabelSizeFor(id, elem, p) {
+    const size = eventLabelSize(elem.name);
+    const { left, right } = this.eventLabelBounds(id, p);
+    const avail = right - left;
+    if (!Number.isFinite(avail) || avail < 40) return size;
+    if (size.width <= avail + 0.5) return size;
+    return eventLabelSize(elem.name, Math.floor(avail));
+  }
+
+
+  /**
+   * Рамка подписи события: по центру под кружком и внутри контура контейнера.
+   *
+   * Позицию выбирает не просмотрщик, а раскладка: без `dc:Bounds` bpmn.io ставит
+   * текст по-своему, и «Заявка отклонена» ложилась на линию дорожки. Подпись
+   * шире кружка (36 px), поэтому её центрирование поджимается по свободному
+   * промежутку ряда (`eventLabelBounds`) не больше чем на `eventLabelMaxShift`;
+   * если текст не влезает даже так — он верстается в две строки.
+   */
+  placeEventLabel(id, elem, p) {
+    const { left, right } = this.eventLabelBounds(id, p);
+    const size = this.eventLabelSizeFor(id, elem, p);
+
+    const centered = p.x + p.w / 2 - size.width / 2;
+    let x = centered;
+    // Зажим по соседу и контуру — не больше `eventLabelMaxShift`: сильнее
+    // двигать нельзя, текст читается съехавшим с события. Остаток снимает
+    // `spreadForEventLabels`: он двигает столбец целиком, и подпись остаётся
+    // по центру кружка.
+    const maxShift = LAYOUT.eventLabelMaxShift;
+    if (x + size.width > right) x = Math.max(right - size.width, centered - maxShift);
+    if (x < left) x = Math.min(left, centered + maxShift);
 
     // Подпись не должна ложиться на вертикальный отрезок уже разложенного
     // потока (текст читался перечёркнутым): сдвигаем её вправо до свободного
@@ -2356,27 +2411,19 @@ export class BpmnLayoutGenerator {
       if (!p || p.x === undefined) continue;
       if ((p.p || null) !== owner) continue;
 
-      const size = eventLabelSize(elem.name);
+      // Размер — по месту (сосед + контур контейнера): подпись, которой не
+      // хватает ширины, уже сверстана в две строки, и двигать фигуру нужно под
+      // неё, а не под однострочную рамку.
+      const size = this.eventLabelSizeFor(id, elem, p);
+      const { left, right } = this.eventLabelBounds(id, p);
       const centered = p.x + p.w / 2 - size.width / 2;
 
-      let leftBound = -Infinity;
-      let rightBound = Infinity;
-      for (const other of this.elemParams.values()) {
-        if (!other.id || other.id === id) continue;
-        if (other.spec || other.x === undefined) continue;
-        if (other.r !== p.r) continue;
-        if ((other.p || null) !== owner) continue;
-        const otherRight = other.x + (other.w || 0);
-        if (otherRight <= p.x + 0.5) {
-          leftBound = Math.max(leftBound, otherRight + LAYOUT.visualIndent);
-        }
-        if (other.x >= p.x + p.w - 0.5) {
-          rightBound = Math.min(rightBound, other.x - LAYOUT.visualIndent);
-        }
-      }
-
-      const dx = leftBound - centered;
+      // Сосед слева: двигаем фигуру (и всю правую часть) вправо, но только если
+      // подпись от этого не выедет за правый предел — иначе оставляем как есть,
+      // и `placeEventLabel` поставит её вплотную к соседу внутри контура.
+      const dx = left - centered;
       if (dx > 0.5) {
+        if (centered + dx + size.width > right + 0.5) continue;
         for (const other of this.elemParams.values()) {
           if (!other.id || other.x === undefined) continue;
           if ((other.p || null) !== owner) continue;
@@ -2387,15 +2434,35 @@ export class BpmnLayoutGenerator {
         continue;
       }
 
-      const overflow = centered + size.width - rightBound;
+      const overflow = centered + size.width - right;
       if (overflow > 0.5) {
+        let movedRight = false;
         for (const other of this.elemParams.values()) {
           if (!other.id || other.x === undefined) continue;
           if ((other.p || null) !== owner) continue;
           if ((other.c || 0) <= (p.c || 0)) continue;
           other.x += overflow;
+          movedRight = true;
         }
-        shifted = true;
+        // Правее никого (событие у правой границы рамки): расширять нечего —
+        // двигаем саму фигуру влево, сохраняя центрирование подписи. Предел —
+        // сосед слева с `columnGap`: подпись не должна лечь на его фигуру.
+        if (!movedRight) {
+          let limit = -Infinity;
+          for (const other of this.elemParams.values()) {
+            if (!other.id || other.id === id || other.spec || other.x === undefined) continue;
+            if (other.r !== p.r || (other.p || null) !== owner) continue;
+            if (other.x + (other.w || 0) <= p.x + 0.5) {
+              limit = Math.max(limit, other.x + (other.w || 0) + LAYOUT.columnGap);
+            }
+          }
+          const dxLeft = Math.min(overflow, p.x - limit);
+          if (dxLeft > 0.5) {
+            p.x -= dxLeft;
+            shifted = true;
+          }
+        }
+        if (movedRight) shifted = true;
       }
     }
 
@@ -3413,10 +3480,16 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Колонки раздвигаются, если левый край следующей ближе `prevRight + 2*indent`.
+   * Колонки раздвигаются, если левый край следующей ближе `prevRight + columnGap`.
    *
    * Двигается вся группа фигур колонки целиком, поэтому относительное положение
    * внутри колонки не меняется — общий левый край содержимого сохраняется.
+   *
+   * Перекрытие колонок по X здесь НЕ разрешается: подпись артефакта стоит по
+   * центру своей фигуры, и совмещённые по X объекты данных соседних дорожек
+   * ловят вертикаль ассоциации в текст (`bpmn_artifacts_placement`). Колонку под
+   * широкую фигуру другой дорожки подтягивает точечно `pullNodesLeft`, а не этот
+   * пасс — он двигает всю колонку и потому обязан держать общий зазор.
    */
   resolveColumnOverlaps(repr) {
     const byCol = new Map();

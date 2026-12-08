@@ -228,9 +228,9 @@
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1">
-        <dc:Bounds x="819" y="86" width="36" height="36" />
+        <dc:Bounds x="786" y="86" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="786" y="128" width="102" height="15" />
+          <dc:Bounds x="780" y="128" width="48" height="30" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Activity_6_di" bpmnElement="Activity_6">
@@ -400,7 +400,7 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_7_di" bpmnElement="Flow_7">
         <di:waypoint x="762" y="104" />
-        <di:waypoint x="819" y="104" />
+        <di:waypoint x="786" y="104" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_8_di" bpmnElement="Flow_8">
         <di:waypoint x="407" y="104" />

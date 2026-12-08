@@ -320,13 +320,17 @@ export function gatewayLabelSize(text) {
  * подписи считается заранее и уходит в `dc:Bounds` — иначе позицию выбирает
  * просмотрщик и текст ложится на линию-разделитель дорожки. Ширина без
  * внутренних полей: подпись события полей не получает (как и подпись задачи).
+ *
+ * `maxWidth` — предел ширины по месту (промежуток между соседом и рамкой
+ * контейнера): подпись, которой места в одну строку не хватает, переносится,
+ * а не выезжает за контур подпроцесса. По умолчанию — `eventLabelMaxWidth`.
  */
-export function eventLabelSize(text) {
+export function eventLabelSize(text, maxWidth) {
   return textBlockSize(text, {
     lineHeight: LAYOUT.labelLineHeight,
     paddingX:   0,
     paddingY:   0,
-    maxWidth:   LAYOUT.eventLabelMaxWidth,
+    maxWidth:   maxWidth || LAYOUT.eventLabelMaxWidth,
     preferFewLines: true,
   });
 }
