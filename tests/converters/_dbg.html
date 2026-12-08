@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>dbg</title></head>
+<body>
+<pre id="result">running...</pre>
+<script type="module">
+import { YarbpLexer } from '../../src/js/core/YarbpLexer.js';
+import { YarbpParser } from '../../src/js/core/YarbpParser.js';
+import { buildModel } from '../../src/js/converters/shared/bpmnModel/buildModel.js';
+import { BpmnLayoutGenerator } from '../../src/js/converters/bpmn/BpmnLayoutGenerator.js';
+
+const box = document.getElementById('result');
+const params = new URLSearchParams(location.search);
+const caseName = params.get('case') || 'bpmn_travel_booking';
+
+function dump(g) {
+  const out = [];
+  out.push('numOfBrunches=' + g.numOfBrunches);
+  out.push('lanes=' + JSON.stringify([...g.laneIndexById.entries()]));
+  out.push('cols=' + JSON.stringify(g.grid.cols));
+  out.push('rows=' + JSON.stringify(g.grid.rows));
+  const nodes = [...g.repr.values()].filter(e => e.tag !== 'sequenceFlow' && e.tag !== 'laneSet');
+  for (const e of nodes) {
+    const p = g.elemParams.get(e.id) || {};
+    out.push([
+      e.id, e.tag,
+      'lane=' + (e.node && e.node.laneId),
+      'col=' + e.col,
+      'branch=' + e.branch,
+      'r=' + p.r,
+      'c=' + p.c,
+      'x=' + (p.x !== undefined ? p.x.toFixed(1) : '-'),
+      'y=' + (p.y !== undefined ? p.y.toFixed(1) : '-'),
+      'w=' + (p.w !== undefined ? p.w : '-'),
+      'h=' + (p.realH !== undefined ? p.realH : '-'),
+    ].join(' '));
+  }
+  for (const [id, ep] of g.edgesParams) {
+    const pts = (ep.waypoints || []).map(pt => '(' + pt[0].toFixed(1) + ',' + pt[1].toFixed(1) + ')').join(' ');
+    out.push('edge ' + id + ' ' + pts);
+  }
+  return out.join('\n');
+}
+
+try {
+  const response = await fetch('cases/' + caseName + '.yarbp');
+  const code = await response.text();
+  const lexer = new YarbpLexer();
+  lexer.setInitialState(code);
+  lexer.tokenize();
+  const ast = new YarbpParser(lexer).getAST();
+  const model = buildModel(ast, { source: '' });
+  const g = new BpmnLayoutGenerator(model);
+  g.generate();
+  box.textContent = dump(g);
+} catch (err) {
+  box.textContent = 'ERR ' + (err && err.stack ? err.stack : err);
+}
+</script>
+</body>
+</html>
