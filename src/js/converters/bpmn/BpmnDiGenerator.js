@@ -642,6 +642,27 @@ function processTextAnnotations(model, process) {
 }
 
 
+/**
+ * X комментария, стоящего НАД владельцем, — с уходом от осевых линий потоков.
+ *
+ * По умолчанию комментарий центрирован над задачей. Но сверху в задачу входит
+ * поток или из неё выходит ветка граничного события — вертикаль проходит сквозь
+ * текст комментария (`bpmn_travel_booking`: подпроцесс → «Согласовать
+ * командировку»). Правило то же, что у объектов данных над задачей
+ * (`placeArtifactGroup`): при занятой оси комментарий уводится ВЛЕВО, за
+ * коридор входа (`dataObjectEntryCorridor`). Ось правее рамки комментария —
+ * уводить не нужно.
+ */
+function annotationColumnX(ob, size, axes) {
+  const centerX = ob.x + ob.width / 2;
+  const corridor = LAYOUT.dataObjectEntryCorridor;
+  const x = centerX - size.width / 2;
+  const busy = axes.filter(axis => x < axis + corridor && x + size.width > axis - corridor);
+  if (!busy.length) return x;
+  return Math.min(...busy) - corridor - size.width;
+}
+
+
 function applyCollaborationArtifacts(model) {
   const collab = model.collaboration;
   if (!collab) return;
@@ -665,6 +686,36 @@ function applyCollaborationArtifacts(model) {
       nodesById.set(ref.id, { id: ref.id, tag: 'dataStoreReference', bounds: ref.bounds });
     }
   }
+
+  // Осевые линии вертикалей, идущих от задачи ВВЕРХ: комментарий не встаёт на
+  // них — линия перечёркивает текст. Две оси: вход/выход потока по центру
+  // верхней грани (`hasVerticalPort`) и выход ветки граничного события — он
+  // поднимается по центру кружка (`BpmnLayoutGenerator.boundaryUpRoute`), а
+  // кружок стоит справа, на `boundaryRightShift` от правого края задачи.
+  const axesAbove = new Map();
+  const addAxis = (ownerId, x) => {
+    if (!ownerId) return;
+    const list = axesAbove.get(ownerId) || [];
+    if (!list.some(item => Math.abs(item - x) < 0.5)) list.push(x);
+    axesAbove.set(ownerId, list);
+  };
+  for (const proc of model.processes) {
+    const flowsById = new Map();
+    for (const flow of proc.sequenceFlows) flowsById.set(flow.id, flow);
+    for (const node of collectAllNodes(proc.flowNodes)) {
+      if (node.tag === 'boundaryEvent' && node.boundaryUp === true && node.attachedToRef) {
+        const ownerNode = nodesById.get(node.attachedToRef);
+        if (ownerNode && ownerNode.bounds) {
+          addAxis(node.attachedToRef,
+            ownerNode.bounds.x + ownerNode.bounds.width - LAYOUT.boundaryRightShift);
+        }
+      }
+      if (node.bounds && hasVerticalPort(node, nodesById, flowsById, true)) {
+        addAxis(node.id, node.bounds.x + node.bounds.width / 2);
+      }
+    }
+  }
+
   for (const ta of collab.textAnnotations) {
     const owner = findAssocOwnerAll(model, ta.id);
     const size = annotationSize(ta.text);
@@ -678,7 +729,7 @@ function applyCollaborationArtifacts(model) {
       const band = boundaryBands.get(owner.id) || 0;
       if (side === 't') {
         ta.bounds = {
-          x: ob.x + ob.width / 2 - size.width / 2,
+          x: annotationColumnX(ob, size, axesAbove.get(owner.id) || []),
           y: ob.y - band - LAYOUT.textAnnotationAbove - size.height,
           width: size.width,
           height: size.height,

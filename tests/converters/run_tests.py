@@ -577,7 +577,10 @@ def check_layout():
     failed = check_gateway_joints(paths)
     if failed:
         return failed
-    return check_boundary_faces(paths)
+    failed = check_boundary_faces(paths)
+    if failed:
+        return failed
+    return check_boundary_normals(paths)
 
 
 def check_labels(paths):
@@ -1942,6 +1945,116 @@ def check_boundary_faces(paths):
 
     if failed:
         print('  FAIL есть граничные события не на той грани задачи')
+        return 1
+    return 0
+
+
+def boundary_normal_problems(xml):
+    """Ветка граничного события уходит не по нормали к грани кружка.
+
+    Кружок висит на верхней или нижней грани своей задачи (это проверка №15).
+    Поток из него обязан выходить ПЕРПЕНДИКУЛЯРНО этой грани: первый отрезок
+    вертикален и направлен наружу — вверх из верхнего стыка, вниз из нижнего.
+    Пока маршрут начинался горизонтальным отрезком вбок от верхнего стыка,
+    линия шла по касательной к окружности и читалась как «поток вышел из бока
+    кружка»: так выглядела `Flow_11` в `bpmn_travel_booking` («Нет ответа двое
+    суток» → «Напомнить руководителю»), а заодно резала соседние задачи.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    rects = di_rects(root)
+
+    first_segments = {}
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
+                  for p in edge.iter(DDDI_NS + 'waypoint')]
+        if len(points) > 1:
+            first_segments[edge.get('bpmnElement')] = (points[0], points[1])
+
+    problems = []
+    for node in root.iter(MODEL_NS + 'boundaryEvent'):
+        event_id = node.get('id')
+        rect = rects.get(event_id)
+        owner_rect = rects.get(node.get('attachedToRef'))
+        if rect is None or owner_rect is None:
+            continue
+
+        # Грань определяем по геометрии, как в проверке №15: расхождение
+        # координат — её дефект, здесь важно только направление выхода.
+        center_y = rect[1] + rect[3] / 2.0
+        if abs(center_y - owner_rect[1]) <= BOUNDARY_FACE_TOLERANCE:
+            upward = True
+        elif (abs(center_y - (owner_rect[1] + owner_rect[3]))
+              <= BOUNDARY_FACE_TOLERANCE):
+            upward = False
+        else:
+            continue
+
+        out_ids = [(ref.text or '').strip()
+                   for ref in node.findall(MODEL_NS + 'outgoing')]
+        for flow_id in out_ids:
+            segment = first_segments.get(flow_id)
+            if segment is None:
+                continue
+
+            start, second = segment
+            dx = second[0] - start[0]
+            dy = second[1] - start[1]
+
+            # Касательная: первый отрезок ушёл вбок от стыка кружка.
+            if abs(dx) > ANCHOR_TOLERANCE:
+                problems.append((
+                    '%s' % event_id,
+                    '%s: первый отрезок ушёл вбок на %.1f px от стыка '
+                    '(%.1f, %.1f) вместо выхода по нормали к %s грани'
+                    % (flow_id, dx, start[0], start[1],
+                       'верхней' if upward else 'нижней')))
+                continue
+
+            # Нормаль есть, но направлена ВНУТРЬ задачи или вбок по высоте.
+            outward = dy < 0 if upward else dy > 0
+            if not outward:
+                problems.append((
+                    '%s' % event_id,
+                    '%s: первый отрезок идёт %s (dy = %.1f), а %s грань '
+                    'требует выхода %s'
+                    % (flow_id, 'вниз' if dy > 0 else 'вбок', dy,
+                       'верхняя' if upward else 'нижняя',
+                       'вверх' if upward else 'вниз')))
+    return problems
+
+
+def check_boundary_normals(paths):
+    """Проверка №16: поток из граничного события выходит по нормали к грани."""
+    print('')
+    print('16. граничное событие BPMN — выход по нормали к грани кружка')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = boundary_normal_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: ветки граничных событий вышли не по нормали (%d):'
+                  % (name, len(problems)))
+            for event_id, reason in problems[:5]:
+                print('        %s: %s' % (event_id, reason))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: ветки граничных событий выходят по нормали'
+                  % name)
+
+    if failed:
+        print('  FAIL есть ветки граничных событий, вышедшие не по нормали')
         return 1
     return 0
 
