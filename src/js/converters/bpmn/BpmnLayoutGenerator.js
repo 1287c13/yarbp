@@ -1039,7 +1039,12 @@ export class BpmnLayoutGenerator {
         paramsList.push(this.calcElementGridParams(elem, sp.lane, sp.id));
       }
       this.updateGrid(sp.grid, paramsList);
-      sp.grid.rows = [LAYOUT.visualIndent, ...sp.grid.rows, LAYOUT.visualIndent];
+      // Сверху — пустой ряд-поле рамки. Снизу пустого ряда нет: каждая клетка
+      // уже держит `visualIndent` ПОД фигурой (`calcElemsCoords`), поэтому
+      // нижний пустой ряд считал тот же отступ второй раз — рамка выходила на
+      // 18 px выше нужного, и низ подпроцесса был заметно пустее верха.
+      // Низ рамки задаёт `subProcessBottomPad` (полоса под маркер, если он есть).
+      sp.grid.rows = [LAYOUT.visualIndent, ...sp.grid.rows];
       for (const v of this.elemParams.values()) {
         if (v.p === sp.id) v.r += 1;
       }
@@ -1168,6 +1173,42 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * Есть ли у подпроцесса маркер в нижней границе рамки.
+   *
+   * bpmn.io рисует такие маркеры по центру НИЗА фигуры (`MARKER_LOOP`,
+   * `MARKER_PARALLEL`, `MARKER_SEQUENTIAL`, `MARKER_COMPENSATION`,
+   * `MARKER_ADHOC` в `vendor/bpmn-js`): глиф занимает полосу
+   * `height − 20 … height − 7`, то есть нижние 20 px рамки. Пунктирная рамка
+   * событийного подпроцесса и двойная транзакции — не маркеры: места внизу они
+   * не просят.
+   */
+  subProcessHasMarker(node) {
+    if (!node) return false;
+    if (node.loopCharacteristics) return true;
+    if (node.isForCompensation) return true;
+    return node.tag === 'adHocSubProcess';
+  }
+
+
+  /**
+   * Нижнее поле рамки подпроцесса — полоса под маркер-иконку, и только если
+   * маркер действительно есть.
+   *
+   * Иконка живёт в нижних 20 px рамки (`subProcessPaddingBottom`), но
+   * подпроцессу без иконки эта полоса не нужна: там низ равен верхнему полю
+   * (`subProcessPaddingTop`, 10) и рамка читается симметричной. Пока 20 стояли
+   * константой для всех, каждый подпроцесс держал внизу пустую полосу под
+   * несуществующую иконку (`bpmn_travel_booking`: отступ снизу 56 при верхнем
+   * 28, `bpmn_layout_hard`, `bpmn_parallel_subprocess` — то же).
+   */
+  subProcessBottomPad(node) {
+    return this.subProcessHasMarker(node)
+      ? LAYOUT.subProcessPaddingBottom
+      : LAYOUT.subProcessPaddingTop;
+  }
+
+
   calcElementGridParams(elem, lane, processId) {
     let subprocessWidth = null;
     let subprocessHeight = null;
@@ -1180,7 +1221,7 @@ export class BpmnLayoutGenerator {
           + LAYOUT.subProcessPaddingRight;
         subprocessHeight = sp.grid.rows.reduce((a, b) => a + b, 0)
           + LAYOUT.subProcessPaddingTop
-          + LAYOUT.subProcessPaddingBottom;
+          + this.subProcessBottomPad(elem.node);
       }
     }
 
@@ -1315,11 +1356,13 @@ export class BpmnLayoutGenerator {
     // Вертикальный зазор между фигурами — `visualIndent` (18), вдвое меньше
     // горизонтального `columnGap`: между рядами внутри дорожки и так нет
     // ничего, кроме стрелки, а схема становится заметно компактнее. Внутри
-    // подпроцесса шаг прежний: там высота рамки считается по сумме рядов, и
-    // менять их согласованно с `fitSubprocessFrame` — отдельная задача.
+    // подпроцесса зазор тот же: рамка (`fitSubprocessFrame`) считается по сумме
+    // рядов, поэтому шаг и высота рамки сжимаются вместе. Пока внутри стояло
+    // `2 * visualIndent`, подпроцесс `bpmn_travel_booking` был на 72 px выше
+    // ручного эталона: три задачи шли с шагом 116 px вместо 96.
     // Отступы до границ дорожек (`contentPadding`) не меняются — они
     // считаются по контенту, а не по полосам рядов.
-    const rowPad = grid === this.grid ? LAYOUT.visualIndent : 2 * LAYOUT.visualIndent;
+    const rowPad = LAYOUT.visualIndent;
     for (let i = 0; i < grid.rows.length; i++) {
       const inRow = paramsList.filter(y => y.r === i + 1);
       grid.rows[i] = inRow.length ? Math.max(...inRow.map(x => x.h)) + rowPad : 0;
@@ -1403,10 +1446,14 @@ export class BpmnLayoutGenerator {
       if (!ownerId) continue;
       if (!this.boundaryBranchGoesUp(repr, elem)) continue;
 
-      // Подпись стоит РОВНО СПРАВА от кружка, по его центру. Сверху нужен
-      // резерв под половину кружка и два отступа контента (кружок + зазор до
-      // линии дорожки); высота подписи в верхнюю полосу не входит.
-      const need = LAYOUT.boundarySize / 2 + 2 * LAYOUT.contentPadding;
+      // Подпись стоит РОВНО СПРАВА от кружка, по его центру, поэтому сверху
+      // нужен резерв только под половину кружка, выступающую над гранью задачи.
+      // Пока в полосу входили ещё `2 * contentPadding` (54 px вместо 18), над
+      // задачей с граничным событием висела пустая полоса воздуха: в
+      // `bpmn_travel_booking` («Напомнить руководителю») круг стоял на 54 px ниже
+      // верха своей клетки, а между ним и комментарием выше оставалось 36 px
+      // пустоты. Высота подписи в верхнюю полосу не входит — она справа.
+      const need = LAYOUT.boundarySize / 2;
       const cur = this.artifactsAboveTask.get(ownerId) || 0;
       this.artifactsAboveTask.set(ownerId, cur + need);
     }
@@ -4454,7 +4501,10 @@ export class BpmnLayoutGenerator {
     const bottom = Math.max(...content.map(p => p.y + (p.realH || p.h || 0)));
 
     const needW = right - parent.x + LAYOUT.subProcessPaddingRight;
-    const needH = bottom - parent.y + LAYOUT.subProcessPaddingBottom;
+    // Низ — тем же полем, что и у сетки рамки: полоса под маркер, если он есть.
+    // Иначе рамка, выросшая по контенту, прижималась бы к низу картинки теснее,
+    // чем рамка, посчитанная по сетке.
+    const needH = bottom - parent.y + this.subProcessBottomPad(sp.node);
 
     if (needW > parent.w) parent.w = needW;
 

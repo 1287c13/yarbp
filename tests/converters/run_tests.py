@@ -296,6 +296,10 @@ def di_rects(root):
     return rects
 
 
+# Допуск сравнения рамок: координаты в DI округлены до десятых пикселя.
+OVERLAP_EPS = 0.5
+
+
 def container_of(element_id, rect, rects, elements):
     """Ближайший подпроцесс, внутри которого лежит узел ('' — уровень процесса)."""
     x, y, width, height = rect
@@ -308,6 +312,14 @@ def container_of(element_id, rect, rects, elements):
         if (elements.get(other_id) or ('', ''))[0] != 'subProcess':
             continue
         ox, oy, ow, oh = other
+        # Контейнер не может лежать ВНУТРИ узла: у рамки подпроцесса с вложенным
+        # подпроцессом центр попадает во вложенную рамку, и рамка приписывалась
+        # бы группе чужого содержимого — «наложение» рамки со своими же детьми.
+        # Узел группируется по ближайшему ВНЕШНЕМУ подпроцессу.
+        if (ox >= x - OVERLAP_EPS and oy >= y - OVERLAP_EPS
+                and ox + ow <= x + width + OVERLAP_EPS
+                and oy + oh <= y + height + OVERLAP_EPS):
+            continue
         if ox < cx < ox + ow and oy < cy < oy + oh:
             if best is None or ow * oh < best[1]:
                 best = (other_id, ow * oh)

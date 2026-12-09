@@ -528,8 +528,15 @@ function boundaryBandsOf(process) {
   const bands = new Map();
   for (const node of collectAllNodes(process.flowNodes)) {
     if (node.tag !== 'boundaryEvent' || node.boundaryUp !== true) continue;
-    const labelH = node.name ? eventLabelSize(node.name).height : 0;
-    const need = LAYOUT.boundarySize / 2 + LAYOUT.eventLabelGap + labelH;
+    // Число обязано совпадать с `BpmnLayoutGenerator.reserveBoundaryBands`: там
+    // полоса входит в клетку задачи (и в границу дорожки), здесь на ту же
+    // величину поднимаются артефакты над задачей. Подпись кружка стоит СПРАВА
+    // от него, а не сверху, поэтому полосе хватает половины кружка — выноса над
+    // гранью задачи. Пока здесь считалось «половина + зазор + высота подписи»
+    // (54 при 18 в раскладке), комментарий поднимался на 36 px выше своего
+    // места и вылезал в дорожку над задачей (`bpmn_travel_booking`: отступ
+    // сверху у Lane_2 становился −18).
+    const need = LAYOUT.boundarySize / 2;
     bands.set(node.attachedToRef, Math.max(bands.get(node.attachedToRef) || 0, need));
   }
   return bands;

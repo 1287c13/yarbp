@@ -55,6 +55,15 @@ export const LAYOUT = Object.freeze({
   textAnnotationPaddingX: 10,
   textAnnotationPaddingY: 8,
 
+  // Поля развёрнутой рамки подпроцесса. Верх/бока — константа; низ зависит от
+  // того, есть ли у подпроцесса маркер-иконка (цикл, кратность, компенсация,
+  // ад-хок), см. `subProcessBottomPad` в раскладке.
+  //
+  // 20 — это ровно полоса маркера: bpmn.io рисует глиф по центру низа фигуры,
+  // в полосе `height − 20 … height − 7` (`MARKER_LOOP`/`MARKER_PARALLEL`/
+  // `MARKER_SEQUENTIAL`/`MARKER_COMPENSATION`/`MARKER_ADHOC` в `vendor/bpmn-js`).
+  // Подпроцессу без маркера эта полоса не нужна — там низ равен верхнему полю
+  // (10), иначе рамка держала внизу пустой воздух на иконку, которой нет.
   subProcessPaddingTop:    10,
   subProcessPaddingBottom: 20,
   subProcessPaddingLeft:   10,
