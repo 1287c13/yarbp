@@ -1,7 +1,7 @@
 // Порт BpmnLayoutGenerator с Python.
 
 import { LAYOUT } from './layoutConfig.js';
-import { sizeFor, isTaskTag, isSubProcessTag } from '../shared/bpmnModel/definitions.js';
+import { sizeFor, isTaskTag, isSubProcessTag, LABEL_CHAR_WIDTH } from '../shared/bpmnModel/definitions.js';
 import {
   findAssocOwner, annotationSize,
   edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
@@ -1677,6 +1677,11 @@ export class BpmnLayoutGenerator {
    * Перенос считается по промежутку между пределами (`eventLabelBounds`), а не
    * по общему `eventLabelMaxWidth`: текст, которому тесно между соседом и рамкой
    * контейнера, верстается в две строки и остаётся внутри контура.
+   *
+   * Уже самого длинного слова не сужаем: `textBlockSize` иначе рвёт слово по
+   * символам, и подпись «Поездка собрана» в узком промежутке (42 px) выходила
+   * четырьмя строками по шесть букв. Тесноту, которая осталась, снимает
+   * `spreadForEventLabels` — он двигает столбец под подпись.
    */
   eventLabelSizeFor(id, elem, p) {
     const size = eventLabelSize(elem.name);
@@ -1684,7 +1689,16 @@ export class BpmnLayoutGenerator {
     const avail = right - left;
     if (!Number.isFinite(avail) || avail < 40) return size;
     if (size.width <= avail + 0.5) return size;
-    return eventLabelSize(elem.name, Math.floor(avail));
+    const width = Math.max(Math.floor(avail), this.longestWordWidth(elem.name));
+    return eventLabelSize(elem.name, width);
+  }
+
+
+  /** Ширина самого длинного слова подписи — предел, ниже которого не переносим. */
+  longestWordWidth(text) {
+    const words = String(text === null || text === undefined ? '' : text).split(/\s+/);
+    const longest = words.reduce((acc, word) => Math.max(acc, word.length), 0);
+    return Math.ceil(longest * LABEL_CHAR_WIDTH);
   }
 
 
