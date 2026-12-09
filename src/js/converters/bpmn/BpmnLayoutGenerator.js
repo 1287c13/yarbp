@@ -3637,6 +3637,8 @@ export class BpmnLayoutGenerator {
 
     const wallTop = wall ? this.contentTop(wall) : null;
 
+    let leadingShift = false;
+
     for (const lane of process.lanes) {
       const laneId = lane.id || null;
       const besideWall = laneId === wallLane;
@@ -3647,12 +3649,36 @@ export class BpmnLayoutGenerator {
         return true;
       });
 
-      for (const gap of this.regionRowGaps(region, lane, flowEnds)) {
+      // Потолок области — уровень, выше которого она не поднимается.
+      //
+      // У дорожки со «стеной» это верх рамки подпроцесса: выше идут полосы
+      // других веток (см. проверку в цикле ниже), и подъём туда уводил конец
+      // ветки на чужой ряд. У остальных дорожек потолок — верх СВОЕГО контента
+      // вне области (обычно фигура, с которой область делит ряд). Нет такого
+      // контента — выравнивать не с чем, ведущая полоса не снимается.
+      //
+      // Ряд, связанный с фигурой вне области ГОРИЗОНТАЛЬНЫМ потоком, не
+      // двигается вовсе (`regionLinkedToOutside`): вертикаль такого ряда задана
+      // этой связью, а не свободным местом.
+      let ceil = null;
+      for (const p of params) {
+        if (((p.node && p.node.laneId) || null) !== laneId) continue;
+        if (region.indexOf(p) >= 0) continue;
+        const top = this.contentTop(p);
+        ceil = ceil === null ? top : Math.min(ceil, top);
+      }
+      if (besideWall && wallTop !== null) ceil = wallTop;
+      if (this.regionLinkedToOutside(region, flowEnds)) ceil = null;
+
+      for (const gap of this.regionRowGaps(region, lane, flowEnds, ceil)) {
         // Справа от рамки контент поднимается только в пределах высоты рамки.
         // Выше её верха идут полосы других веток: подъём туда переносил конец
         // «Проверка_1 → EndEvent_2» на полосу задачи, и связь шла сквозь неё
         // (`bpmn_layout_hard`: 1154 px горизонталь через Activity_3).
-        if (besideWall && wallTop !== null && gap.bottom - gap.shift < wallTop + 0.5) continue;
+        // Ведущая полоса проверена иначе: её верх и есть `ceil` (у дорожки со
+        // стеной — ровно верх рамки), поэтому под это условие она не попадает.
+        if (!gap.leading && besideWall && wallTop !== null
+          && gap.bottom - gap.shift < wallTop + 0.5) continue;
         gap.region = region;
         gaps.push(gap);
       }
@@ -3678,10 +3704,55 @@ export class BpmnLayoutGenerator {
       // исчезает, а переезжает в верх следующей дорожки. В
       // `bpmn_travel_booking` после сжатия правого блока первой дорожки вторая
       // получала 199 px пустоты сверху, и пул сохранял прежнюю высоту.
-      for (const p of params) {
+      //
+      // Ведущая полоса — исключение: она снимается только с самой области.
+      // Остальной контент дорожки (рамка подпроцесса слева) стоит на месте, и
+      // общий сдвиг увёл бы её вместе с блоком. Выросший после этого зазор до
+      // следующей дорожки закрывает `compactLaneGaps` ниже — он и меряет зазоры
+      // по факту, а не по рядам сетки.
+      const shifted = gap.leading ? gap.region : params;
+      for (const p of shifted) {
         if (p.y >= gap.bottom - 1e-6) this.shiftParamY(p, -gap.shift);
       }
+      if (gap.leading) leadingShift = true;
     }
+
+    // Область поднялась внутри своей дорожки — зазор до нижних дорожек вырос.
+    // `compactLaneGaps` возвращает его к `2*contentPadding` сдвигом их
+    // содержимого (и всех, что ниже), поэтому пул не остаётся с пустой полосой.
+    if (leadingShift) this.compactLaneGaps(process);
+  }
+
+
+  /**
+   * Связан ли ряд области горизонтальным потоком с фигурой ВНЕ области.
+   *
+   * Такой поток рисовался прямой линией по центру ряда, а вертикаль ряда задана
+   * фигурой вне области: подъём области отрывает цель от источника, и связь идёт
+   * лесенкой. В `bpmn_branches_artifacts` это разрывало «Собрать заказ» →
+   * «Готово?» (шлюз уезжал на 155 px выше своей задачи), в
+   * `bpmn_collapsed_lanes` — задачу с длинной подписью → закрывающий шлюз:
+   * центрированный в ряду шлюз вставал на верхнюю грань ряда, и поток шёл через
+   * два излома. В `bpmn_travel_booking` у правого блока таких связей нет (его
+   * ряды начинаются от шлюза чужой дорожки), поэтому там подъём законен.
+   */
+  regionLinkedToOutside(region, flowEnds) {
+    if (!flowEnds || !flowEnds.size) return false;
+
+    const inside = new Set(region.map(p => p.id));
+
+    for (const [, [sourceRef, targetRef]] of flowEnds) {
+      const sourceIn = inside.has(sourceRef);
+      if (sourceIn === inside.has(targetRef)) continue;   // обе внутри или обе вне
+
+      const outer = this.elemParams.get(sourceIn ? targetRef : sourceRef);
+      const inner = this.elemParams.get(sourceIn ? sourceRef : targetRef);
+      if (!outer || !inner || !inner.id) continue;
+      if ((inner.r || 0) !== (outer.r || 0)) continue;
+      return true;
+    }
+
+    return false;
   }
 
 
@@ -3725,7 +3796,7 @@ export class BpmnLayoutGenerator {
    * Возвращает список `{ from, bottom, shift }`: снять полосу `from..bottom`,
    * сдвинув всё, что ниже, на `shift`.
    */
-  regionRowGaps(region, lane, flowEnds) {
+  regionRowGaps(region, lane, flowEnds, ceil = null) {
     if (region.length < 2) return [];
 
     // Порог «мёртвой полосы» — два отступа. Зазор в один-два отступа схема держит
@@ -3799,6 +3870,31 @@ export class BpmnLayoutGenerator {
       if (labels.some(l => l[1] > from + 1e-6 && l[0] < bottom - 1e-6)) continue;
       found.push({ from, bottom, width, shift, minX, maxX });
     }
+
+    // Ведущая полоса области — место между её потолком и первым контентом.
+    //
+    // Ряд области сдвинут вниз высоким соседом СЛЕВА: рамка подпроцесса занимает
+    // свои 332 px в том же ряду, а справа от неё эта полоса пуста. Промежутков
+    // выше первого интервала функция раньше не собирала, поэтому правый блок
+    // `bpmn_travel_booking` («Отправить», «Вернуть», «Напомнить» с концами)
+    // стоял на 126 px ниже верха своей дорожки, хотя справа от рамки места
+    // хватало: снимался только промежуток 94 px между двумя нижними рядами.
+    //
+    // Снимается полоса ЦЕЛИКОМ, без остатка `limit`: `ceil` — это уже уровень
+    // верхнего контента дорожки, он сам отстоит от её края на `contentPadding`.
+    // Остаток здесь означал бы «поднять не до конца», а именно этого воздуха
+    // над блоком и не должно остаться.
+    if (ceil !== null && merged.length) {
+      const bottom = merged[0][0];
+      const width = bottom - ceil;
+      if (width > limit + 1e-6) {
+        // Плашка подписи в полосе — препятствие, как и у промежутков ниже.
+        if (!labels.some(l => l[1] > ceil + 1e-6 && l[0] < bottom - 1e-6)) {
+          found.push({ from: ceil, bottom, width, shift: width, minX, maxX, leading: true });
+        }
+      }
+    }
+
     return found;
   }
 
