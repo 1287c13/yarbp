@@ -4,6 +4,7 @@
     "bpmn_branch_deadend",
     "bpmn_collapsed_lanes",
     "bpmn_ide_example",
-    "bpmn_travel_booking"
+    "bpmn_travel_booking",
+    "bpmn_travel_booking_2"
   ]
 }

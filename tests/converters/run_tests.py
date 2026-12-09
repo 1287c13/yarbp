@@ -2281,6 +2281,13 @@ def side_artifact_problems(xml):
     Столбец здесь — фигура из **другой полосы** (ряды не пересекаются), чей
     интервал x накрывает владельца: у такой пары центры обязаны совпасть.
     Партнёров нет (одиночная цепочка) — сравнивать не с чем, проверка молчит.
+
+    Пара берётся только внутри одного контейнера: содержимое подпроцесса живёт
+    в координатах своей рамки, и его «столбец» с фигурой снаружи не связан. Без
+    этого условия `bpmn_travel_booking_2` (комментарий слева от задачи) давал
+    пару «Согласовать командировку» ↔ «Поездка собрана» с разбегом 52 px: конец
+    подпроцесса стоит на x 718 правого края своей рамки, а задача снаружи
+    начинается на 738 — интервалы x перекрываются, ряды нет.
     """
     root = ET.fromstring(xml.encode('utf-8'))
     elements = model_elements(root)
@@ -2312,6 +2319,9 @@ def side_artifact_problems(xml):
              and (elements.get(element_id) or ('', ''))[0] not in ARTIFACT_TAGS
              and (elements.get(element_id) or ('', ''))[0] not in CONTAINER_TAGS]
 
+    containers = dict((element_id, container_of(element_id, rect, rects, elements))
+                      for element_id, rect in nodes)
+
     problems = []
     for element_id, rect in nodes:
         if element_id not in beside:
@@ -2319,6 +2329,8 @@ def side_artifact_problems(xml):
         center = rect[0] + rect[2] / 2.0
         for partner_id, partner in nodes:
             if partner_id == element_id:
+                continue
+            if containers.get(partner_id) != containers.get(element_id):
                 continue
             if overlaps_y(rect, partner) or not overlaps_x(rect, partner):
                 continue
