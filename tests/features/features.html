@@ -1037,8 +1037,16 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     check('фрагмент кода: на тёмной теме нет подложки',
       !/body\.dark \.ide-code-codeblock[^{]*\{[^}]*background/i.test(cssText),
       'подложка .ide-code-codeblock в тёмной теме осталась');
+    check('скроллбар: ползунок спрятан и проявляется по наведению',
+      /--scroll-thumb:\s*transparent/i.test(cssText) &&
+      /--scroll-thumb:\s*#d3d3d3/i.test(cssText) &&
+      /background:\s*var\(--scroll-thumb\)/i.test(cssText) &&
+      /\.code-input:hover/i.test(cssText) &&
+      /\.editor-lint:hover/i.test(cssText),
+      'ползунок скролла не спрятан или не проявляется по наведению');
     check('скроллбар: в тёмной теме ползунок тёмный',
-      /body\.dark \.code-input::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*#3d3d3d/i.test(cssText) &&
+      /body\.dark \.code-input:hover/i.test(cssText) &&
+      /--scroll-thumb:\s*#3d3d3d/i.test(cssText) &&
       /body\.dark\s*\{[^}]*scrollbar-color:\s*#3d3d3d/i.test(cssText),
       'нет тёмного ползунка скролла в editor.css');
     check('рамки директив: контур красится в цвет директивы (обе темы)',

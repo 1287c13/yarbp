@@ -278,21 +278,50 @@ font-size: 12px; line-height: 1.5; background: transparent;
 color: transparent; caret-color: #000000; border: none; outline: none; resize: none;
 overflow-x: auto; overflow-y: auto; z-index: 2; white-space: pre; word-wrap: normal; }
 
+/* Ползунки прокрутки — только при наведении и только при реальном переполнении.
+   `overflow: auto` сам не рисует полосу, пока содержимое помещается, поэтому
+   «только если выходит за рамки» получается бесплатно. «Спрятанность» даёт
+   прозрачный ползунок: ширина полосы (10px) при этом не меняется, и текст не
+   дёргается вбок, когда ползунок проявляется. Наведение ловит сам
+   прокручиваемый слой: textarea лежит поверх слоя подсветки и занимает ту же
+   площадь, а панель проблем и предпросмотр формы — сами по себе, так что
+   целиться в 10-пиксельную полосу не нужно. */
+:root { --scroll-thumb: transparent; }
+.highlight-layer,
+.code-input { scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) var(--editor-bg); }
+.ui-render-container,
+.editor-lint { scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent; }
 .highlight-layer::-webkit-scrollbar,
-.code-input::-webkit-scrollbar { width: 10px; height: 10px; }
+.code-input::-webkit-scrollbar,
+.ui-render-container::-webkit-scrollbar,
+.editor-lint::-webkit-scrollbar { width: 10px; height: 10px; }
 .highlight-layer::-webkit-scrollbar-track,
 .code-input::-webkit-scrollbar-track { background: var(--editor-bg); }
+.ui-render-container::-webkit-scrollbar-track,
+.editor-lint::-webkit-scrollbar-track { background: transparent; }
 .highlight-layer::-webkit-scrollbar-thumb,
-.code-input::-webkit-scrollbar-thumb { background: #d3d3d3; border-radius: 5px; }
-.highlight-layer::-webkit-scrollbar-thumb:hover,
-.code-input::-webkit-scrollbar-thumb:hover { background: #888; cursor: default; }
+.code-input::-webkit-scrollbar-thumb,
+.ui-render-container::-webkit-scrollbar-thumb,
+.editor-lint::-webkit-scrollbar-thumb { background: var(--scroll-thumb);
+  border-radius: 5px; }
+.code-input:hover,
+.ui-render-container:hover,
+.editor-lint:hover { --scroll-thumb: #d3d3d3; }
 /* Тёмная тема: ползунок не должен светиться на фоне кода. Он лишь чуть
-   светлее полотна редактора — виден, когда нужен, и не спорит с кодом.
-   Дорожка идёт за ролью фона (`--editor-bg`), её отдельного правила нет. */
-body.dark .highlight-layer::-webkit-scrollbar-thumb,
-body.dark .code-input::-webkit-scrollbar-thumb { background: #3d3d3d; }
+   светлее полотна редактора — виден, когда нужен, и не спорит с кодом. */
+body.dark .code-input:hover,
+body.dark .ui-render-container:hover,
+body.dark .editor-lint:hover { --scroll-thumb: #3d3d3d; }
+.highlight-layer::-webkit-scrollbar-thumb:hover,
+.code-input::-webkit-scrollbar-thumb:hover,
+.ui-render-container::-webkit-scrollbar-thumb:hover,
+.editor-lint::-webkit-scrollbar-thumb:hover { background: #888; cursor: default; }
 body.dark .highlight-layer::-webkit-scrollbar-thumb:hover,
-body.dark .code-input::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
+body.dark .code-input::-webkit-scrollbar-thumb:hover,
+body.dark .ui-render-container::-webkit-scrollbar-thumb:hover,
+body.dark .editor-lint::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 /* Панель результата — та же колонка, что и панель кода: полоса действий сверху,
    содержимое (редактор XML/JSON или предпросмотр формы) — остаток высоты.
    Прокрутка живёт внутри содержимого, поэтому сама панель не скроллится: иначе
