@@ -1,10 +1,13 @@
 import { nodeTypes } from '../../core/YarbpParser.js';
-import { childValue, nodeName } from '../shared/bpmnModel/utils.js';
+import { childValue } from '../shared/bpmnModel/utils.js';
 
-// Что можно предложить в конкретной точке документа: имена ролей процесса,
-// `.ид` процессов, уже объявленные сообщения/ошибки/сигналы. Статический
-// словарь (`suggestions.js`) про документ ничего не знает — эти функции
-// подключаются к нему как `variants: (env) => [...]`.
+// Что можно предложить в конкретной точке документа. Статический словарь
+// (`suggestions.js`) про документ ничего не знает — эти функции подключаются к
+// нему как `variants: (env) => [...]`.
+//
+// Здесь только имена дорожек: остальные «значения из документа» (`.ид`
+// процессов для `.вызывает`, объявленные message/error/signal/escalation) —
+// исполняемая часть BPMN, её в меню нет (см. шапку `suggestions.js`).
 
 function childrenOf(node) {
   return node && node.children ? node.children : [];
@@ -71,41 +74,7 @@ export function roles(ast, cursorOffset) {
   return unique(names);
 }
 
-/** Процессы с явным `.ид` — цель `.вызывает`. */
-export function processIds(ast) {
-  const ids = [];
-  const visit = (node) => {
-    if (node.nodeType !== nodeTypes.MEANING || node.key !== 'процесс') return;
-    const id = childValue(node, 'ид');
-    if (id === null || String(id).trim() === '') return;
-    ids.push({ id: String(id).trim(), label: nodeName(node) });
-  };
-  walk(ast, visit);
-  return ids;
-}
-
-/** Значения ключа по всему документу: объявленные `.сообщение`, `.ошибка`… */
-export function declaredNames(ast, key) {
-  const names = [];
-  const visit = (node) => {
-    if (node.nodeType !== nodeTypes.MEANING) return;
-    const value = childValue(node, key);
-    if (value !== null) names.push(String(value).trim());
-  };
-  walk(ast, visit);
-  return unique(names);
-}
-
 /** Варианты из списка имён: подпись = имя, вставка = имя. */
 export function namesToVariants(names, doc) {
   return (names || []).map(name => ({ label: name, insert: name, doc: doc || '' }));
-}
-
-/** Варианты по `.ид`: подпись — имя узла, вставка — идентификатор. */
-export function refsToVariants(refs, doc) {
-  return (refs || []).map(ref => ({
-    label: ref.label ? ref.id + ' — ' + ref.label : ref.id,
-    insert: ref.id,
-    doc: doc || '',
-  }));
 }

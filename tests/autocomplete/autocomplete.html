@@ -414,25 +414,33 @@ check('стенд: поле ввода и меню подсказок созда
     subprocessTypeLabels.includes('событийный'),
     subprocessTypeLabels.join(' | '));
 
+  // Меню подсказок — про КАРТИНКУ: исполняемая часть BPMN (метод транзакции,
+  // порядок ad-hoc, кратность цикла) в нём не появляется — человек в ней
+  // путается, а на схеме её не видно. Эти ключи остаются в SKILL.md.
   const subprocessKeyLabels = bpmnSuggestions.nodes['подпроцесс'].variants
     .map(item => item.label);
-  check('BPMN: у подпроцесса есть .метод/.порядок/.кратность',
-    subprocessKeyLabels.includes('.метод') && subprocessKeyLabels.includes('.порядок') &&
-    subprocessKeyLabels.includes('.кратность') && subprocessKeyLabels.includes('.проверка'),
+  check('BPMN: у подпроцесса — видимые признаки, без исполняемых ключей',
+    subprocessKeyLabels.includes('.тип') && subprocessKeyLabels.includes('.свернутый') &&
+    !subprocessKeyLabels.includes('.метод') && !subprocessKeyLabels.includes('.порядок') &&
+    !subprocessKeyLabels.includes('.кратность') && !subprocessKeyLabels.includes('.проверка'),
     subprocessKeyLabels.join(' | '));
 
   const eventKeyLabels = bpmnSuggestions.nodes['событие'].variants
     .map(item => item.label);
-  check('BPMN: у события есть .граничное/.связка/.компенсирует',
-    eventKeyLabels.includes('.граничное') && eventKeyLabels.includes('.связка') &&
-    eventKeyLabels.includes('.компенсирует') && eventKeyLabels.includes('.срабатывание'),
+  check('BPMN: у события — маркеры и направление, без дублей «.тип»',
+    eventKeyLabels.includes('.тип') && eventKeyLabels.includes('.направление') &&
+    eventKeyLabels.includes('.граничное') && eventKeyLabels.includes('.срабатывание') &&
+    !eventKeyLabels.includes('.сообщение') && !eventKeyLabels.includes('.эскалация') &&
+    !eventKeyLabels.includes('.длительность') && !eventKeyLabels.includes('.связка') &&
+    !eventKeyLabels.includes('.компенсирует'),
     eventKeyLabels.join(' | '));
 
-  const loopCheckLabels = bpmnSuggest(
-    '! как бпмн\nпроцесс = П\n  задача = Шаг .повторение цикл .проверка ');
-  check('BPMN: «.проверка» цикла — до или после',
-    loopCheckLabels.includes('до') && loopCheckLabels.includes('после'),
-    loopCheckLabels.join(' | '));
+  const loopLabels = bpmnSuggest(
+    '! как бпмн\nпроцесс = П\n  задача = Шаг .повторение ');
+  check('BPMN: «.повторение» — цикл/параллель/последовательно',
+    loopLabels.includes('цикл') && loopLabels.includes('параллель') &&
+    loopLabels.includes('последовательно'),
+    loopLabels.join(' | '));
 
   const gatewayParallelLabels = bpmnSuggest(
     '! как бпмн\nпроцесс = П\n  шлюз = Ветка .тип ');
@@ -464,6 +472,7 @@ check('стенд: поле ввода и меню подсказок созда
 
   // Каретка на строке имени: по Alt свойства узла должны быть под рукой, иначе
   // `.тип` шлюза не найти — пользователь стоит на строке шлюза и ждёт поля.
+  // Детей (`ветка`) здесь нет: они пишутся отдельной строкой уровнем ниже.
   const gatewayLineLabels = bpmnSuggest([
     '! как бпмн',
     'процесс = П',
@@ -471,7 +480,8 @@ check('стенд: поле ввода и меню подсказок созда
     '    шлюз = Согласовано?',
   ].join('\n'));
   check('BPMN: на строке шлюза Alt показывает свойства, включая «.тип»',
-    gatewayLineLabels.includes('.тип') && gatewayLineLabels.includes('ветка'),
+    gatewayLineLabels.includes('.тип') && gatewayLineLabels.includes('.роль') &&
+    !gatewayLineLabels.includes('ветка'),
     gatewayLineLabels.join(' | '));
 
   const taskLineLabels = bpmnSuggest([
@@ -483,6 +493,24 @@ check('стенд: поле ввода и меню подсказок созда
   check('BPMN: на строке задачи Alt показывает свойства, включая «.роль»',
     taskLineLabels.includes('.роль') && taskLineLabels.includes('.тип'),
     taskLineLabels.join(' | '));
+
+  // Связи и артефакты — ДЕТИ задачи, а не свойства её строки: на строке имени
+  // их нет (иначе `задача = Собрать связь = --> X` склеивает две строки), а на
+  // новой строке глубже задачи они есть. Раньше резолвер отдавал в этой позиции
+  // словарь процесса, и `связь` было не найти вовсе.
+  const taskChildLineLabels = bpmnSuggest([
+    '! как бпмн',
+    'процесс = П',
+    '  событие = Старт',
+    '    задача = Собрать заказ',
+    '      ',
+  ].join('\n'));
+  check('BPMN: дети задачи (в т.ч. «связь») — только на строке уровнем ниже',
+    !taskLineLabels.some(label => label.startsWith('связь')) &&
+    taskChildLineLabels.some(label => label.startsWith('связь -->')) &&
+    taskChildLineLabels.some(label => label.startsWith('ассоциация -->')) &&
+    taskChildLineLabels.includes('данные'),
+    taskChildLineLabels.join(' | '));
 
   // Артефакты: размещение задаётся `.положение` и `.внутри-дорожки` — они
   // должны быть под рукой на строке артефакта, иначе свойство «не существует».
@@ -524,29 +552,39 @@ check('стенд: поле ввода и меню подсказок созда
   // плодить разметку, которую конвертер игнорирует.
   const bpmnLabels = Object.entries(bpmnSuggestions.nodes).flatMap(([, entry]) =>
     [...entry.variants.map(v => v.label), ...Object.keys(entry.values || {})]);
-  const removedKeys = ['.исполняемый', '..роли', 'данные-выход']
-    .filter(label => bpmnLabels.includes(label));
+  const removedKeys = [
+    // убрано из языка раньше
+    '.исполняемый', '..роли', 'данные-выход',
+    // дубли имён и исполняемая часть: это описание процесса, а не картинки
+    '.пул', '..дорожки', '.длительность', '.срок', '.цикл',
+    '.сообщение', '.ошибка', '.сигнал', '.эскалация', '.связка',
+    '.компенсирует', '.кратность', '.условие-завершения', '.максимум',
+    '.проверка', '.метод', '.порядок', '.вызывает',
+  ].filter(label => bpmnLabels.includes(label));
   check('BPMN: убранные ключи не предлагаются',
     removedKeys.length === 0, removedKeys.join(' | '));
 
   // Словарь задачи целиком (резолвер отдаёт его после «.», здесь проверяем
   // состав): стрелки связи, артефакты и свойства, которых раньше не было.
   const taskLabels = bpmnSuggestions.nodes['задача'].variants.map(v => v.label);
-  check('BPMN: у задачи — «связь» со стрелкой, «.вызывает» и артефакты',
+  check('BPMN: у задачи — «связь» со стрелкой (ребёнок) и артефакты',
     taskLabels.some(label => label.startsWith('связь -->')) &&
     taskLabels.some(label => label.startsWith('связь <--')) &&
-    taskLabels.includes('.вызывает') && taskLabels.includes('.компенсация') &&
-    taskLabels.includes('данные-вход') && taskLabels.includes('группа'),
+    taskLabels.includes('.компенсация') &&
+    taskLabels.includes('данные-вход') && taskLabels.includes('группа') &&
+    !taskLabels.includes('.вызывает'),
     taskLabels.join(' | '));
 
+  // `.сообщение` — не флаг типа: определение выбирается `.тип`, а имя
+  // объявления в меню не подсказывается (это исполняемая часть).
   const msgLabels = bpmnSuggest([
     '! как бпмн',
     'процесс = Заказ',
-    '  событие = Письмо .сообщение Заявка',
+    '  событие = Письмо .тип сообщение .сообщение Заявка',
     '  событие = Ещё .сообщение ',
   ].join('\n'));
-  check('BPMN: «.сообщение» — имена, объявленные в документе',
-    msgLabels.includes('Заявка'), msgLabels.join(' | '));
+  check('BPMN: «.сообщение» больше не подсказывается',
+    !msgLabels.includes('Заявка'), msgLabels.join(' | '));
 
   // « .» после имени узла — это уже начало ключа, а не продолжение имени.
   // Меню обязано открыться само (без Alt) и заменить точку выбранным ключом:

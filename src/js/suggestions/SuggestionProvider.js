@@ -443,11 +443,18 @@ export class SuggestionProvider {
    *
    * Имя не трогаем: свойства дописываются после него через пробел. Одинокая
    * точка в конце строки — уже начатый ключ, её заменяем.
+   *
+   * Дочерние узлы (`child: true`) сюда не попадают: они живут отдельной строкой
+   * следующего уровня вложенности, а `' ' + insert` склеил бы две строки в одну
+   * (`задача = Собрать связь = --> X`). Подбор детей — на новой строке глубже
+   * узла, где резолвер отдаёт `parentKey` самого узла.
    */
   afterNameContext(ctx, node, text, cursorOffset, language = null, env = null) {
     if (!node) return null;
 
-    const variants = this.matchVariants(this.entryVariants(node, env), '', language);
+    const own = this.entryVariants(node, env)
+      .filter(variant => variant.child !== true);
+    const variants = this.matchVariants(own, '', language);
     if (!variants.length) return null;
 
     const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;

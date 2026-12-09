@@ -135,8 +135,16 @@ export function resolveContext(ast, cursorOffset, text, options = {}) {
     }
 
     if (cursorOnNewLine) {
+      // Новая строка ГЛУБЖЕ узла — это его дети: `задача` → `событие`,
+      // `данные`, `связь -->`; `событие` → `задача`/`шлюз`. Раньше родителем
+      // всегда считался ближайший OBJECT-предок, и дети листового узла не
+      // предлагались никогда — `связь` у задачи было не найти. Строка того же
+      // уровня — наоборот, соседи: там родитель остаётся прежним.
+      const nodeInd = cursorIndent(text,
+        node.keyPosition?.start ?? node.position.start);
+      const owner = cursorInd > nodeInd && node.key ? node.key : parentKey;
       return withMeta(
-        { parentKey, childKey: null, slot: 'key', outerKey: null },
+        { parentKey: owner, childKey: null, slot: 'key', outerKey: null },
         path, node, text, cursorOffset);
     }
 
