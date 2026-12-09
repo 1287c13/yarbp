@@ -420,8 +420,17 @@ B-16 реализовал XML-покрытие: несколько `eventDefinit
 ```powershell
 python tests/converters/run_tests.py
 python tests/converters/run_tests.py --update
+python tests/converters/render.py bpmn_returns            # живой рендер в bpmn-js
+python tests/converters/render.py bpmn_returns --png out.png
 python tests/run_all.py
 ```
+
+`run_tests.py` сверяет golden-снимки и проверяет инварианты раскладки по DI;
+`importXML` в нём выполняется только для `bpmn_full_language` (B-16). Поэтому
+для НОВОЙ схемы рендер проверяется отдельно — `render.py`: он конвертирует
+документ, печатает предупреждения конвертера, результат `importXML` и состав
+модели, а с `--png` кладёт скриншот. `--page _dbg.html` показывает внутренности
+раскладки (столбцы, координаты, пересечения).
 
 Кейсы — `tests/converters/cases/bpmn_*.yarbp`, снимки —
 `tests/converters/golden/`, принятые эталоны — `tests/converters/expected/`.

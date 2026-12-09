@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>render cases</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #ffffff; color: #111111;
+      font: 12px/1.5 'JetBrains Mono', Consolas, monospace; }
+    #result { margin: 0 0 12px; white-space: pre-wrap; }
+    .bpmn-diagram { width: 1400px; height: 1000px; border: 1px solid #cccccc; }
+  </style>
+</head>
+<body>
+<!--
+  Живой рендер кейса: разметка → конвертер → bpmn-js (importXML).
+
+  Golden-снимки и python-проверки раскладки смотрят на XML и DI, но НЕ
+  спрашивают bpmn-js, переваривает ли он документ. Эта страница закрывает
+  ровно этот вопрос: печатает предупреждения конвертера, результат importXML
+  и то, что реально попало в холст. Запуск — tests/converters/render.py.
+
+    ?case=<имя кейса>   (по умолчанию bpmn_returns)
+    ?src=<путь>         вместо cases/<имя>.yarbp — любой файл разметки
+-->
+<pre id="result">running...</pre>
+<div id="host" class="bpmn-diagram"></div>
+
+<script>
+  window.addEventListener('error', (event) => {
+    const box = document.getElementById('result');
+    if (!box) return;
+    box.textContent = 'LOAD ERROR: ' + (event.message || '') +
+      ' @ ' + (event.filename || '') + ':' + (event.lineno || '');
+  });
+</script>
+
+<script type="module">
+  import { YarbpLexer } from '../../src/js/core/YarbpLexer.js';
+  import { YarbpParser } from '../../src/js/core/YarbpParser.js';
+  import { YarbpBPMNConverter } from '../../src/js/converters/bpmn/converter.js';
+  import { BpmnDiagram } from '../../src/js/converters/bpmn/BpmnDiagram.js';
+
+  const box = document.getElementById('result');
+  const host = document.getElementById('host');
+  const params = new URLSearchParams(location.search);
+  const caseName = params.get('case') || 'bpmn_returns';
+  const srcPath = params.get('src') || ('cases/' + caseName + '.yarbp');
+  const lines = [];
+
+  function say(text) {
+    lines.push(text);
+    box.textContent = lines.join('\n');
+  }
+
+  function finish(title) {
+    document.title = title;
+    say(title);
+  }
+
+  try {
+    const code = await (await fetch(srcPath + '?t=' + Date.now())).text();
+
+    const lexer = new YarbpLexer();
+    lexer.setInitialState(code);
+    lexer.tokenize();
+    const ast = new YarbpParser(lexer).getAST();
+
+    const converter = new YarbpBPMNConverter(ast);
+    const xml = converter.convert();
+    say('CASE ' + (params.get('src') || caseName) + ' — разметка ' + code.split('\n').length + ' строк, XML ' + xml.length + ' символов');
+
+    const warnings = converter.warnings || [];
+    for (const item of warnings) {
+      say('WARN ' + (item.line ? 'стр.' + item.line + ': ' : '') + item.message);
+    }
+    say('WARNINGS ' + warnings.length);
+
+    // Состав модели — то, что должно быть на картинке по смыслу разметки.
+    const parse = new DOMParser();
+    const doc = parse.parseFromString(xml, 'application/xml');
+    if (doc.querySelector('parsererror')) {
+      say('XML FAIL ' + doc.querySelector('parsererror').textContent.slice(0, 200));
+      finish('RENDER FAIL');
+      throw new Error('xml');
+    }
+    const counts = {};
+    for (const node of doc.querySelectorAll('*')) {
+      const tag = node.tagName.replace(/^bpmn:/, '');
+      if (/Flow$|Task$|Event$|Gateway$/.test(tag)) {
+        counts[tag] = (counts[tag] || 0) + 1;
+      }
+    }
+    say('MODEL ' + Object.keys(counts).sort().map(k => k + '=' + counts[k]).join(' '));
+
+    const diagram = new BpmnDiagram(host);
+    let error = null;
+    try {
+      await diagram.show(xml);
+    } catch (err) {
+      error = err;
+    }
+
+    if (error) {
+      say('IMPORT FAIL ' + String(error && error.message || error));
+      say('HINT пустая схема — тоже отказ importXML: проверьте, что есть процесс и стартовое событие');
+      finish('RENDER FAIL');
+    } else {
+      const registry = diagram.viewer.get('elementRegistry');
+      const all = registry.getAll();
+      const drawn = all.filter(e => e.waypoints || e.width).length;
+      const vb = diagram.viewer.get('canvas').viewbox();
+      say('IMPORT OK');
+      say('VIEWBOX x=' + Math.round(vb.x) + ' y=' + Math.round(vb.y) +
+        ' w=' + Math.round(vb.width) + ' h=' + Math.round(vb.height));
+      say('DRAWN ' + drawn + ' из ' + all.length + ' элементов в холсте');
+      if (!host.querySelector('.bjs-container')) {
+        say('DOM FAIL холст bpmn-js не создан');
+        finish('RENDER FAIL');
+      } else {
+        finish(warnings.length ? 'RENDER WARN' : 'RENDER OK');
+      }
+      // `keep=1` — режим скриншота: холст гасить нельзя, иначе снимок пустой.
+      if (!params.has('keep')) diagram.destroy();
+    }
+  } catch (err) {
+    if (!lines.length || !/^RENDER/.test(document.title)) {
+      say('ERR ' + String(err && err.stack || err));
+      finish('RENDER FAIL');
+    }
+  }
+</script>
+</body>
+</html>

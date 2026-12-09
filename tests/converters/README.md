@@ -63,6 +63,30 @@ python tests/converters/run_tests.py --update
 
 Полный список и алгоритм — [`src/js/converters/bpmn/README.md`](../../src/js/converters/bpmn/README.md).
 
+## Живой рендер (bpmn-js)
+
+Прогон выше не спрашивает bpmn-js, переваривает ли он документ: `importXML`
+в нём выполняется только для `bpmn_full_language` (секция B-16). Поэтому рендер
+проверяется отдельно:
+
+```powershell
+python tests/converters/render.py bpmn_returns
+python tests/converters/render.py bpmn_returns --png tests/converters/_render.png
+python tests/converters/render.py --src tests/converters/cases/мое.yarbp
+python tests/converters/render.py bpmn_returns --page _dbg.html
+```
+
+`render.py` открывает `render.html` в headless Chrome/Edge и печатает:
+предупреждения конвертера (`WARN`), результат `importXML`, состав модели по
+тегам (`userTask=…`, `endEvent=…`), границы холста и число нарисованных
+элементов. Итог — `RENDER OK` / `RENDER WARN` / `RENDER FAIL`. `--png` кладёт
+скриншот холста (печатается он отдельным проходом, поэтому вьюер в этом режиме
+не гасится). `--page _dbg.html` — внутренности раскладки: столбцы, координаты
+узлов, точки трасс и собственные пересечения.
+
+Это инструмент разработчика, в `run_all.py` он не входит: скриншот смотрит
+человек, а машинные инварианты раскладки уже проверяет `run_tests.py`.
+
 ## Известные ограничения
 
 - Protobuf: массивы объектов дают `message` без полей — набор печатает
