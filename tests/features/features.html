@@ -1691,7 +1691,30 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         codeToggle.getAttribute('aria-expanded') === 'true',
       sidebarToggle ? sidebarToggle.outerHTML.slice(0, 160) : 'нет кнопок');
 
+    // Пиктограммы: у структуры — дерево (ствол и три листа, как в Lucide
+    // list-tree), у кода — `</>`. Точки на ветках в 16px сливались с линиями,
+    // а «кольца» превращали ветку в флажок — поэтому листья-черты.
+    const structureIcon = sidebarToggle ? sidebarToggle.querySelector('svg') : null;
+    const codeIcon = codeToggle ? codeToggle.querySelector('svg') : null;
+    check('панели: пиктограмма структуры — дерево (ствол и листья)',
+      !!structureIcon && structureIcon.querySelectorAll('path').length === 5 &&
+        structureIcon.querySelectorAll('circle').length === 0 &&
+        !structureIcon.querySelector('rect') &&
+        structureIcon.innerHTML.includes('M3 5v12'),
+      structureIcon ? structureIcon.innerHTML.trim().slice(0, 140) : 'нет иконки');
+    check('панели: пиктограмма кода — </>',
+      !!codeIcon && codeIcon.querySelectorAll('path').length === 3 &&
+        !codeIcon.querySelector('circle') && !codeIcon.querySelector('rect'),
+      codeIcon ? codeIcon.innerHTML.trim().slice(0, 140) : 'нет иконки');
+
     if (sidebarToggle && codeToggle && workArea && codePane) {
+      // Переходы цвета (0.16 s) мешают проверке состояния: под виртуальным
+      // временем они не успевают пройти, и computed style отдаёт стартовые
+      // значения (белый фон вместо приглушённого). На время проверки состояний
+      // отключаем переход у кнопки — сама смена стиля остаётся той же.
+      const previousTransition = codeToggle.style.transition;
+      codeToggle.style.transition = 'none';
+
       codeToggle.click();
       await new Promise(resolve => setTimeout(resolve, 120));
       check('панели: кнопка скрывает окно кода и меняет состояние',
@@ -1703,6 +1726,18 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         codeToggle.getAttribute('aria-expanded') + '/' +
           Math.round(codePane.getBoundingClientRect().width));
 
+      // Скрытая панель — приглушённая кнопка: серый фон и серый значок.
+      // Акцент на ней читался как «включено», хотя панели нет.
+      codeToggle.blur();
+      const hiddenToggleStyle = view.getComputedStyle(codeToggle);
+      check('панели: у скрытой панели кнопка приглушена, а не подсвечена акцентом',
+        hiddenToggleStyle.backgroundColor === 'rgb(242, 244, 248)' &&
+          hiddenToggleStyle.color === 'rgb(111, 120, 137)' &&
+          hiddenToggleStyle.borderTopColor === 'rgb(226, 229, 234)' &&
+          hiddenToggleStyle.color !== 'rgb(232, 89, 12)',
+        hiddenToggleStyle.backgroundColor + ' / ' + hiddenToggleStyle.color +
+          ' / ' + hiddenToggleStyle.borderTopColor);
+
       codeToggle.click();
       await new Promise(resolve => setTimeout(resolve, 120));
       check('панели: повторное нажатие возвращает окно кода',
@@ -1711,6 +1746,15 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
           codeToggle.getAttribute('aria-expanded') === 'true' &&
           /Скрыть окно кода/.test(codeToggle.title),
         Math.round(codePane.getBoundingClientRect().width) + '/' + codeToggle.title);
+
+      // Видимая панель — обычная кнопка полосы, без заливки: акцент остаётся
+      // за наведением и фокусом, а не горит на каждой открытой панели.
+      codeToggle.blur();
+      const shownToggleStyle = view.getComputedStyle(codeToggle);
+      check('панели: у видимой панели кнопка обычная, без заливки',
+        shownToggleStyle.backgroundColor === 'rgb(255, 255, 255)' &&
+          shownToggleStyle.color === 'rgb(31, 35, 40)',
+        shownToggleStyle.backgroundColor + ' / ' + shownToggleStyle.color);
 
       sidebarToggle.click();
       await new Promise(resolve => setTimeout(resolve, 120));
@@ -1721,6 +1765,8 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         sidebarToggle.getAttribute('aria-expanded'));
       sidebarToggle.click();
       await new Promise(resolve => setTimeout(resolve, 120));
+
+      codeToggle.style.transition = previousTransition;
     }
     check('редактор: текст слоя подсветки совпадает с редактором',
       !!layer && layer.textContent === appCode,

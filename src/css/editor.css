@@ -488,18 +488,21 @@ body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
    «скрыть окно кода» уехала бы вместе с полосой, поэтому обе стоят там, что
    не скрывается, и всегда рядом. Зазор внутри пары меньше общего (8px): две
    кнопки читаются как один блок «панели».
-   Пиктограмма — карта раскладки: рамка окна, линия раздела и шеврон у своей
-   панели. У кнопки проекта узкая колонка слева, у кнопки кода — справа
-   (результат), а широкая левая — редактор. Шеврон смотрит в сторону своей
-   панели и разворачивается по состоянию: `aria-expanded="false"` — панель
-   скрыта. Скрытое состояние подсвечено акцентом: видно, почему панели нет и
-   куда нажать, чтобы вернуть. */
+
+   Пиктограммы говорят, что именно скрывается: дерево проекта (ствол и
+   листья — стандартная «структура/дерево» из Lucide `list-tree`) и код
+   (`</>`). Это не «карта раскладки» из одинаковых рамок, которую приходилось
+   разгадывать; точки на концах веток в 16px сливались с линиями, поэтому
+   листья — черты, а не узлы.
+
+   Состояние: видимая панель — обычная кнопка полосы, без заливки. Скрытая —
+   приглушённая: серый фон и серый значок (контраст значка к фону ≥ 3:1).
+   Акцент на скрытой панели читался как «включено», хотя панели нет; теперь
+   акцент остаётся за наведением и фокусом, а отсутствие панели видно по
+   приглушённой кнопке и подсказке «Показать…». */
 .pane-toggles { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
-.pane-toggle .pane-toggle-mark { transform-box: fill-box; transform-origin: center;
-  transition: transform 0.16s ease; }
-.pane-toggle[aria-expanded="false"] .pane-toggle-mark { transform: rotate(180deg); }
-.pane-toggle[aria-expanded="false"] { color: var(--accent); border-color: var(--accent);
-  background: #fff4ec; }
+.pane-toggle[aria-expanded="false"]:not(:hover):not(:focus-visible) {
+  color: #6f7889; background: #f2f4f8; border-color: #e2e5ea; }
 /* Панель проекта скрыта кнопкой: место отдаётся рабочей области. Ширина панели
    (её правит разделитель) не сбрасывается — при возврате всё встаёт как было. */
 #app.sidebar-collapsed #sidebar { display: none; }
@@ -519,11 +522,10 @@ body.dark .pane-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0
 body.dark .pane-btn:hover,
 body.dark .pane-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
 body.dark .pane-btn.is-stale { color: #ff8a80; border-color: rgba(255, 138, 128, 0.5); }
-/* Скрытая панель: кнопка подсвечена акцентом и в тёмной теме — тем же тёплым
-   фоном, что и включённый пресет в попапе цветов. Цвет и рамка повторены здесь
-   потому, что `body.dark .pane-btn` специфичнее селектора состояния. */
-body.dark .pane-toggle[aria-expanded="false"] { color: var(--accent);
-  border-color: var(--accent); background: #3a3129; }
+/* Скрытая панель в тёмной теме: свои цвета — правило выше специфичнее
+   `body.dark .pane-btn`, и без этой пары светлый фон перебил бы тёмный. */
+body.dark .pane-toggle[aria-expanded="false"]:not(:hover):not(:focus-visible) {
+  color: #8b93a7; background: #26292e; border-color: #3a3d44; }
 /* Кнопка цветов токенов: свотч показывает цвет ключа текущей темы, поэтому
    правка видна сразу, не открывая попап. */
 .scheme { position: relative; display: flex; }
