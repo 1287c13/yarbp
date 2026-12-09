@@ -31,6 +31,7 @@ from __future__ import print_function
 import io
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -412,6 +413,21 @@ SIDE_ARTIFACT_RESERVE = 36.0 + 18.0
 # Допуск на общий центр фигур одного столбца: координаты в DI дробные.
 COLUMN_CENTER_TOLERANCE = 1.0
 
+# Коридор между правой гранью развёрнутого подпроцесса и вертикалью потока,
+# вышедшего из этой грани: такой же, как между колонками (layoutConfig.js
+# `columnGap` = 24). Меньше — линия сливается с краем рамки и читается второй
+# границей контейнера (`bpmn_travel_booking`, Flow_12: штырёк 4 px на высоте
+# 310 px). У обычной фигуры этот зазор не проверяется: 12 px от грани задачи
+# читаются коридором.
+FRAME_CORRIDOR_MIN = 24.0
+FRAME_CORRIDOR_EPS = 0.5
+
+# Поля и границы ширины комментария (`annotationSize` в layoutUtils.js): 10 px
+# по горизонтали, рамка не уже 100 и не шире 240 px (layoutConfig.js).
+ANNOTATION_PAD_X = 10.0
+ANNOTATION_MIN_WIDTH = 100.0
+ANNOTATION_MAX_WIDTH = 240.0
+
 
 def collapsed_subprocesses(root, elements):
     """id свёрнутых подпроцессов: фигура задачи, подпись внутри рамки.
@@ -617,7 +633,13 @@ def check_layout():
     failed = check_flow_figures(paths)
     if failed:
         return failed
-    return check_side_artifact_columns(paths)
+    failed = check_side_artifact_columns(paths)
+    if failed:
+        return failed
+    failed = check_frame_corridors(paths)
+    if failed:
+        return failed
+    return check_annotation_widths(paths)
 
 
 def check_labels(paths):
@@ -2343,6 +2365,219 @@ def check_side_artifact_columns(paths):
 
     if failed:
         print('  FAIL есть фигуры, сдвинутые резервом под артефакт')
+        return 1
+    return 0
+
+
+def frame_corridor_problems(xml):
+    """Вертикаль потока идёт вдоль правой грани развёрнутого подпроцесса.
+
+    Поток из правой грани (`rt`/`rb`) выводит вертикаль на ось верхней (нижней)
+    грани цели, поэтому штырёк от рамки равен «ось цели − правая грань». Колонки
+    раскладка держит через `columnGap`, но рамка растягивается по контенту
+    (`fitSubprocessFrame`) уже после сжатия и может «доехать» до оси следующей
+    колонки: у `bpmn_travel_booking` штырёк вырождался в 4 px, и вертикаль 310 px
+    шла вдоль рамки вплотную — линия читалась второй границей контейнера, а не
+    потоком.
+
+    Правится это посадкой (`clearFrameColumns` двигает колонку цели), а не
+    формой трассы: анкер — всегда центр грани, и сдвигать его вдоль грани
+    запрещено (`anchor_problems`). Поэтому проверка требует коридор между гранью
+    рамки и вертикалью — такой же, как между колонками.
+
+    У обычной фигуры тот же зазор допустим: 12 px от грани задачи читаются
+    коридором (`bpmn_branch_deadend`, `bpmn_travel_booking` Flow_13), поэтому
+    проверяются только источники-подпроцессы.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+    ends = flow_ends(root)
+    collapsed = collapsed_subprocesses(root, elements)
+
+    problems = []
+    for edge in root.iter(DI_NS + 'BPMNEdge'):
+        flow_id = edge.get('bpmnElement') or '?'
+        points = [(float(p.get('x', 0) or 0), float(p.get('y', 0) or 0))
+                  for p in edge.iter(DDDI_NS + 'waypoint')]
+        if len(points) < 3:
+            continue                        # уголка нет — вертикали вдоль грани тоже
+
+        source_id = (ends.get(flow_id) or (None, None))[0]
+        if not source_id or source_id in collapsed:
+            continue
+        tag, _ = elements.get(source_id) or ('', '')
+        if tag not in CONTAINER_TAGS:
+            continue
+        rect = rects.get(source_id)
+        if rect is None:
+            continue
+
+        frame_right = rect[0] + rect[2]
+        if abs(points[0][0] - frame_right) > ANCHOR_TOLERANCE:
+            continue                        # выходит не из правой грани
+        vertical = points[1][0]
+        if abs(vertical - points[2][0]) > ANCHOR_TOLERANCE:
+            continue                        # второе звено не вертикально
+        corridor = vertical - frame_right
+        if 0 < corridor < FRAME_CORRIDOR_MIN - FRAME_CORRIDOR_EPS:
+            problems.append('%s из %s: вертикаль в %.1f px от правой грани рамки '
+                            '(%.1f,%.1f)' % (flow_id, describe(source_id, elements),
+                                            corridor, rect[0], rect[1]))
+    return problems
+
+
+def check_frame_corridors(paths):
+    """Проверка №19: вертикаль потока не идёт вдоль правой грани подпроцесса."""
+    print('')
+    print('19. поток из подпроцесса BPMN идёт в коридоре, а не вдоль рамки')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = frame_corridor_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: трассы вдоль рамки подпроцесса (%d):'
+                  % (name, len(problems)))
+            for reason in problems[:5]:
+                print('        %s' % reason)
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: трассы в коридоре' % name)
+
+    if failed:
+        print('  FAIL есть потоки, идущие вертикалью вдоль рамки подпроцесса')
+        return 1
+    return 0
+
+
+def wrap_annotation_lines(text, per_line):
+    """Перенос текста комментария по словам — как `wrapLines` в layoutUtils.js.
+
+    Слово длиннее строки рвётся по символам: иначе рамка, посчитанная по одной
+    «строке», вылезает за свой предел.
+    """
+    limit = max(1, per_line)
+    lines = []
+    for paragraph in re.split(r'\r?\n', text or ''):
+        words = [word for word in re.split(r'\s+', paragraph) if word]
+        if not words:
+            lines.append('')
+            continue
+        line = ''
+        for word in words:
+            pieces = ([word[start:start + limit]
+                       for start in range(0, len(word), limit)]
+                      if len(word) > limit else [word])
+            for piece in pieces:
+                if not line:
+                    line = piece
+                elif len(line) + 1 + len(piece) <= limit:
+                    line = line + ' ' + piece
+                else:
+                    lines.append(line)
+                    line = piece
+        if line:
+            lines.append(line)
+    return lines
+
+
+def annotation_width_problems(xml):
+    """Рамка комментария шире, чем нужно его тексту при том же числе строк.
+
+    `annotationSize` верстает комментарий «широко» — строк поменьше, зато
+    перенос внутри выбранного числа строк обязан давать минимальную ширину.
+    Перенос «по пределу `textAnnotationMaxWidth`» набивал первую строку под
+    завязку и оставлял во второй одно слово: у `bpmn_travel_booking` рамка
+    231 px при строках «Срок согласования — два рабочих» / «дня», и весь правый
+    низ плашки был пустым. Проверка ищет минимальную ширину, при которой число
+    строк не растёт, и сравнивает с рамкой в DI.
+
+    Запас до одного символа — не дефект: это округление `ceil` и граница
+    переноса (строка ровно по лимиту). Рамка, зажатая минимумом (100) или
+    пределом (240), пропускается: её ширина не про текст.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    rects = di_rects(root)
+
+    problems = []
+    for annotation in root.iter(MODEL_NS + 'textAnnotation'):
+        annotation_id = annotation.get('id') or '?'
+        text = annotation.findtext(MODEL_NS + 'text') or ''
+        rect = rects.get(annotation_id)
+        if rect is None or not text.strip():
+            continue
+        width = rect[2]
+        if (width <= ANNOTATION_MIN_WIDTH + 0.5 or
+                width >= ANNOTATION_MAX_WIDTH - 0.5):
+            continue
+
+        per_line_max = max(1,
+            int((width - 2 * ANNOTATION_PAD_X) / LABEL_CHAR_WIDTH))
+        lines_at_box = len(wrap_annotation_lines(text, per_line_max))
+
+        needed = None
+        for per_line in range(1, per_line_max + 1):
+            wrapped = wrap_annotation_lines(text, per_line)
+            if len(wrapped) != lines_at_box:
+                continue
+            longest = max([len(line) for line in wrapped] + [1])
+            minimal = max(ANNOTATION_MIN_WIDTH,
+                          math.ceil(longest * LABEL_CHAR_WIDTH) +
+                          2 * ANNOTATION_PAD_X)
+            if needed is None or minimal < needed:
+                needed = minimal
+
+        if needed is None:
+            continue
+        if width - needed > LABEL_CHAR_WIDTH + 1.0:
+            problems.append((annotation_id, text, width, needed, lines_at_box))
+    return problems
+
+
+def check_annotation_widths(paths):
+    """Проверка №20: рамка комментария подогнана под текст, без пустого запаса."""
+    print('')
+    print('20. рамка комментария BPMN подогнана под текст')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = annotation_width_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: рамка комментария шире текста (%d):'
+                  % (name, len(problems)))
+            for annotation_id, text, width, needed, lines in problems[:5]:
+                print('        %s «%s»: ширина %.0f, при %d строк(ах) хватает %.0f'
+                      % (annotation_id, text, width, lines, needed))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: рамки комментариев по тексту' % name)
+
+    if failed:
+        print('  FAIL есть комментарии с пустым запасом справа')
         return 1
     return 0
 

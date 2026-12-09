@@ -275,26 +275,35 @@ export function textBlockSize(text, options = {}) {
  *
  * Раньше рамка комментария была фиксированной (100×30), и текст длиннее
  * «Заказ собран» либо вылезал за рамку, либо обрезался: bpmn.io рисует
- * аннотацию строго по `dc:Bounds`. Комментарий верстается «широко» — до
- * `textAnnotationMaxWidth`, а не по минимуму площади: узкая высокая плашка
- * читается хуже и растит пул в высоту.
+ * аннотацию строго по `dc:Bounds`. Теперь рамка верстается по тексту.
+ *
+ * Перенос выбирается перебором (`textBlockSize`), а не «по пределу ширины»:
+ * перенос по `textAnnotationMaxWidth` набивал первую строку под завязку и
+ * оставлял во второй одно слово — рамка 231 px при тексте «Срок согласования —
+ * два рабочих дня» (`bpmn_travel_booking`) на две строки, где вторая — «дня»,
+ * и весь правый низ плашки был пустым. Перебор даёт две РАВНЫЕ строки и рамку
+ * по самой длинной из них (136 px).
+ *
+ * Строки важнее площади: `preferFewLines` держит минимальное число строк и
+ * лишь внутри него сжимает ширину. Узкая высокая плашка читается хуже и растит
+ * пул в высоту, поэтому «минимум площади» здесь не годится.
  */
 export function annotationSize(text) {
-  const padX = LAYOUT.textAnnotationPaddingX;
-  const padY = LAYOUT.textAnnotationPaddingY;
-  const perLine = Math.max(4,
-    Math.floor((LAYOUT.textAnnotationMaxWidth - 2 * padX) / LABEL_CHAR_WIDTH));
-
-  const lines = wrapLines(text, perLine);
-  const longest = lines.reduce((acc, line) => Math.max(acc, line.length), 1);
+  const size = textBlockSize(text, {
+    charWidth:    LABEL_CHAR_WIDTH,
+    lineHeight:   LAYOUT.textAnnotationLineHeight,
+    paddingX:     LAYOUT.textAnnotationPaddingX,
+    paddingY:     LAYOUT.textAnnotationPaddingY,
+    minWidth:     LAYOUT.textAnnotationWidth,
+    maxWidth:     LAYOUT.textAnnotationMaxWidth,
+    preferFewLines: true,
+  });
 
   return {
     width: Math.min(LAYOUT.textAnnotationMaxWidth,
-      Math.max(LAYOUT.textAnnotationWidth,
-        Math.ceil(longest * LABEL_CHAR_WIDTH) + 2 * padX)),
-    height: Math.max(LAYOUT.textAnnotationHeight,
-      lines.length * LAYOUT.textAnnotationLineHeight + 2 * padY),
-    lines: lines.length,
+      Math.max(LAYOUT.textAnnotationWidth, size.width)),
+    height: Math.max(LAYOUT.textAnnotationHeight, size.height),
+    lines: size.lines,
   };
 }
 

@@ -420,6 +420,20 @@ export class BpmnLayoutGenerator {
     this.calcEdges(this.repr);
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
+    // Рамка, выросшая по контенту, могла встать вплотную к оси следующей
+    // колонки: поток из её правой грани получает штырёк в единицы пикселей и
+    // идёт вертикалью вдоль рамки (`clearFrameColumns`). Условие ставится по
+    // готовой трассе, поэтому пасс идёт после `calcEdges`, а сдвинутые рамки
+    // увозят своё содержимое повторным `syncSubprocessContents`. Сдвиг правой
+    // части может изменить зазор у ДРУГОЙ рамки, поэтому пара повторяется до
+    // устойчивости — потолок тот же, что у цикла «подпись ↔ трасса».
+    for (let pass = 0; pass < 3; pass++) {
+      if (!this.clearFrameColumns()) break;
+      this.syncSubprocessContents();
+      this.calcEdges(this.repr);
+      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+    }
+
     // Сходимость «подпись ↔ трасса»: подпись события уходит с вертикальных
     // отрезков уже разложенных потоков, а трассы обходят рамки подписей. Одного
     // прохода не хватает — сдвинутая подпись может попасть на коридор, который
@@ -2864,6 +2878,79 @@ export class BpmnLayoutGenerator {
         if (p.x >= ownerRight - 0.5) p.x += need;
       }
     }
+  }
+
+
+  /**
+   * Отодвигает правую часть от правой грани подпроцесса, вдоль которой идёт
+   * вертикаль потока.
+   *
+   * Поток из правой грани (`rt`/`rb`) выводит вертикаль на ось верхней (нижней)
+   * грани цели, поэтому штырёк от рамки равен «ось цели − правая грань».
+   * Колонки раскладка держит через `columnGap`, но рамка растягивается по
+   * контенту (`fitSubprocessFrame`) уже ПОСЛЕ сжатия и может «доехать» до оси
+   * следующей колонки: у `bpmn_travel_booking` правая грань «Забронировать
+   * поездку» — 764, ось «Согласовать командировку» — 768, штырёк 4 px, и
+   * вертикаль 310 px идёт вдоль рамки вплотную к ней. Линия читается второй
+   * границей контейнера, а не потоком.
+   *
+   * Двигается не трасса и не анкер (точка входа — центр грани), а КОЛОНКА: цель
+   * отходит вправо вместе со всей правой частью, и коридор снова равен
+   * `columnGap` — как у обычной фигуры, где поля клетки и есть зазор между
+   * колонками.
+   *
+   * Условие — по фактической трассе, а не по близости фигур: только рамка, у
+   * которой вертикаль потока стоит ближе `columnGap`. У обычной фигуры такой
+   * зазор допустим — 12 px от грани задачи читаются коридором
+   * (`bpmn_branch_deadend`, `Flow_6`), у рамки линия сливается с её краем.
+   *
+   * Порог сдвига — левый край цели: фигура, начавшаяся левее (артефакт,
+   * перекрывающий колонку), остаётся на месте, как и в
+   * `clearBoundaryLabelColumns`. Возвращает `true`, если что-то сдвинулось —
+   * трассы после этого надо пересчитать.
+   */
+  clearFrameColumns() {
+    const need = LAYOUT.columnGap;
+    const reprs = [this.repr, ...this.subprocesses.map(sp => sp.repr)];
+    let changed = false;
+
+    for (const repr of reprs) {
+      for (const [, flow] of repr) {
+        if (flow.tag !== 'sequenceFlow') continue;
+
+        const source = this.elemParams.get(flow.sourceRef);
+        const target = this.elemParams.get(flow.targetRef);
+        if (!source || !target || source.x === undefined || target.x === undefined) continue;
+        if (!source.node || !isSubProcessTag(source.node.tag)) continue;
+        if (source.node.isExpanded === false) continue;   // свёрнутый — обычная фигура
+
+        const edge = this.edgesParams.get(flow.id);
+        const wp = edge && edge.waypoints;
+        if (!wp || wp.length < 3) continue;               // нет вертикального звена
+
+        const frameRight = source.x + (source.w || 0);
+        if (Math.abs(wp[0][0] - frameRight) > 0.5) continue;   // выходит не из правой грани
+
+        const vertical = wp[1][0];
+        if (vertical <= frameRight || vertical - frameRight >= need) continue;
+
+        const dx = need - (vertical - frameRight);
+        const owner = source.p || null;
+        for (const p of this.elemParams.values()) {
+          if (!p.id || p.spec || p.x === undefined) continue;
+          // Только свой уровень: содержимое подпроцессов живёт в координатах
+          // своего контейнера и едет вместе с рамкой (`syncSubprocessContents`).
+          // Общий сдвиг по `x` утащил бы контент из рамки — а рамка, растущая по
+          // контенту (`fitSubprocessFrame`), вернула бы себе прежний зазор, и
+          // штырёк остался бы тем же.
+          if ((p.p || null) !== owner) continue;
+          if (p.x >= target.x - 0.5) p.x += dx;
+        }
+        changed = true;
+      }
+    }
+
+    return changed;
   }
 
 
