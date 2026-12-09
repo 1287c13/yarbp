@@ -3856,6 +3856,7 @@ export class BpmnLayoutGenerator {
         if (!gap.leading && besideWall && wallTop !== null
           && gap.bottom - gap.shift < wallTop + 0.5) continue;
         gap.region = region;
+        gap.laneId = laneId;
         gaps.push(gap);
       }
     }
@@ -3875,6 +3876,36 @@ export class BpmnLayoutGenerator {
         && this.contentBottom(p) > gap.from + 1e-6
         && this.contentTop(p) < gap.bottom - 1e-6);
       if (busy) continue;
+
+      // Полоса снимается ОБЩИМ сдвигом (см. ниже), значит поднимается и контент
+      // нижних дорожек — он не должен въехать в неподвижный контент СВОЕЙ
+      // дорожки. В `bpmn_deep_branch_lane` справа от рамки подпроцесса была
+      // полоса 102 px до расчётной обводной трассы дорожки (`laneBypassBottom`),
+      // и задача «проблема» из второй дорожки поднималась на 265 px — выше низа
+      // рамки первой дорожки. Граница дорожек считается по ним, поэтому линия
+      // разделителя проходила НАД фигурой: задача оказывалась в чужой дорожке.
+      //
+      // Сравнивается именно с контентом нижних дорожек, а не с низом своей:
+      // правый блок `bpmn_travel_booking` снимает полосу, которая ниже рамки,
+      // хотя её начало выше низа рамки — но фигуры следующей дорожки стоят
+      // много ниже, и подъём на 94 px их из своей полосы не выводит.
+      if (!gap.leading) {
+        const laneNo = this.laneIndexById.get(gap.laneId) || 1;
+        let rest = -Infinity;      // низ неподвижного контента своей дорожки
+        let lowerTop = Infinity;   // верх контента нижних дорожек, который поедет
+        for (const p of params) {
+          if (p.y < gap.bottom - 1e-6) {
+            if (((p.node && p.node.laneId) || null) === gap.laneId) {
+              rest = Math.max(rest, this.contentBottom(p));
+            }
+            continue;
+          }
+          const otherLane = (p.node && p.node.laneId
+            && this.laneIndexById.get(p.node.laneId)) || 1;
+          if (otherLane > laneNo) lowerTop = Math.min(lowerTop, this.contentTop(p));
+        }
+        if (lowerTop !== Infinity && lowerTop - gap.shift < rest - 1e-6) continue;
+      }
 
       // Сдвиг ОБЩИЙ, не в пределах области: иначе освобождённое место не
       // исчезает, а переезжает в верх следующей дорожки. В
