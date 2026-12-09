@@ -1691,17 +1691,21 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         codeToggle.getAttribute('aria-expanded') === 'true',
       sidebarToggle ? sidebarToggle.outerHTML.slice(0, 160) : 'нет кнопок');
 
-    // Пиктограммы: у структуры — дерево (ствол и три листа, как в Lucide
-    // list-tree), у кода — `</>`. Точки на ветках в 16px сливались с линиями,
-    // а «кольца» превращали ветку в флажок — поэтому листья-черты.
+    // Пиктограммы: у структуры — дерево (ствол, две сращённые с ним укороченные
+    // ветки и залитые точки на концах; верхний лист убран), у кода — `</>`.
     const structureIcon = sidebarToggle ? sidebarToggle.querySelector('svg') : null;
+    const structureDots = structureIcon ? [...structureIcon.querySelectorAll('circle')] : [];
     const codeIcon = codeToggle ? codeToggle.querySelector('svg') : null;
-    check('панели: пиктограмма структуры — дерево (ствол и листья)',
-      !!structureIcon && structureIcon.querySelectorAll('path').length === 5 &&
-        structureIcon.querySelectorAll('circle').length === 0 &&
+    check('панели: пиктограмма структуры — дерево с залитыми точками на ветках',
+      !!structureIcon && structureIcon.querySelectorAll('path').length === 2 &&
+        structureDots.length === 2 &&
+        structureDots.every(dot => dot.getAttribute('fill') === 'currentColor' &&
+          dot.getAttribute('stroke') === 'none') &&
         !structureIcon.querySelector('rect') &&
-        structureIcon.innerHTML.includes('M3 5v12'),
-      structureIcon ? structureIcon.innerHTML.trim().slice(0, 140) : 'нет иконки');
+        structureIcon.innerHTML.includes('M3 10a2 2 0 0 0 2 2h10') &&
+        structureIcon.innerHTML.includes('M3 5v12a2 2 0 0 0 2 2h10') &&
+        !structureIcon.innerHTML.includes('M8 5h13'),
+      structureIcon ? structureIcon.innerHTML.trim().slice(0, 160) : 'нет иконки');
     check('панели: пиктограмма кода — </>',
       !!codeIcon && codeIcon.querySelectorAll('path').length === 3 &&
         !codeIcon.querySelector('circle') && !codeIcon.querySelector('rect'),

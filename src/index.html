@@ -95,13 +95,13 @@
           <!-- Переключатели панелей рабочей области. Оба живут в полосе
                результата, а не в скрываемых панелях: иначе кнопка возврата
                уезжала бы вместе с тем, что она прячет. Пиктограммы говорят,
-               что именно скрывается: дерево проекта (ствол с листьями — так
-               рисуют «дерево/структуру» в Lucide `list-tree` и родственных
-               наборах; точки на концах веток в 16px сливаются с линиями,
-               поэтому листья — черты) и код (`</>`). Состояние — не
-               «включённым» цветом: скрытая панель приглушает кнопку (серая,
-               без акцента), а акцент остаётся за наведением и фокусом, см.
-               css/editor.css. -->
+               что именно скрывается: дерево проекта (ствол с двумя ветками и
+               залитыми точками на концах — по мотивам Lucide `list-tree`;
+               верхний лист убран, ветки сращены со стволом и укорочены, чтобы
+               ствол читался веткой, а не строкой списка) и код (`</>`).
+               Состояние — не «включённым» цветом: скрытая панель приглушает
+               кнопку (серая, без акцента), а акцент остаётся за наведением и
+               фокусом, см. css/editor.css. -->
           <div class="pane-toggles" id="pane-toggles" role="group"
                aria-label="Панели рабочей области">
             <button type="button" class="pane-btn pane-btn--icon pane-toggle sidebar-toggle"
@@ -111,11 +111,10 @@
                     aria-controls="sidebar" aria-expanded="true">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M8 5h13"/>
-                <path d="M13 12h8"/>
-                <path d="M13 19h8"/>
-                <path d="M3 10a2 2 0 0 0 2 2h3"/>
-                <path d="M3 5v12a2 2 0 0 0 2 2h3"/>
+                <path d="M3 10a2 2 0 0 0 2 2h10"/>
+                <path d="M3 5v12a2 2 0 0 0 2 2h10"/>
+                <circle cx="17" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+                <circle cx="17" cy="19" r="2.2" fill="currentColor" stroke="none"/>
               </svg>
             </button>
             <button type="button" class="pane-btn pane-btn--icon pane-toggle code-toggle"
