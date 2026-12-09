@@ -51,25 +51,12 @@
 
     <div id="code-pane">
       <!-- Панель действий над документом: «Формат» действует на текст
-           в редакторе, поэтому стоит рядом с ним. -->
+           в редакторе, поэтому стоит рядом с ним.
+
+           Переключателей панелей здесь нет: их пара живёт в полосе панели
+           результата (`#render-globals`). Скрытие окна кода унесло бы вместе с
+           ним и полосу, а кнопка возврата обязана остаться на экране. -->
       <div class="pane-toolbar" id="code-toolbar">
-        <!-- Панель проекта (список файлов) слева от кода занимает ширину окна,
-             и на широкой схеме BPMN или форме ТСД её хочется убрать. Кнопка
-             живёт в полосе панели кода, а не в самой панели: скрытая панель
-             унесла бы с собой и кнопку возврата. Шеврон смотрит в сторону
-             панели и разворачивается по состоянию (`aria-expanded`), см.
-             css/editor.css. -->
-        <button type="button" class="pane-btn pane-btn--icon sidebar-toggle" id="sidebar-toggle"
-                title="Скрыть панель проекта"
-                aria-label="Скрыть панель проекта"
-                aria-controls="sidebar" aria-expanded="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2"/>
-            <path d="M9.5 4v16"/>
-            <path class="sidebar-toggle-chevron" d="M17.5 9.5 15 12l2.5 2.5"/>
-          </svg>
-        </button>
         <button type="button" class="pane-btn format-btn" id="format-btn"
                 title="Форматировать документ (Shift+Alt+F)"
                 aria-label="Форматировать документ"
@@ -105,6 +92,42 @@
              aria-label="Действия с результатом"></div>
         <div class="pane-toolbar-globals" id="render-globals" role="group"
              aria-label="Оформление и приложение">
+          <!-- Переключатели панелей рабочей области. Оба живут в полосе
+               результата, а не в скрываемых панелях: иначе кнопка возврата
+               уезжала бы вместе с тем, что она прячет. Пиктограмма — карта
+               раскладки: рамка окна, линия раздела и шеврон у своей панели.
+               У кнопки проекта раздел стоит слева и узкий (список файлов), у
+               кнопки кода — справа и узкий (результат), значит широкая левая
+               колонка — редактор. Шеврон смотрит в сторону своей панели и
+               разворачивается по состоянию (`aria-expanded`), см.
+               css/editor.css. -->
+          <div class="pane-toggles" id="pane-toggles" role="group"
+               aria-label="Панели рабочей области">
+            <button type="button" class="pane-btn pane-btn--icon pane-toggle sidebar-toggle"
+                    id="sidebar-toggle"
+                    title="Скрыть панель проекта"
+                    aria-label="Скрыть панель проекта"
+                    aria-controls="sidebar" aria-expanded="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2"/>
+                <path d="M8 4v16"/>
+                <path class="pane-toggle-mark" d="M15.5 9.5 13 12l2.5 2.5"/>
+              </svg>
+            </button>
+            <button type="button" class="pane-btn pane-btn--icon pane-toggle code-toggle"
+                    id="code-toggle"
+                    title="Скрыть окно кода"
+                    aria-label="Скрыть окно кода"
+                    aria-controls="code-pane" aria-expanded="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2"/>
+                <path d="M16 4v16"/>
+                <path class="pane-toggle-mark" d="M12.5 9.5 10 12l2.5 2.5"/>
+              </svg>
+            </button>
+          </div>
           <!-- День/ночь: на кнопке видны обе половины суток, нажатие включает
                другую тему (класс `body.dark`). -->
           <button type="button" class="pane-btn theme-btn" id="theme-btn"

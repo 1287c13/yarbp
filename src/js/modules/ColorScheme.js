@@ -2,19 +2,33 @@
 //
 // Кнопка-свотч в панели над кодом открывает попап с карточками «Фон»,
 // «Разметка», «1С» и «Код» (js/sql/json). В карточке — чипы готовых схем
-// (`TOKEN_PRESETS`: «ЯРБП», «Конфигуратор», «VS Code», …) и роли («Ключ»,
-// «Свойство», …) со свотчем: выбранный цвет применяется сразу и ложится в
-// `localStorage`, кнопка «Сбросить» возвращает значения из `editor.css`.
+// (`TOKEN_PRESETS`: «ЯРБП», «Сепия», «Сталь»; «Конфигуратор» и «Спокойная»;
+// «VS Code») и роли («Ключ», «Свойство», …) со свотчем: выбранный цвет
+// применяется сразу и ложится в `localStorage`, кнопка «Сбросить» возвращает
+// значения из `editor.css`.
+//
+// Готовых схем намеренно мало: каждая отличается от классических («ЯРБП» для
+// разметки, «Конфигуратор» для 1С, VS Code для js/sql/json) и друг от друга
+// обеими половинами палитры. Копии умолчаний под другими именами («Контраст»,
+// «Пастель», бледнее и темнее того же рисунка) и «1С в цветах VS Code» убраны:
+// выбор из шести похожих схем — не выбор.
 //
 // Настраивается та тема, которая включена сейчас. Переключатель дня и ночи
 // живёт в полосе действий результата (`app.js`, класс `body.dark`), и своей
 // копии состояния у попапа нет: он только подписывает, какую половину палитры
 // правит.
 //
+// Кроме цветов карточка 1С правит насыщенность шрифта: ключевые слова и
+// идентификаторы (`WEIGHT_ROLES`). Это тоже роль схемы — «Конфигуратор» рисует
+// красные ключевые слова обычным весом, «Спокойная» — жирным; ручной
+// переключатель в карточке снимает подсветку пресета так же, как правка цвета.
+// Вес не делится на светлую и тёмную половины: он один на обе темы.
+//
 // Значения по умолчанию записаны в `editor.css` парами
-// `--s-<роль>-light` / `--s-<роль>-dark` на `:root`: роль (`--tok-key` и т.п.)
-// сама выбирает половину по `body.dark`. Модуль переопределяет только то, что
-// выбрал пользователь, поэтому без JS редактор уже выглядит как задумано.
+// `--s-<роль>-light` / `--s-<роль>-dark` на `:root` (и `--s-bsl-kw-weight` /
+// `--s-bsl-id-weight`): роль (`--tok-key` и т.п.) сама выбирает половину по
+// `body.dark`. Модуль переопределяет только то, что выбрал пользователь,
+// поэтому без JS редактор уже выглядит как задумано.
 
 import { readStored, removeStored, writeStored } from '../utils/storage.js';
 
@@ -86,12 +100,13 @@ export const TOKEN_CARDS = Object.freeze([
 
 export const TOKEN_ROLES = Object.freeze(TOKEN_CARDS.flatMap(card => card.roles.map(role => role.id)));
 
-/** Пресет: подпись, подсказка и полный набор ролей карточки на обе темы. */
-const preset = (id, label, hint, light, dark) => Object.freeze({
+/** Пресет: подпись, подсказка, полный набор ролей на обе темы и (для 1С) вес шрифта. */
+const preset = (id, label, hint, light, dark, weights = null) => Object.freeze({
   id,
   label,
   hint,
   colors: Object.freeze({ light: Object.freeze(light), dark: Object.freeze(dark) }),
+  weights: weights ? Object.freeze(weights) : null,
 });
 
 // Готовые схемы по карточкам. Пресет — это полный набор ролей карточки в обеих
@@ -102,9 +117,15 @@ const preset = (id, label, hint, light, dark) => Object.freeze({
 //
 // Первый пресет каждой карточки совпадает с умолчаниями `editor.css`: он и
 // подсвечивается включённым, пока пользователь ничего не менял.
+//
+// Список короткий и без близнецов: «Контраст»/«Пастель» были тем же рисунком
+// ЯРБП, только плотнее и бледнее, а «1С в цветах VS Code» — чужой схемой,
+// которую уже представляет карточка «Код». Остались классика ЯРБП (умолчания),
+// тёплая «Сепия», северная «Сталь», классический «Конфигуратор» (умолчания 1С),
+// «Спокойная» 1С и классическая схема редактора для js/sql/json.
 export const TOKEN_PRESETS = Object.freeze({
   markup: Object.freeze([
-    preset('yarbp', 'ЯРБП', 'Умолчания разметки: сдержанные ключи, синее свойство, бирюзовая ссылка',
+    preset('yarbp', 'ЯРБП', 'Классика разметки: сдержанные ключи, синее свойство, бирюзовая ссылка',
       {
         'tok-key': '#335272', 'tok-prop': '#0000ff', 'tok-val': '#335272', 'tok-type': '#b800d5',
         'tok-ref': '#0b7285', 'tok-com': '#806a40', 'tok-com-bg': '#fff8dd',
@@ -114,28 +135,6 @@ export const TOKEN_PRESETS = Object.freeze({
         'tok-key': '#cbd7da', 'tok-prop': '#99c7ff', 'tok-val': '#c3cdd0', 'tok-type': '#b997de',
         'tok-ref': '#8ec3ab', 'tok-com': '#f5e0bb', 'tok-com-bg': '#2d2d2d',
         'tok-flavor-fg': '#39bd5f', 'tok-flavor-bg': '#2e3826',
-      }),
-    preset('contrast', 'Контраст', 'Плотные тона без полутонов: для яркого света и слабых экранов',
-      {
-        'tok-key': '#1b2b3d', 'tok-prop': '#0026c9', 'tok-val': '#1b2b3d', 'tok-type': '#8f00b3',
-        'tok-ref': '#075e6b', 'tok-com': '#5f4a1c', 'tok-com-bg': '#fff2c2',
-        'tok-flavor-fg': '#1c6b38', 'tok-flavor-bg': '#d4ffe0',
-      },
-      {
-        'tok-key': '#f2f6fa', 'tok-prop': '#a8cdff', 'tok-val': '#e6eef2', 'tok-type': '#e2b8fa',
-        'tok-ref': '#8ef0ff', 'tok-com': '#ffe7b8', 'tok-com-bg': '#3a3320',
-        'tok-flavor-fg': '#6ce88a', 'tok-flavor-bg': '#27362b',
-      }),
-    preset('pastel', 'Пастель', 'Приглушённые тона: длинные документы читаются спокойнее',
-      {
-        'tok-key': '#5d7f9e', 'tok-prop': '#5b7fd1', 'tok-val': '#5d7f9e', 'tok-type': '#9b6ec4',
-        'tok-ref': '#2f8b80', 'tok-com': '#94825f', 'tok-com-bg': '#fbf6e7',
-        'tok-flavor-fg': '#5a8f6b', 'tok-flavor-bg': '#eaf7ee',
-      },
-      {
-        'tok-key': '#a9c2d6', 'tok-prop': '#a8c4ff', 'tok-val': '#b6c6d2', 'tok-type': '#c9a8e6',
-        'tok-ref': '#7fd8ca', 'tok-com': '#d8c9a3', 'tok-com-bg': '#2d2d2d',
-        'tok-flavor-fg': '#7fd39a', 'tok-flavor-bg': '#2b3830',
       }),
     // Тёплая и холодная альтернативы умолчаниям: обе сдержанные, но с разным
     // характером. «Сепия» уводит всю разметку в бумажные тона (кофейные ключи,
@@ -166,7 +165,11 @@ export const TOKEN_PRESETS = Object.freeze({
       }),
   ]),
   bsl: Object.freeze([
-    preset('configurator', 'Конфигуратор', 'Стандартная схема 1С: красные ключевые, синие имена, зелёные комментарии',
+    // Классика 1С: красные ключевые слова обычной насыщенности — так их рисует
+    // сам конфигуратор; жирные красные в строке кода выглядят громче, чем
+    // задумано схемой. «Спокойная» ниже оставляет ключи жирными: они там того
+    // же цвета, что и ключи документа, и вес — единственное, что их выделяет.
+    preset('configurator', 'Конфигуратор', 'Классика 1С: красные ключевые без жирности, синие имена, зелёные комментарии',
       {
         'bsl-kw': '#ff0000', 'bsl-id': '#0000ff', 'bsl-str': '#000000', 'bsl-num': '#000000',
         'bsl-punct': '#000000', 'bsl-com': '#008000', 'bsl-pre': '#963200',
@@ -174,8 +177,9 @@ export const TOKEN_PRESETS = Object.freeze({
       {
         'bsl-kw': '#ff6b6b', 'bsl-id': '#7fb3ff', 'bsl-str': '#e6e6e6', 'bsl-num': '#e6e6e6',
         'bsl-punct': '#8d8d8d', 'bsl-com': '#5fbf5f', 'bsl-pre': '#d19a66',
-      }),
-    preset('calm', 'Спокойная', '1С цветами разметки: ключи документа, синие имена, серые знаки',
+      },
+      { 'bsl-kw': 'normal', 'bsl-id': 'normal' }),
+    preset('calm', 'Спокойная', '1С цветами разметки: жирные ключи документа, синие имена, серые знаки',
       {
         'bsl-kw': '#335272', 'bsl-id': '#0000ff', 'bsl-str': '#335272', 'bsl-num': '#335272',
         'bsl-punct': '#9aa0a6', 'bsl-com': '#806a40', 'bsl-pre': '#808080',
@@ -183,19 +187,11 @@ export const TOKEN_PRESETS = Object.freeze({
       {
         'bsl-kw': '#cbd7da', 'bsl-id': '#99c7ff', 'bsl-str': '#c3cdd0', 'bsl-num': '#c3cdd0',
         'bsl-punct': '#8b949e', 'bsl-com': '#f5e0bb', 'bsl-pre': '#9a9a9a',
-      }),
-    preset('vscode', 'VS Code', 'Палитра редактора кода: фиолетовые ключи, синие имена, светлый препроцессор',
-      {
-        'bsl-kw': '#af00db', 'bsl-id': '#001080', 'bsl-str': '#a31515', 'bsl-num': '#098658',
-        'bsl-punct': '#000000', 'bsl-com': '#008000', 'bsl-pre': '#800000',
       },
-      {
-        'bsl-kw': '#c586c0', 'bsl-id': '#9cdcfe', 'bsl-str': '#ce9178', 'bsl-num': '#b5cea8',
-        'bsl-punct': '#d4d4d4', 'bsl-com': '#6a9955', 'bsl-pre': '#dcdcaa',
-      }),
+      { 'bsl-kw': 'bold', 'bsl-id': 'normal' }),
   ]),
   code: Object.freeze([
-    preset('vscode', 'VS Code', 'Стандартная палитра js/sql/json: синие ключи, тёмно-красные строки',
+    preset('vscode', 'VS Code', 'Классика редактора для js/sql/json: синие ключи, тёмно-красные строки',
       {
         'js-kw': '#0033b3', 'js-str': '#a31515', 'js-num': '#098658',
         'js-punct': '#000000', 'js-com': '#6a737d',
@@ -204,37 +200,35 @@ export const TOKEN_PRESETS = Object.freeze({
         'js-kw': '#569cd6', 'js-str': '#ce9178', 'js-num': '#b5cea8',
         'js-punct': '#8d8d8d', 'js-com': '#6a9955',
       }),
-    preset('markup', 'Как разметка', 'Код цветами документа: не выглядит чужеродной вставкой',
-      {
-        'js-kw': '#335272', 'js-str': '#335272', 'js-num': '#335272',
-        'js-punct': '#9aa0a6', 'js-com': '#806a40',
-      },
-      {
-        'js-kw': '#cbd7da', 'js-str': '#c3cdd0', 'js-num': '#c3cdd0',
-        'js-punct': '#8b949e', 'js-com': '#f5e0bb',
-      }),
-    preset('darcula', 'Darcula', 'Тёмная студия: оранжевые ключи и оливковые строки',
-      {
-        'js-kw': '#0033b3', 'js-str': '#067d17', 'js-num': '#1750eb',
-        'js-punct': '#000000', 'js-com': '#8c8c8c',
-      },
-      {
-        'js-kw': '#cc7832', 'js-str': '#6a8759', 'js-num': '#6897bb',
-        'js-punct': '#a9b7c6', 'js-com': '#808080',
-      }),
   ]),
 });
 
 const HEX = /^#[0-9a-f]{6}$/;
 const THEMES = ['light', 'dark'];
 
+// Насыщенность шрифта — вторая половина схемы 1С. Роли те же, что у цвета
+// ключевых слов и идентификаторов, но значение — `normal` или `bold`, и оно
+// одно на обе темы: жирность не «светлая» и не «тёмная».
+export const WEIGHT_ROLES = Object.freeze(['bsl-kw', 'bsl-id']);
+const WEIGHTS = ['normal', 'bold'];
+
+// Подписи переключателей в карточке 1С. Ручная правка веса снимает подсветку
+// пресета так же, как правка цвета: схема перестаёт быть той, что в чипе.
+const WEIGHT_OPTIONS = Object.freeze([
+  { id: 'bsl-kw', label: 'Жирные ключевые слова', hint: 'Красные ключи «Конфигуратора» — обычные, у «Спокойной» — жирные' },
+  { id: 'bsl-id', label: 'Жирные идентификаторы', hint: 'Имена процедур, переменных и свойств' },
+]);
+
 function themeHalf(dark) {
   return dark ? 'dark' : 'light';
 }
 
-/** Оставить только известные роли и корректные `#rrggbb`. */
+/**
+ * Оставить только известные роли, корректные `#rrggbb` и допустимый вес.
+ * Формат: `{ light: { роль: '#rrggbb' }, dark: { … }, weights: { роль: 'bold' } }`.
+ */
 function sanitize(raw) {
-  const colors = { light: {}, dark: {} };
+  const colors = { light: {}, dark: {}, weights: {} };
   if (!raw || typeof raw !== 'object') return colors;
 
   for (const half of THEMES) {
@@ -246,10 +240,18 @@ function sanitize(raw) {
     }
   }
 
+  const weights = raw.weights;
+  if (weights && typeof weights === 'object') {
+    for (const role of WEIGHT_ROLES) {
+      const value = String(weights[role] ?? '').trim().toLowerCase();
+      if (WEIGHTS.includes(value)) colors.weights[role] = value;
+    }
+  }
+
   return colors;
 }
 
-/** Сохранённые цвета: `{ light: { роль: '#rrggbb' }, dark: { … } }`. */
+/** Сохранённые цвета и вес: `{ light: {…}, dark: {…}, weights: {…} }`. */
 export function readTokenColors() {
   try {
     return sanitize(JSON.parse(readStored(STORAGE, '{}')));
@@ -258,28 +260,31 @@ export function readTokenColors() {
   }
 }
 
+function countOverrides(stored) {
+  return Object.keys(stored.light).length + Object.keys(stored.dark).length +
+    Object.keys(stored.weights).length;
+}
+
 function writeTokenColors(colors) {
   const stored = sanitize(colors);
-  const count = Object.keys(stored.light).length + Object.keys(stored.dark).length;
   // Пустой набор — это и есть «умолчания»: ключ не держим, чтобы сброс
   // возвращал редактор ровно в состояние без сохранённой схемы.
-  if (count === 0) removeStored(STORAGE);
+  if (countOverrides(stored) === 0) removeStored(STORAGE);
   else writeStored(STORAGE, JSON.stringify(stored));
   return stored;
 }
 
-/** Есть ли хоть одно переопределение (обе темы). */
+/** Есть ли хоть одно переопределение (цвета обеих тем или вес 1С). */
 export function hasTokenColors() {
-  const colors = readTokenColors();
-  return Object.keys(colors.light).length + Object.keys(colors.dark).length > 0;
+  return countOverrides(readTokenColors()) > 0;
 }
 
 let legacyCleaned = false;
 
 /**
- * Разложить сохранённые цвета в переменные `:root`. Незаданные роли снимаются —
- * берётся значение из `editor.css`, поэтому сброс не требует своей копии
- * умолчаний.
+ * Разложить сохранённые цвета и вес в переменные `:root`. Незаданные роли
+ * снимаются — берётся значение из `editor.css`, поэтому сброс не требует своей
+ * копии умолчаний.
  */
 export function applyColorScheme(root = document.documentElement) {
   if (!legacyCleaned) {
@@ -296,6 +301,13 @@ export function applyColorScheme(root = document.documentElement) {
       if (value) root.style.setProperty(name, value);
       else root.style.removeProperty(name);
     }
+  }
+
+  for (const role of WEIGHT_ROLES) {
+    const name = '--s-' + role + '-weight';
+    const value = colors.weights[role];
+    if (value) root.style.setProperty(name, value);
+    else root.style.removeProperty(name);
   }
 
   root.dataset.colorTokens = hasTokenColors() ? 'custom' : 'default';
@@ -318,10 +330,26 @@ export function setTokenColor(role, value, { dark = false, root = document.docum
   return colors[half][role] || null;
 }
 
+/** Применить и запомнить насыщенность шрифта роли 1С. `null` снимает правку. */
+export function setTokenWeight(role, value, { root = document.documentElement } = {}) {
+  if (!WEIGHT_ROLES.includes(role)) return null;
+
+  const colors = readTokenColors();
+  const weight = String(value ?? '').trim().toLowerCase();
+
+  if (WEIGHTS.includes(weight)) colors.weights[role] = weight;
+  else delete colors.weights[role];
+
+  writeTokenColors(colors);
+  applyColorScheme(root);
+  return colors.weights[role] || null;
+}
+
 /**
  * Поставить готовую схему карточки: все её роли разом, в текущую тему.
  * Вторая половина палитры не трогается — как и у одиночного свотча, правка
- * принадлежит той теме, которая включена.
+ * принадлежит той теме, которая включена. Вес шрифта, если он у схемы задан,
+ * ставится вместе с цветами и принадлежит обеим темам.
  */
 export function applyTokenPreset(cardId, presetId, { dark = false, root = document.documentElement } = {}) {
   const card = TOKEN_CARDS.find(item => item.id === cardId);
@@ -335,6 +363,12 @@ export function applyTokenPreset(cardId, presetId, { dark = false, root = docume
   for (const role of card.roles) {
     const value = String(source[role.id] ?? '').trim().toLowerCase();
     if (HEX.test(value)) colors[half][role.id] = value;
+  }
+
+  for (const role of WEIGHT_ROLES) {
+    if (!card.roles.some(item => item.id === role)) continue;
+    const value = String((scheme.weights || {})[role] ?? '').trim().toLowerCase();
+    if (WEIGHTS.includes(value)) colors.weights[role] = value;
   }
 
   writeTokenColors(colors);
@@ -393,6 +427,7 @@ export function mountColorScheme(container, { isDark } = {}) {
   container.appendChild(root);
 
   const inputs = new Map();
+  const weightInputs = new Map();
   const presetChips = [];
 
   for (const card of TOKEN_CARDS) {
@@ -447,13 +482,36 @@ export function mountColorScheme(container, { isDark } = {}) {
     }
 
     section.appendChild(rows);
+
+    // Вес шрифта — только у 1С: у разметки ключи всегда жирные, у js/sql/json
+    // вес не роль схемы. Переключатель живёт под свотчами и правит обе темы
+    // сразу: жирность не «светлая» и не «тёмная».
+    if (card.id === 'bsl') {
+      const weights = element('div', 'scheme-weights');
+      weights.setAttribute('role', 'group');
+      weights.setAttribute('aria-label', 'Насыщенность шрифта 1С');
+      for (const option of WEIGHT_OPTIONS) {
+        const row = element('label', 'scheme-weight');
+        row.title = option.hint;
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = 'scheme-weight-input';
+        input.dataset.weight = option.id;
+        input.setAttribute('aria-label', '1С: ' + option.label);
+        row.append(input, element('span', 'scheme-weight-label', option.label));
+        weights.appendChild(row);
+        weightInputs.set(option.id, input);
+      }
+      section.appendChild(weights);
+    }
+
     popup.appendChild(section);
   }
 
   const foot = element('div', 'scheme-foot');
   const resetButton = element('button', 'scheme-reset', 'Сбросить');
   resetButton.type = 'button';
-  resetButton.title = 'Вернуть цвета из темы редактора (обе темы)';
+  resetButton.title = 'Вернуть цвета и насыщенность шрифта из темы редактора (обе темы)';
   foot.appendChild(resetButton);
   popup.appendChild(foot);
 
@@ -464,6 +522,13 @@ export function mountColorScheme(container, { isDark } = {}) {
     const value = getComputedStyle(document.documentElement)
       .getPropertyValue('--s-' + role + '-' + themeHalf(dark)).trim().toLowerCase();
     return HEX.test(value) ? value : '#000000';
+  };
+
+  // Действующая насыщенность роли 1С: своё значение или умолчание из CSS.
+  const effectiveWeight = (role) => {
+    const value = getComputedStyle(document.documentElement)
+      .getPropertyValue('--s-' + role + '-weight').trim().toLowerCase();
+    return value === 'bold' ? 'bold' : 'normal';
   };
 
   const refresh = () => {
@@ -483,11 +548,26 @@ export function mountColorScheme(container, { isDark } = {}) {
       if (row) row.classList.toggle('is-custom', role in colors[half]);
     }
 
-    // Чип включён, когда все роли карточки совпали с пресетом. Ручная правка
-    // одной роли снимает подсветку — видно, что схема уже «своя».
+    // Флажки веса: отмечено — роль жирная. Своё значение (не из пресета)
+    // помечается так же, как своя правка цвета.
+    for (const [role, input] of weightInputs) {
+      const bold = effectiveWeight(role) === 'bold';
+      input.checked = bold;
+      input.title = (bold ? 'жирный' : 'обычный') +
+        (role in colors.weights ? ' — своё значение' : '');
+      const row = input.closest('.scheme-weight');
+      if (row) row.classList.toggle('is-custom', role in colors.weights);
+    }
+
+    // Чип включён, когда все роли карточки совпали с пресетом — и цветом, и
+    // весом. Ручная правка одной роли снимает подсветку: схема уже «своя».
     for (const { chip, scheme, card } of presetChips) {
-      const active = card.roles.every(role =>
+      const colorsMatch = card.roles.every(role =>
         !!scheme.colors[half][role.id] && effective(role.id, dark) === scheme.colors[half][role.id]);
+      const weightsMatch = !scheme.weights || Object.keys(scheme.weights).every(role =>
+        card.roles.some(item => item.id === role) &&
+          effectiveWeight(role) === scheme.weights[role]);
+      const active = colorsMatch && weightsMatch;
       chip.classList.toggle('is-active', active);
       chip.setAttribute('aria-pressed', active ? 'true' : 'false');
       chip.title = scheme.hint + (active ? ' — включена' : '');
@@ -560,6 +640,15 @@ export function mountColorScheme(container, { isDark } = {}) {
     const input = event.target.closest('.scheme-color-input');
     if (!input) return;
     setTokenColor(input.dataset.role, input.value, { dark: darkNow() });
+    refresh();
+  });
+
+  // Насыщенность шрифта 1С: флажок сразу пишется в память и перекрашивает
+  // подсветку. Вес общий для обеих тем, поэтому `dark` здесь не нужен.
+  popup.addEventListener('change', (event) => {
+    const input = event.target.closest('.scheme-weight-input');
+    if (!input) return;
+    setTokenWeight(input.dataset.weight, input.checked ? 'bold' : 'normal');
     refresh();
   });
 

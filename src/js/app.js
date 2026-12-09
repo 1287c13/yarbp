@@ -754,13 +754,18 @@ if (sidebar && app && resizer) {
   sidebarResizer.loadSavedSize();
 }
 
-/* region project panel */
+/* region work-area panels */
 
-// Панель проекта (список файлов) можно скрыть кнопкой в полосе панели кода:
-// широкая схема BPMN и форма ТСД рендерятся крупнее, а список файлов в этот
-// момент не нужен. Состояние переживает перезагрузку (`sidebarCollapsed`).
+// Панели рабочей области скрываются двумя кнопками в полосе результата: панель
+// проекта (список файлов) и окно кода. Широкая схема BPMN и форма ТСД
+// рендерятся крупнее, а список файлов или редактор в этот момент не нужны.
+// Кнопки стоят в нескрываемой полосе (иначе кнопка возврата уезжала бы вместе
+// с тем, что прячет) и рядом друг с другом. Состояния переживают перезагрузку
+// (`sidebarCollapsed`, `codeCollapsed`).
 const STORAGE_SIDEBAR_COLLAPSED = 'sidebarCollapsed';
+const STORAGE_CODE_COLLAPSED = 'codeCollapsed';
 const sidebarToggle = document.getElementById('sidebar-toggle');
+const codeToggle = document.getElementById('code-toggle');
 
 function syncSidebarToggle(collapsed) {
   if (!app) return;
@@ -780,9 +785,28 @@ function setSidebarCollapsed(collapsed) {
   writeStored(STORAGE_SIDEBAR_COLLAPSED, collapsed ? 'true' : 'false');
 }
 
+function syncCodeToggle(collapsed) {
+  if (!workArea) return;
+
+  workArea.classList.toggle('code-collapsed', collapsed);
+
+  if (!codeToggle) return;
+
+  const label = collapsed ? 'Показать окно кода' : 'Скрыть окно кода';
+  codeToggle.title = label;
+  codeToggle.setAttribute('aria-label', label);
+  codeToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+}
+
+function setCodeCollapsed(collapsed) {
+  syncCodeToggle(collapsed);
+  writeStored(STORAGE_CODE_COLLAPSED, collapsed ? 'true' : 'false');
+}
+
 // Разметку красим до первого кадра: иначе сохранённая скрытая панель успевает
 // мелькнуть, а полоса кнопок прыгает вправо.
 syncSidebarToggle(readStored(STORAGE_SIDEBAR_COLLAPSED) === 'true');
+syncCodeToggle(readStored(STORAGE_CODE_COLLAPSED) === 'true');
 
 if (sidebarToggle) {
   sidebarToggle.addEventListener('click', () => {
@@ -790,6 +814,16 @@ if (sidebarToggle) {
 
     // Ширина рабочей области изменилась — предпросмотр пересобирается с новым
     // масштабом схемы (путь тот же, что у смены темы).
+    if (YarbpAppGlobals.lexer) YarbpAppGlobals.lexer.callRendererObserver();
+  });
+}
+
+if (codeToggle && workArea) {
+  codeToggle.addEventListener('click', () => {
+    setCodeCollapsed(!workArea.classList.contains('code-collapsed'));
+
+    // Окно кода ушло или вернулось — у результата другая ширина (в вертикальной
+    // раскладке высота), и схема пересобирается тем же путём, что у кнопки темы.
     if (YarbpAppGlobals.lexer) YarbpAppGlobals.lexer.callRendererObserver();
   });
 }

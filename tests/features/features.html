@@ -687,13 +687,18 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       missing.length === 0,
       missing.map(([cls, variable, definition, color]) =>
         cls + '=' + (variable || color) + (definition ? '+' + definition : '')).join(', '));
-    // Ключевые слова 1С — жирные, как ключи объектов в разметке: в «спокойной»
-    // схеме они того же цвета, что и ключи документа, и без веса строка 1С
-    // читалась бы ровным полотном. Операторы вес не меняют — жирные знаки шумят.
-    check('подсветка BSL: ключевые слова жирные, операторы — нет',
-      /\.ide-code-body \.code-bsl-kw\s*\{[^}]*font-weight:\s*bold/i.test(cssText) &&
+    // Вес ключевых слов 1С — роль схемы (`--bsl-kw-weight`), а не константа:
+    // классический «Конфигуратор» рисует красные ключи обычными, «Спокойная» —
+    // жирными (там они того же цвета, что и ключи документа). Идентификаторы
+    // тоже правятся отдельно. Операторы вес не меняют — жирные знаки шумят.
+    check('подсветка BSL: вес ключевых слов и идентификаторов — роль схемы',
+      /--s-bsl-kw-weight:\s*normal/i.test(cssText) &&
+      /--s-bsl-id-weight:\s*normal/i.test(cssText) &&
+      /\.ide-code-body \.code-bsl-kw\s*\{[^}]*font-weight:\s*var\(--bsl-kw-weight\)/i.test(cssText) &&
+      /\.ide-code-body \.code-bsl-id\s*\{[^}]*font-weight:\s*var\(--bsl-id-weight\)/i.test(cssText) &&
+      !/\.ide-code-body \.code-bsl-(kw|id)\s*\{[^}]*font-weight:\s*bold/i.test(cssText) &&
       !/\.ide-code-body \.code-bsl-oper\s*\{[^}]*font-weight/i.test(cssText),
-      'ключевые слова 1С не выделены жирным');
+      'вес 1С остался константой в правиле подсветки');
     // Константы 1С — тоже роль палитры: в светлой теме они чёрные, как в
     // конфигураторе, в тёмной — светлые (иначе текста просто не видно).
     check('подсветка BSL: строки и числа — роль палитры в обеих темах',
@@ -1371,17 +1376,22 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         !schemePopup.querySelector('[data-theme], [data-accent], [data-palette]'),
       schemePopup ? schemePopup.textContent.slice(0, 160) : 'нет попапа');
 
-    // Готовые схемы: у разметки пять чипов (умолчания, контраст, пастель и две
-    // новых — «Сепия» и «Сталь»), у 1С и кода по три, у фона их нет.
+    // Готовые схемы: у разметки три чипа (классика ЯРБП, «Сепия», «Сталь»),
+    // у 1С два (классический «Конфигуратор» и «Спокойная»), у кода один
+    // (классическая схема редактора), у фона их нет. Близнецы умолчаний и
+    // чужие палитры убраны — каждая оставшаяся схема отличается от остальных.
     const presetCards = ['markup', 'bsl', 'code'].map(card =>
       schemePopup.querySelectorAll('[data-card="' + card + '"] .scheme-preset').length);
-    const markupPresetIds = ['yarbp', 'contrast', 'pastel', 'sepia', 'steel'];
-    check('цвета: у разметки пять схем, у 1С и кода — по три, у фона — ни одной',
-      presetCards[0] === 5 && presetCards[1] === 3 && presetCards[2] === 3 &&
+    const markupPresetIds = ['yarbp', 'sepia', 'steel'];
+    check('цвета: у разметки три схемы, у 1С две, у кода одна, у фона — ни одной',
+      presetCards[0] === 3 && presetCards[1] === 2 && presetCards[2] === 1 &&
         schemePopup.querySelectorAll('[data-card="editor"] .scheme-preset').length === 0 &&
-        schemePopup.querySelectorAll('.scheme-preset-dot').length === 33 &&
+        schemePopup.querySelectorAll('.scheme-preset-dot').length === 18 &&
         markupPresetIds.every(id =>
-          !!schemePopup.querySelector('.scheme-preset[data-card="markup"][data-preset="' + id + '"]')),
+          !!schemePopup.querySelector('.scheme-preset[data-card="markup"][data-preset="' + id + '"]')) &&
+        !!schemePopup.querySelector('.scheme-preset[data-card="bsl"][data-preset="configurator"]') &&
+        !!schemePopup.querySelector('.scheme-preset[data-card="bsl"][data-preset="calm"]') &&
+        !!schemePopup.querySelector('.scheme-preset[data-card="code"][data-preset="vscode"]'),
       presetCards.join(',') + ' / точек ' +
         schemePopup.querySelectorAll('.scheme-preset-dot').length);
 
@@ -1594,6 +1604,61 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
         view.localStorage.getItem('colorTokens') === null && resetButton.disabled === true,
         String(view.localStorage.getItem('colorTokens')));
 
+      /* Насыщенность шрифта 1С — вторая половина схемы и такая же настройка:
+         флажки в карточке 1С, значение хранится рядом с цветами. Классический
+         «Конфигуратор» — обычный вес красных ключей, «Спокойная» — жирный. */
+      const weightBox = schemePopup.querySelector('[data-card="bsl"] .scheme-weights');
+      const weightKw = schemePopup.querySelector('input[data-weight="bsl-kw"]');
+      const weightId = schemePopup.querySelector('input[data-weight="bsl-id"]');
+      const weightOf = role => view.getComputedStyle(doc.documentElement)
+        .getPropertyValue('--s-' + role + '-weight').trim();
+      // Смотрим на сами токены в слое подсветки, а не только на переменную:
+      // правило обязано брать вес из роли, иначе настройка ни на что не влияет.
+      const kwToken = layer.querySelector('.ide-code-body .code-bsl-kw');
+      const idToken = layer.querySelector('.ide-code-body .code-bsl-id');
+      const tokenWeight = node => (node ? view.getComputedStyle(node).fontWeight : '—');
+      check('цвета: жирность 1С вынесена в настройки карточки',
+        !!weightBox && !!weightKw && !!weightId &&
+          weightKw.checked === false && weightId.checked === false &&
+          weightOf('bsl-kw') === 'normal' && weightOf('bsl-id') === 'normal' &&
+          tokenWeight(kwToken) === '400' && tokenWeight(idToken) === '400',
+        weightOf('bsl-kw') + '/' + weightOf('bsl-id') + ' · ' +
+          tokenWeight(kwToken) + '/' + tokenWeight(idToken));
+
+      calmChip.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: «Спокойная» ставит жирные ключевые слова 1С',
+        weightKw.checked === true && weightOf('bsl-kw') === 'bold' &&
+          weightId.checked === false && weightOf('bsl-id') === 'normal' &&
+          tokenWeight(kwToken) === '700' && tokenWeight(idToken) === '400',
+        weightOf('bsl-kw') + '/' + weightOf('bsl-id') + ' · ' +
+          tokenWeight(kwToken) + '/' + tokenWeight(idToken));
+
+      weightId.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: своя жирность снимает включённый пресет',
+        weightId.checked === true && weightOf('bsl-id') === 'bold' &&
+          tokenWeight(idToken) === '700' &&
+          !calmChip.classList.contains('is-active'),
+        weightId.checked + '/' + tokenWeight(idToken) + '/' + calmChip.className);
+
+      configuratorChip.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: «Конфигуратор» возвращает обычный вес 1С',
+        weightKw.checked === false && weightId.checked === false &&
+          weightOf('bsl-kw') === 'normal' && weightOf('bsl-id') === 'normal' &&
+          tokenWeight(kwToken) === '400' && tokenWeight(idToken) === '400',
+        weightOf('bsl-kw') + '/' + weightOf('bsl-id') + ' · ' +
+          tokenWeight(kwToken) + '/' + tokenWeight(idToken));
+
+      // Возврат в состояние умолчаний: следующие проверки смотрят на них.
+      resetButton.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      check('цвета: сброс снимает и правку жирности',
+        weightKw.checked === false && weightId.checked === false &&
+          view.localStorage.getItem('colorTokens') === null,
+        String(view.localStorage.getItem('colorTokens')));
+
       // Вернуть светлую тему: следующие проверки смотрят на цвета умолчаний.
       // Клик по кнопке темы закрывает попап как клик вне него, поэтому ниже он
       // открывается и закрывается заново.
@@ -1606,6 +1671,56 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       check('цвета: попап закрывается повторным нажатием',
         schemePopup.hidden === true && !doc.body.classList.contains('dark'),
         schemePopup.hidden + '/' + doc.body.classList.contains('dark'));
+    }
+
+    /* Панели рабочей области: два переключателя стоят рядом в полосе
+       результата. Полоса кода сюда не годится — она скрывается вместе с окном
+       кода, и кнопка возврата исчезла бы вместе с ним. */
+    const sidebarToggle = doc.getElementById('sidebar-toggle');
+    const codeToggle = doc.getElementById('code-toggle');
+    const renderGlobals = doc.getElementById('render-globals');
+    const workArea = doc.getElementById('work-area');
+    const codePane = doc.getElementById('code-pane');
+    check('панели: переключатели проекта и кода стоят рядом в полосе результата',
+      !!sidebarToggle && !!codeToggle && !!renderGlobals &&
+        renderGlobals.contains(sidebarToggle) && renderGlobals.contains(codeToggle) &&
+        sidebarToggle.nextElementSibling === codeToggle &&
+        !!sidebarToggle.querySelector('svg') && !!codeToggle.querySelector('svg') &&
+        sidebarToggle.textContent.trim() === '' && codeToggle.textContent.trim() === '' &&
+        sidebarToggle.getAttribute('aria-expanded') === 'true' &&
+        codeToggle.getAttribute('aria-expanded') === 'true',
+      sidebarToggle ? sidebarToggle.outerHTML.slice(0, 160) : 'нет кнопок');
+
+    if (sidebarToggle && codeToggle && workArea && codePane) {
+      codeToggle.click();
+      await new Promise(resolve => setTimeout(resolve, 120));
+      check('панели: кнопка скрывает окно кода и меняет состояние',
+        codePane.getBoundingClientRect().width === 0 &&
+          workArea.classList.contains('code-collapsed') &&
+          codeToggle.getAttribute('aria-expanded') === 'false' &&
+          view.localStorage.getItem('codeCollapsed') === 'true' &&
+          /Показать окно кода/.test(codeToggle.title),
+        codeToggle.getAttribute('aria-expanded') + '/' +
+          Math.round(codePane.getBoundingClientRect().width));
+
+      codeToggle.click();
+      await new Promise(resolve => setTimeout(resolve, 120));
+      check('панели: повторное нажатие возвращает окно кода',
+        codePane.getBoundingClientRect().width > 0 &&
+          !workArea.classList.contains('code-collapsed') &&
+          codeToggle.getAttribute('aria-expanded') === 'true' &&
+          /Скрыть окно кода/.test(codeToggle.title),
+        Math.round(codePane.getBoundingClientRect().width) + '/' + codeToggle.title);
+
+      sidebarToggle.click();
+      await new Promise(resolve => setTimeout(resolve, 120));
+      check('панели: кнопка проекта прячет свою панель, а не соседнюю',
+        !!doc.querySelector('#app.sidebar-collapsed') &&
+          codePane.getBoundingClientRect().width > 0 &&
+          sidebarToggle.getAttribute('aria-expanded') === 'false',
+        sidebarToggle.getAttribute('aria-expanded'));
+      sidebarToggle.click();
+      await new Promise(resolve => setTimeout(resolve, 120));
     }
     check('редактор: текст слоя подсветки совпадает с редактором',
       !!layer && layer.textContent === appCode,

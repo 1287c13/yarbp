@@ -4,6 +4,33 @@ import { clearStored, removeStored, readStored, storedKeys, writeStored } from '
 
 const EXAMPLE_PARAM = 'example';
 
+// Пиктограммы панели файлов. Раньше кнопки были эмодзи (➕, 📂, 💾, 🗑, ✏, 📌):
+// каждая система рисует их по-своему, они цветные и не наследуют цвет текста, а
+// в полосе инструментов рядом с ними стоят штриховые SVG. Здесь — те же SVG, что
+// у остальных кнопок редактора: сетка 24, `currentColor`, штрих 2px, скругления.
+const ICON_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor"' +
+  ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round"' +
+  ' aria-hidden="true" focusable="false"';
+
+const FILE_ICONS = Object.freeze({
+  create: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  // Импорт — стрелка внутрь лотка, экспорт — наружу: пара читается как
+  // «взять файл с диска» и «отдать файл на диск».
+  importFile: '<path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 20h16"/>',
+  exportFile: '<path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 20h16"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6v14h12V6"/>',
+  rename: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  // Примеры встроены в приложение: их нельзя удалить или переименовать —
+  // булавка, как прежний 📌, но в стиле остальных пиктограмм.
+  builtin: '<path d="M9 3h6"/><path d="M10 3v6l-3 4h10l-3-4V3"/><path d="M12 13v8"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+});
+
+function fileIcon(name, size = 14) {
+  return `<svg class="file-icon" width="${size}" height="${size}" ${ICON_ATTRS}>${
+    FILE_ICONS[name] || ''}</svg>`;
+}
+
 // Текст из файла или хранилища → нормальные переводы строк.
 function normalizeText(text) {
   return String(text ?? '').replace(/\r\n?/g, '\n');
@@ -849,13 +876,16 @@ Order
     this.uiContainer.innerHTML = `
       <div class="file-manager">
         <div class="file-manager-toolbar">
-          <span class="file-manager-title">📁 Проект</span>
           <span class="file-manager-save-state" id="fm-save-state" hidden></span>
-          <div class="file-manager-actions">
-            <button class="file-manager-btn" id="fm-new-file" title="Новый файл">➕</button>
-            <button class="file-manager-btn" id="fm-import-file" title="Загрузить из файла">📂</button>
-            <button class="file-manager-btn" id="fm-export-all" title="Скачать всё как файл">💾️</button>
-            <button class="file-manager-btn" id="fm-reset-all" title="Сбросить все данные">🗑️</button>
+          <div class="file-manager-actions" role="group" aria-label="Действия с файлами">
+            <button type="button" class="file-manager-btn" id="fm-new-file"
+                    title="Новый файл" aria-label="Новый файл">${fileIcon('create')}</button>
+            <button type="button" class="file-manager-btn" id="fm-import-file"
+                    title="Загрузить из файла" aria-label="Загрузить проект из файла">${fileIcon('importFile')}</button>
+            <button type="button" class="file-manager-btn" id="fm-export-all"
+                    title="Скачать всё как файл" aria-label="Скачать всё как файл">${fileIcon('exportFile')}</button>
+            <button type="button" class="file-manager-btn" id="fm-reset-all"
+                    title="Сбросить все данные" aria-label="Сбросить все данные">${fileIcon('trash')}</button>
           </div>
         </div>
         <ul class="file-list" id="fm-file-list"></ul>
@@ -891,7 +921,7 @@ Order
       html += `
         <li class="file-folder ${isExpanded ? 'expanded' : ''}" data-folder-id="${folderId}">
           <div class="folder-header">
-            <span class="folder-toggle">${isExpanded ? '📂' : '📁'}</span>
+            <span class="folder-toggle" aria-hidden="true">${fileIcon('chevron', 12)}</span>
             <span class="folder-name">Примеры</span>
             <span class="folder-count">(${builtinFiles.length})</span>
           </div>
@@ -910,12 +940,10 @@ Order
         e.stopPropagation();
         const folder = folderHeader.closest('.file-folder');
         const content = folder.querySelector('.folder-content');
-        const toggle = folder.querySelector('.folder-toggle');
         const isNowExpanded = !folder.classList.contains('expanded');
 
         folder.classList.toggle('expanded', isNowExpanded);
         content.style.display = isNowExpanded ? 'block' : 'none';
-        toggle.textContent = isNowExpanded ? '📂' : '📁';
         writeStored('yarbp_builtin_folder_expanded', isNowExpanded);
       });
     }
@@ -954,10 +982,12 @@ Order
     const fileId = escAttr(file.id);
     const actions = !file.isBuiltin ? `
       <div class="file-item-actions">
-        <button class="file-action rename" data-id="${fileId}" title="Переименовать">✏️</button>
-        <button class="file-action delete" data-id="${fileId}" title="Удалить">🗑️</button>
+        <button type="button" class="file-action rename" data-id="${fileId}"
+                title="Переименовать" aria-label="Переименовать файл">${fileIcon('rename', 13)}</button>
+        <button type="button" class="file-action delete" data-id="${fileId}"
+                title="Удалить" aria-label="Удалить файл">${fileIcon('trash', 13)}</button>
       </div>
-    ` : '<span class="builtin-badge">📌</span>';
+    ` : `<span class="builtin-badge" title="Встроенный пример">${fileIcon('builtin', 12)}</span>`;
 
     return `
       <li class="${classes}" data-id="${fileId}">

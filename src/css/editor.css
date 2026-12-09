@@ -43,6 +43,13 @@
   --s-bsl-com-light: #008000;         --s-bsl-com-dark: #5fbf5f;
   --s-bsl-pre-light: #963200;         --s-bsl-pre-dark: #d19a66;
   --s-bsl-punct-light: #000000;       --s-bsl-punct-dark: #8d8d8d;
+  /* Жирность шрифта 1С — тоже роль схемы, а не константа стиля: конфигуратор
+     рисует красные ключевые слова обычной насыщенностью, «Спокойная» — жирной
+     (там ключи того же цвета, что и ключи документа, и без веса строка 1С
+     читается ровным полотном). Обе роли вынесены в настройки попапа цветов
+     (ColorScheme.js), значения хранятся рядом с цветами в `colorTokens`. */
+  --s-bsl-kw-weight: normal;
+  --s-bsl-id-weight: normal;
   /* Интерполируемый код (js/sql/json) — обычная палитра VS-редактора:
      ключевые слова синие, строки тёмно-красные, числа зелёные, комментарии
      серо-зелёные; знаки — цвет обычного текста. */
@@ -70,6 +77,8 @@
   --bsl-com: var(--s-bsl-com-light);
   --bsl-pre: var(--s-bsl-pre-light);
   --bsl-punct: var(--s-bsl-punct-light);
+  --bsl-kw-weight: var(--s-bsl-kw-weight);
+  --bsl-id-weight: var(--s-bsl-id-weight);
   --js-kw: var(--s-js-kw-light);
   --js-str: var(--s-js-str-light);
   --js-num: var(--s-js-num-light);
@@ -215,13 +224,14 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
 .ide-code-body .code-punct { color: var(--js-punct); }
 /* Схема 1С — своя у каждого языка: «светофор» конфигуратора и палитра
    VS-редактора для кода. Роли независимы: правка 1С не меняет js и наоборот.
-   Ключевые слова — жирные, как ключи объектов в разметке: в «спокойной» схеме
-   они того же цвета, что и ключи документа, и без веса строка 1С читалась бы
-   ровным полотном. Операторы (`+`, `<>`) вес не меняют — жирные знаки
-   превращаются в шум. */
-.ide-code-body .code-bsl-kw { color: var(--bsl-kw); font-weight: bold; }
+   Вес ключевых слов — роль палитры (`--bsl-kw-weight`): в «Конфигураторе»
+   красные ключевые слова обычные, как в самом конфигураторе, в «Спокойной» —
+   жирные: там они того же цвета, что и ключи документа, и без веса строка 1С
+   читалась бы ровным полотном. Идентификаторы тоже правятся отдельно.
+   Операторы (`+`, `<>`) вес не меняют — жирные знаки превращаются в шум. */
+.ide-code-body .code-bsl-kw { color: var(--bsl-kw); font-weight: var(--bsl-kw-weight); }
 .ide-code-body .code-bsl-oper { color: var(--bsl-kw); }
-.ide-code-body .code-bsl-id { color: var(--bsl-id); }
+.ide-code-body .code-bsl-id { color: var(--bsl-id); font-weight: var(--bsl-id-weight); }
 .ide-code-body .code-bsl-str { color: var(--bsl-str); }
 .ide-code-body .code-bsl-num { color: var(--bsl-num); }
 .ide-code-body .code-bsl-com { color: var(--bsl-com); }
@@ -442,7 +452,10 @@ body.dark .settings-action:focus-visible { color: var(--accent); border-color: v
    В полосе панели результата справа стоят глобальные переключатели
    (`#render-globals`) — они и задают вторую группу: `margin-left: auto`
    отодвигает её от кнопок рендерера. Полоса панели кода прижимается к правому
-   краю целиком: «Формат» и цвета токенов действуют только на текст. */
+   краю целиком: «Формат» и цвета токенов действуют только на текст.
+   Переключатели панелей — исключение из правила «действия панели — в её
+   полосе»: они живут в полосе результата, потому что полоса кода скрывается
+   вместе с окном кода (см. `.pane-toggles`). */
 .pane-toolbar { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-start;
   gap: 8px; padding: 4px 8px; background: #ffffff; border-bottom: 1px solid #d5d9e0; }
 #code-toolbar { justify-content: flex-end; }
@@ -470,17 +483,30 @@ body.dark .pane-toolbar { background: #2d2d2d; border-bottom-color: #4a4d55; }
   transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease; }
 /* Кнопка-иконка того же размера, что и текстовая: квадрат по высоте полосы. */
 .pane-btn--icon { width: 26px; padding: 0; }
-/* Кнопка «скрыть панель проекта». Первая в полосе панели кода и отжата влево
-   (`margin-right: auto`): остальные кнопки полосы действуют на текст и на
-   результат, эта — на место, которое занимает окно. Шеврон смотрит в сторону
-   панели; у скрытой панели он развёрнут (`aria-expanded="false"`). */
-.sidebar-toggle { margin-right: auto; }
-.sidebar-toggle .sidebar-toggle-chevron { transform-box: fill-box; transform-origin: center;
+/* Пара переключателей панелей рабочей области — в полосе панели результата
+   (`#render-globals`). Раньше кнопка проекта жила в полосе кода; но кнопка
+   «скрыть окно кода» уехала бы вместе с полосой, поэтому обе стоят там, что
+   не скрывается, и всегда рядом. Зазор внутри пары меньше общего (8px): две
+   кнопки читаются как один блок «панели».
+   Пиктограмма — карта раскладки: рамка окна, линия раздела и шеврон у своей
+   панели. У кнопки проекта узкая колонка слева, у кнопки кода — справа
+   (результат), а широкая левая — редактор. Шеврон смотрит в сторону своей
+   панели и разворачивается по состоянию: `aria-expanded="false"` — панель
+   скрыта. Скрытое состояние подсвечено акцентом: видно, почему панели нет и
+   куда нажать, чтобы вернуть. */
+.pane-toggles { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.pane-toggle .pane-toggle-mark { transform-box: fill-box; transform-origin: center;
   transition: transform 0.16s ease; }
-.sidebar-toggle[aria-expanded="false"] .sidebar-toggle-chevron { transform: rotate(180deg); }
+.pane-toggle[aria-expanded="false"] .pane-toggle-mark { transform: rotate(180deg); }
+.pane-toggle[aria-expanded="false"] { color: var(--accent); border-color: var(--accent);
+  background: #fff4ec; }
 /* Панель проекта скрыта кнопкой: место отдаётся рабочей области. Ширина панели
    (её правит разделитель) не сбрасывается — при возврате всё встаёт как было. */
 #app.sidebar-collapsed #sidebar { display: none; }
+/* Окно кода скрыто кнопкой: остаётся только результат во всю ширину. Разделитель
+   панелей уезжает вместе с кодом — тянуть нечего. */
+#work-area.code-collapsed #code-pane,
+#work-area.code-collapsed #pane-resizer { display: none; }
 .pane-btn svg,
 .pane-btn img { display: block; }
 .pane-btn img { width: 14px; height: 14px; }
@@ -493,6 +519,11 @@ body.dark .pane-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0
 body.dark .pane-btn:hover,
 body.dark .pane-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
 body.dark .pane-btn.is-stale { color: #ff8a80; border-color: rgba(255, 138, 128, 0.5); }
+/* Скрытая панель: кнопка подсвечена акцентом и в тёмной теме — тем же тёплым
+   фоном, что и включённый пресет в попапе цветов. Цвет и рамка повторены здесь
+   потому, что `body.dark .pane-btn` специфичнее селектора состояния. */
+body.dark .pane-toggle[aria-expanded="false"] { color: var(--accent);
+  border-color: var(--accent); background: #3a3129; }
 /* Кнопка цветов токенов: свотч показывает цвет ключа текущей темы, поэтому
    правка видна сразу, не открывая попап. */
 .scheme { position: relative; display: flex; }
@@ -558,6 +589,15 @@ body.dark .scheme-btn { background: #2d2d2d; border-color: #4a4d55; }
 .scheme-color-input::-moz-color-swatch { border: none; border-radius: 2px; }
 /* Своё значение видно по плотной подписи: строка отличается от умолчания. */
 .scheme-color.is-custom .scheme-color-label { color: #1f2328; font-weight: 600; }
+/* Насыщенность шрифта 1С — два флажка под свотчами. В отличие от цвета,
+   значение одно на обе темы, поэтому у веса нет «светлой» и «тёмной» половины. */
+.scheme-weights { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 6px;
+  padding-top: 6px; border-top: 1px dashed #e2e5ea; }
+.scheme-weight { display: inline-flex; align-items: center; gap: 5px;
+  cursor: pointer; color: #4b5563; }
+.scheme-weight-input { width: 12px; height: 12px; margin: 0; cursor: pointer;
+  accent-color: var(--accent); }
+.scheme-weight.is-custom .scheme-weight-label { color: #1f2328; font-weight: 600; }
 .scheme-foot { display: flex; justify-content: flex-end; }
 .scheme-reset { height: 22px; padding: 0 10px; cursor: pointer; font: inherit;
   background: #ffffff; border: 1px solid #d5d9e0; border-radius: 4px; color: #1f2328; }
@@ -577,6 +617,9 @@ body.dark .scheme-preset-dot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0
 body.dark .scheme-color-label { color: #c3c8d2; }
 body.dark .scheme-color-input { border-color: #5a5f6a; }
 body.dark .scheme-color.is-custom .scheme-color-label { color: #f0f2f5; }
+body.dark .scheme-weights { border-top-color: #4a4d55; }
+body.dark .scheme-weight { color: #c3c8d2; }
+body.dark .scheme-weight.is-custom .scheme-weight-label { color: #f0f2f5; }
 body.dark .scheme-reset { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
 body.dark .scheme-reset:disabled { color: #6b7280; border-color: #3a3d44; }
 body.dark { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
@@ -632,20 +675,32 @@ body.dark .xml-attribute { color: #bcd9fc; text-decoration: none; }
 #file-manager-container::-webkit-scrollbar,
 .file-list::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .file-manager { height: 100%; display: flex; flex-direction: column; font-size: 11px; }
-.file-manager-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
-  padding: 0 4px; }
-.file-manager-title { font-weight: bold; }
+/* Полоса действий панели файлов. Заголовка «Проект» больше нет: список файлов
+   и так единственное содержимое панели, а подпись с эмодзи-каталогом занимала
+   строку и спорила с пиктограммами. Кнопки прижаты вправо, метка «не
+   сохранено» — слева от них. */
+.file-manager-toolbar { display: flex; justify-content: flex-end; align-items: center;
+  gap: 6px; margin-bottom: 8px; padding: 0 4px; }
 /* Метка «не сохранено»: хранилище недоступно или переполнено (см. FileManager._setSaveState). */
-.file-manager-save-state { margin-left: auto; padding-right: 6px; color: #b00020;
+.file-manager-save-state { margin-right: auto; color: #b00020;
   font-size: 10px; white-space: nowrap; }
 .file-manager-save-state[hidden] { display: none; }
 body.dark .file-manager-save-state { color: #ff8a80; }
 .file-manager-actions { display: flex; gap: 4px; }
-.file-manager-btn { background: white; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px;
-  cursor: pointer; font-size: 14px; line-height: 1; transition: background 0.2s; }
-body.dark .file-manager-btn { background: #3d3d3d; color: #e0e0e0; border-color: #555; }
-.file-manager-btn:hover { background: #e0e0e0; }
-body.dark .file-manager-btn:hover { background: #555; }
+/* Кнопки панели файлов — тот же вид, что у `.pane-btn` в полосах редактора:
+   квадрат 26px, штриховая пиктограмма вместо эмодзи, акцент на наведении. */
+.file-manager-btn { display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; background: #ffffff; border: 1px solid #d5d9e0;
+  border-radius: 4px; color: #1f2328; cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease; }
+.file-manager-btn:hover,
+.file-manager-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+.file-manager-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+body.dark .file-manager-btn { background: #2d2d2d; border-color: #4a4d55; color: #e0e0e0; }
+body.dark .file-manager-btn:hover,
+body.dark .file-manager-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+/* Пиктограммы панели: цвет наследуется от кнопки/строки (`currentColor`). */
+.file-icon { display: block; flex: 0 0 auto; }
 .file-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
 .file-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px;
   border-radius: 4px; cursor: pointer; transition: background 0.15s; margin-bottom: 2px; }
@@ -653,18 +708,34 @@ body.dark .file-manager-btn:hover { background: #555; }
 .file-item.active { background: #d1dfe7; color: black; }
 body.dark .file-item.active { background: #1e5a7a; color: #dcdcdc; }
 .file-item.builtin .file-name { font-style: italic; }
-.file-item-actions { display: flex; gap: 5px; opacity: 0.6; }
-.file-item:hover .file-item-actions { opacity: 1; }
-.file-action { background: none; border: none; cursor: pointer; font-size: 14px; padding: 2px; border-radius: 3px; }
-.file-action:hover { background: rgba(255, 255, 255, 0.3); }
-.builtin-badge { opacity: 0.7; font-size: 12px; }
+.file-item-actions { display: flex; gap: 2px; opacity: 0.6; }
+.file-item:hover .file-item-actions,
+.file-item.active .file-item-actions { opacity: 1; }
+.file-action { display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; background: none; border: none;
+  border-radius: 3px; color: #5b6270; cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease; }
+.file-action:hover,
+.file-action:focus-visible { background: rgba(0, 0, 0, 0.08); color: #1f2328; }
+.file-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+body.dark .file-action { color: #b8c0cc; }
+body.dark .file-action:hover,
+body.dark .file-action:focus-visible { background: rgba(255, 255, 255, 0.12); color: #f0f2f5; }
+/* Встроенный пример: булавка вместо 📌 — знак того, что файл нельзя удалить
+   или переименовать. */
+.builtin-badge { display: inline-flex; opacity: 0.7; }
 #sidebar { border-right: 1px solid #cccccc; }
 .file-folder { margin-top: 8px; border-top: 1px solid #ddd; padding-top: 8px; }
 body.dark .file-folder { border-top-color: #444; }
 .folder-header { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 4px;
   cursor: pointer; user-select: none; font-weight: 500; transition: background 0.15s; }
 .folder-header:hover { background: rgba(0, 122, 204, 0.1); }
-.folder-toggle { font-size: 16px; width: 20px; text-align: center; }
+/* Папка «Примеры»: шеврон разворачивается по состоянию вместо эмодзи 📁/📂. */
+.folder-toggle { display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; color: #5b6270; }
+.folder-toggle .file-icon { transition: transform 0.16s ease; }
+.file-folder.expanded .folder-toggle .file-icon { transform: rotate(90deg); }
+body.dark .folder-toggle { color: #b8c0cc; }
 .folder-name { flex: 1; }
 .folder-count { font-size: 12px; opacity: 0.7; margin-right: 4px; }
 .folder-content { list-style: none; margin: 0; padding-left: 20px; }
