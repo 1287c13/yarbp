@@ -30,6 +30,7 @@
     "bpmn_branch_deadend",
     "bpmn_collapsed_label",
     "bpmn_travel_booking",
-    "bpmn_travel_booking_2"
+    "bpmn_travel_booking_2",
+    "bpmn_nested_gateway"
   ]
 }

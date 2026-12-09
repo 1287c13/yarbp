@@ -806,9 +806,21 @@ export class BpmnLayoutGenerator {
 
     this.branchCounter++;
 
-    const nextBranchFirstElem = this.nodesToVisitIds.pop();
-    if (nextBranchFirstElem !== undefined) {
-      this.traverseAndAssignBranchNumbers(nextBranchFirstElem, repr);
+    // Стек разбирается ДО КОНЦА, а не одним `pop`: наверху стека может лежать
+    // точка слияния, которая уже получила номер по первой ветке. Одного `pop`
+    // хватало, чтобы разбор бросить: `traverseAndAssignBranchNumbers` для
+    // занятого узла выходит сразу, а оставшиеся в стеке ветки не разбирает
+    // никто — они остаются без номера, то есть без своего ряда.
+    // Так (`шлюз` → ветка со вложенным `шлюз` → ветка с одиночным `шлюз`)
+    // третий шлюз получал `branch = undefined`: сдвиг полосы его не двигал, и он
+    // садился в столбец старта, перечёркнутый собственной стрелкой к слиянию.
+    let queued = this.nodesToVisitIds.pop();
+    while (queued !== undefined) {
+      const nextElem = repr.get(queued);
+      if (nextElem && nextElem.branch === undefined) {
+        this.traverseAndAssignBranchNumbers(queued, repr);
+      }
+      queued = this.nodesToVisitIds.pop();
     }
   }
 
@@ -1576,15 +1588,32 @@ export class BpmnLayoutGenerator {
       // bpmn.io рисует подпись шлюза над ромбом и уважает заданные `dc:Bounds`:
       // пишем настоящую рамку, иначе текст ломается по буквам в узкую полоску.
       const size = gatewayLabelSize(elem.name);
+      const above = {
+        x: p.x + p.w / 2 - size.width / 2,
+        y: p.y - LAYOUT.gatewayLabelAbove - size.height,
+        width: size.width,
+        height: size.height,
+      };
       // Если из верхнего стыка ромба уходит ветка, подпись над ромбом стоит ровно
       // на её вертикали — текст перечёркивается стрелкой. Тогда подпись уходит
       // под ромб: там вертикали нет.
-      const below = this.gatewayHasTopExit(id, repr);
+      // Второй случай — ЧУЖАЯ вертикаль над ромбом (обводная ветка, см.
+      // `labelCrossedByFlow`): правило то же, но сторон у подписи две, поэтому
+      // низ выбирается только если он сам свободен. Если штрих и там и там,
+      // остаётся верх (место под ромбом может быть занято и сильнее).
+      const under = {
+        x: above.x,
+        y: p.y + p.h + LAYOUT.gatewayLabelAbove,
+        width: size.width,
+        height: size.height,
+      };
+      const topExit = this.gatewayHasTopExit(id, repr);
+      const below = topExit
+        || (!this.labelCrossedByFlow(repr, under)
+            && this.labelCrossedByFlow(repr, above));
       elem.node.labelPos = {
-        x: p.x + p.w / 2 - size.width / 2,
-        y: below
-          ? p.y + p.h + LAYOUT.gatewayLabelAbove
-          : p.y - LAYOUT.gatewayLabelAbove - size.height,
+        x: above.x,
+        y: below ? under.y : above.y,
         width: size.width,
         height: size.height,
       };
@@ -1642,6 +1671,52 @@ export class BpmnLayoutGenerator {
       const target = this.elemParams.get(flow.targetRef);
       if (target && target.r < source.r) return true;
     }
+    return false;
+  }
+
+
+  /**
+   * Пересекает ли трасса потока рамку подписи шлюза.
+   *
+   * Подпись шлюза стоит над ромбом (`attachNodeLabels`), и штрих может пройти по
+   * ней не только от собственной верхней ветки (`gatewayHasTopExit`), но и от
+   * чужой трассы. Так бывает у обводной ветки шлюза с одной объявленной веткой:
+   * второй, пустой выход (см. `buildGateway`) идёт под рядом фигур, а вертикаль
+   * коридора поднимается ровно по оси шлюза — то есть по оси его подписи
+   * (`шлюз` → ветка со вложенным шлюзом → ветка с одиночным шлюзом: подпись «3»
+   * стояла под вертикалью обводного потока и читалась перечёркнутой).
+   *
+   * Проверяются трассы ТОЛЬКО своего контейнера: подпись внутри подпроцесса не
+   * должна зависеть от линий снаружи рамки. Касание края рамки дефектом не
+   * считаем (`LABEL_STROKE_TOUCH`), иначе решение «над/под» дёргалось бы на
+   * границе в 1 px.
+   */
+  labelCrossedByFlow(repr, box) {
+    const inner = {
+      x: box.x + LABEL_STROKE_TOUCH,
+      y: box.y + LABEL_STROKE_TOUCH,
+      width: box.width - 2 * LABEL_STROKE_TOUCH,
+      height: box.height - 2 * LABEL_STROKE_TOUCH,
+    };
+    if (inner.width <= 0 || inner.height <= 0) return false;
+
+    for (const [id, elem] of repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const edge = this.edgesParams.get(id);
+      const points = (edge && edge.waypoints) || [];
+      for (let i = 0; i + 1 < points.length; i++) {
+        const [x1, y1] = points[i];
+        const [x2, y2] = points[i + 1];
+        const thin = {
+          x: Math.min(x1, x2) - 0.5,
+          y: Math.min(y1, y2) - 0.5,
+          width: Math.abs(x2 - x1) + 1,
+          height: Math.abs(y2 - y1) + 1,
+        };
+        if (overlaps(inner, thin)) return true;
+      }
+    }
+
     return false;
   }
 
