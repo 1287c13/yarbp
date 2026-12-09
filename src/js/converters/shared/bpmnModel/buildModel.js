@@ -450,7 +450,8 @@ function buildChainOfNodes(nodes, ctx, process, opts) {
   let first = opts.isFirst;
   let index = -1;
 
-  for (const node of nodes) {
+  for (let pos = 0; pos < nodes.length; pos += 1) {
+    const node = nodes[pos];
     if (!isFlowNode(node)) continue;
     // `..дорожки` — объявление полос, а не узел потока.
     if (node.key === 'дорожки') continue;
@@ -460,6 +461,12 @@ function buildChainOfNodes(nodes, ctx, process, opts) {
       warn(ctx, node, 'неизвестный узел «' + node.key + '» — пропущен');
       continue;
     }
+
+    // Следующий сиблинг видит только цепочка: `шлюз` без веток сразу после
+    // развилки — её закрывающий ромб (см. buildGateway, «явное слияние»).
+    const mergePos = (node.key === 'шлюз') ? nextFlowIndex(nodes, pos) : -1;
+    const mergeNode = (mergePos >= 0 && isBranchlessGateway(nodes[mergePos]))
+      ? nodes[mergePos] : null;
 
     const built = buildNode(node, ctx, process, {
       isFirst: first,
@@ -472,8 +479,15 @@ function buildChainOfNodes(nodes, ctx, process, opts) {
       noAutoEnd: !!opts.noAutoEnd,
       laneState: opts.laneState,
       container: opts.container || process,
+      mergeNode,
     });
     if (!built) continue;
+
+    // Развилка забрала авторский ромб-слияние себе: цепочка его пропускает.
+    if (built.mergeConsumed && mergePos >= 0) {
+      pos = mergePos;
+      index += 1;
+    }
 
     // Событийный подпроцесс стоит вне потока: к нему и от него не идёт
     // sequence flow, поэтому цепочку он не продолжает и `first` не снимает.
@@ -1242,6 +1256,13 @@ function buildGateway(node, ctx, process, opts) {
   const branchNodes = allChildren.filter(c => c.key === 'ветка');
   const afterNodes  = allChildren.filter(c => c.key !== 'ветка' && isFlowNode(c));
 
+  // «Явное слияние»: развилка забрала этот `шлюз` себе как закрывающий ромб —
+  // см. вызов `buildNode(..., { asExplicitMerge: true })` ниже. Веток у такого
+  // ромба нет, продолжение идёт от него самого, вторая развилка не строится.
+  if (opts && opts.asExplicitMerge) {
+    return { head: fork, tail: fork, branches: [] };
+  }
+
   const branchTails = [];
 
   for (const branchNode of branchNodes) {
@@ -1302,6 +1323,18 @@ function buildGateway(node, ctx, process, opts) {
     branchTails.push({ head: fork, tail: fork, empty: true });
   }
 
+  // Шлюз БЕЗ объявленных веток — развилка без альтернатив: единственный выход
+  // (продолжение потока) описывается той же пустой веткой без подписи. Разметка
+  // держит пару «открывающий/закрывающий» на каждый `шлюз` (README, «Ветки»),
+  // поэтому закрывающий ромб нужен и здесь. Раньше такой шлюз был «пропуском
+  // потока» и пары не получал: `шлюз = 3` внутри ветки молча оставался без
+  // закрывающего ромба — на bpmn_nested_gateway выходило 5 ромбов вместо 6
+  // (три открывающих и два закрывающих).
+  const implicitExit = !branchNodes.length;
+  if (implicitExit) {
+    branchTails.push({ head: fork, tail: fork, empty: true });
+  }
+
   const openTails = branchTails
     .filter(bt => bt.tail && bt.tail.tag !== 'endEvent')
     .map(bt => ({ node: bt.tail, name: bt.name, empty: !!bt.empty }));
@@ -1309,26 +1342,49 @@ function buildGateway(node, ctx, process, opts) {
   let gatewayTail;
   let branchContinuations = [];
 
-  if (!branchNodes.length) {
-    // Шлюз без веток — это точка слияния (или просто пропуск потока): он
-    // передаёт управление дальше как обычный узел. Раньше tail был null, и
-    // следующий сиблинг оставался без входящего потока (§17.5 №7).
-    gatewayTail = fork;
+  // «Явное слияние»: `шлюз` без объявленных веток сразу после развилки — это её
+  // закрывающий ромб, и автор сам задал ему имя и тип (`шлюз = Слияние .тип
+  // параллельный`). Авто-слияние тогда не создаётся: иначе рядом встают два
+  // ромба — безымянный от конвертера и авторский. Все живые ветки сходятся в
+  // ромб автора, продолжение идёт от него же. Сам узел приходит из цепочки
+  // (`opts.mergeNode`): следующих сиблингов видит она, а `шлюз` — только детей.
+  const explicitMergeNode = (tag !== 'eventBasedGateway' && openTails.length &&
+      opts && opts.mergeNode) ? opts.mergeNode : null;
+
+  if (explicitMergeNode) {
+    const merge = buildNode(explicitMergeNode, ctx, process, {
+      ...opts, isFirst: false, asExplicitMerge: true,
+    }).head;
+
+    // Пара «открылся/закрылся» читается в одной полосе: ромб автора без своей
+    // `.роль` встаёт в дорожку развилки, как и авто-слияние.
+    if (childValue(explicitMergeNode, 'роль') === null) {
+      moveNodeToLane(merge, fork.laneId, process);
+    }
+
+    for (const tail of openTails) {
+      const flow = addSequenceFlow(tail.node, merge, ctx, opts.container || process);
+      // Пустая ветка идёт от самого шлюза: без переноса подписи на поток
+      // «нижняя» стрелка слияния оставалась безымянной.
+      if (tail.empty && tail.name) flow.name = tail.name;
+    }
+    gatewayTail = merge;
   } else if (openTails.length === 0) {
+    // Все ветки оборвались конечными событиями — продолжения нет вовсе.
     gatewayTail = null;
-  } else if (openTails.length === 1 && openTails[0].node === fork) {
-    // Единственная открытая ветка пустая: продолжение — сам шлюз, догадки нет
-    // и второе слияние не нужно (иначе два ромба подряд).
-    gatewayTail = fork;
-    // Подпись ветки достаётся потоку, который пойдёт от шлюза дальше
-    // (его создаёт вызывающий код).
-    if (openTails[0].empty && openTails[0].name) fork.pendingFlowName = openTails[0].name;
   } else if (tag === 'eventBasedGateway') {
     // Событийный шлюз не сходится: ветки ведут в разные ловящие события, и продолжение идёт от КАЖДОЙ ветки.
     const tailNodes = openTails.map(bt => bt.node);
     gatewayTail = tailNodes[tailNodes.length - 1];
     branchContinuations = tailNodes.slice(0, -1);
-  } else if (openTails.length === 1) {
+  } else if (openTails.length === 1 && openTails[0].node === fork && !implicitExit) {
+    // Единственная ОБЪЯВЛЕННАЯ ветка пустая: продолжение — сам шлюз, догадки нет
+    // и второе слияние не нужно (иначе два ромба подряд).
+    gatewayTail = fork;
+    // Подпись ветки достаётся потоку, который пойдёт от шлюза дальше
+    // (его создаёт вызывающий код).
+    if (openTails[0].empty && openTails[0].name) fork.pendingFlowName = openTails[0].name;
+  } else if (openTails.length === 1 && openTails[0].node !== fork) {
     // Дожила одна ветка — сходиться нечему: вторая оборвалась конечным событием
     // (пустая обходная ветка приходит в сам шлюз и разобрана выше). Ромб с одной
     // входящей стрелкой на картинке читается как вопрос без альтернативы, а
@@ -1339,6 +1395,8 @@ function buildGateway(node, ctx, process, opts) {
     // продолжение, не должно быть несколько «в воздухе». Развилка в разметке —
     // это пара «открылся/закрылся»; ромб не рисуется только там, где сходиться
     // нечему (единственная живая ветка или пустая обходная — разобраны выше).
+    // Шлюз без веток (`implicitExit`) приходит сюда же: пара нужна и у развилки
+    // без альтернатив — её единственный выход ведёт в закрывающий ромб.
     const join = new BpmnFlowNode({
       id: ctx.idGen.next('Gateway'),
       tag,
@@ -1351,17 +1409,9 @@ function buildGateway(node, ctx, process, opts) {
     // Закрывающий шлюз живёт в дорожке РАЗВИЛКИ: пара «открылся/закрылся»
     // должна читаться в одной полосе, и раскладка берёт дорожку из `laneId`.
     // Ветки делят роль по своим путям и общий `laneState` не трогают, поэтому
-    // обычно слияние уже в полосе развилки; перенос ниже — страховка для
+    // обычно слияние уже в полосе развилки; перенос — страховка для
     // контейнеров, где роль разрешилась иначе.
-    if (fork.laneId && join.laneId !== fork.laneId) {
-      const from = process.lanes.find(lane => lane.id === join.laneId);
-      if (from) from.flowNodeRefs = from.flowNodeRefs.filter(id => id !== join.id);
-
-      const to = process.lanes.find(lane => lane.id === fork.laneId);
-      if (to) to.flowNodeRefs.push(join.id);
-
-      join.laneId = fork.laneId;
-    }
+    moveNodeToLane(join, fork.laneId, process);
 
     for (const tail of openTails) {
       const flow = addSequenceFlow(tail.node, join, ctx, opts.container || process);
@@ -1392,11 +1442,18 @@ function buildGateway(node, ctx, process, opts) {
       head: fork,
       tail: after.tails.length ? after.tails[after.tails.length - 1] : gatewayTail,
       branches: [...branchContinuations, ...after.tails.slice(0, -1)],
+      // Ромб автора уже стоит в потоке: цепочка пропускает его в списке сиблингов.
+      mergeConsumed: !!explicitMergeNode,
     };
   }
 
   restoreLaneState(laneState, forkLane);
-  return { head: fork, tail: gatewayTail, branches: branchContinuations };
+  return {
+    head: fork,
+    tail: gatewayTail,
+    branches: branchContinuations,
+    mergeConsumed: !!explicitMergeNode,
+  };
 }
 
 
@@ -1405,6 +1462,41 @@ function buildGateway(node, ctx, process, opts) {
 // объявил, а не «последнего, кого построили».
 function restoreLaneState(laneState, lane) {
   if (laneState && lane) laneState.current = lane;
+}
+
+
+// Перенести узел в другую дорожку. Нужен закрывающему шлюзу: пара
+// «открылся/закрылся» читается в одной полосе, и раскладка берёт дорожку из
+// `laneId`, а не из порядка построения.
+function moveNodeToLane(node, laneId, process) {
+  if (!node || !laneId || node.laneId === laneId) return;
+
+  const from = process.lanes.find(lane => lane.id === node.laneId);
+  if (from) from.flowNodeRefs = from.flowNodeRefs.filter(id => id !== node.id);
+
+  const to = process.lanes.find(lane => lane.id === laneId);
+  if (to && !to.flowNodeRefs.includes(node.id)) to.flowNodeRefs.push(node.id);
+
+  node.laneId = laneId;
+}
+
+
+// `шлюз` без объявленных веток: либо закрывающий ромб (его ставит конвертер
+// или рисует автор — `шлюз = Слияние .тип параллельный`), либо развилка без
+// альтернатив, которая закрывается авто-слиянием (см. buildGateway).
+function isBranchlessGateway(node) {
+  if (!node || node.nodeType !== nodeTypes.MEANING || node.key !== 'шлюз') return false;
+  return !(node.children || []).some(c => c.key === 'ветка');
+}
+
+
+// Позиция следующего узла потока среди сиблингов (-1, если его нет).
+function nextFlowIndex(nodes, from) {
+  for (let i = from + 1; i < nodes.length; i += 1) {
+    if (!isFlowNode(nodes[i]) || nodes[i].key === 'дорожки') continue;
+    return i;
+  }
+  return -1;
 }
 
 
