@@ -32,6 +32,7 @@
     "bpmn_travel_booking",
     "bpmn_travel_booking_2",
     "bpmn_nested_gateway",
-    "bpmn_deep_branch_lane"
+    "bpmn_deep_branch_lane",
+    "bpmn_packed_lane_rows"
   ]
 }

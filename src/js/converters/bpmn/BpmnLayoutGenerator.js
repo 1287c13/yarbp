@@ -376,6 +376,16 @@ export class BpmnLayoutGenerator {
     this.calcEdges(this.repr);
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
+    // Полосы считаются по **свежим** подписям, как и плашки потоков выше.
+    // `pullNodesLeft`/`alignEndEventRight`/`keepMessageCorridors` двигают фигуры
+    // уже после последнего `attachNodeLabels`, и `labelPos` остаётся на старом
+    // месте. Оторванная подпись попадает в пустую полосу и делит её на две:
+    // сдвиг правой части считается по каждой половине отдельно и недожимает
+    // до `columnGap` (`bpmn_packed_lane_rows`: 59 px вместо 24, проверка №11 —
+    // «мёртвая полоса»).
+    this.attachNodeLabels(this.repr);
+    for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+
     this.compactDeadColumns();
 
     // D30: промежуток между дорожками — ровно `2*contentPadding`. `padLaneRows`

@@ -978,9 +978,9 @@ import { recalculateDi } from '../../src/js/converters/bpmn/BpmnDiGenerator.js';
   // Принятые человеком эталоны (`expected/<имя>.bpmn`). В отличие от снимков
   // `golden/*.json` они НЕ переснимаются `--update`: это контракт, его меняют
   // только правкой файла в ревью. Список — `expected/index.json`; сейчас в нём
-  // пять кейсов (`bpmn_autoend`, `bpmn_branch_deadend`, `bpmn_collapsed_lanes`,
-  // `bpmn_ide_example`, `bpmn_travel_booking`), остальные снимки фиксируют
-  // текущее поведение.
+  // семь кейсов (`bpmn_autoend`, `bpmn_branch_deadend`, `bpmn_collapsed_lanes`,
+  // `bpmn_ide_example`, `bpmn_packed_lane_rows`, `bpmn_travel_booking`, `bpmn_travel_booking_2`),
+  // остальные снимки фиксируют текущее поведение.
   let expectedNames = [];
   try {
     expectedNames = (JSON.parse(await fetchText('expected/index.json')).files) || [];
