@@ -390,6 +390,16 @@ BOUNDARY_LABEL_LEFT_TOLERANCE = 5.0
 # ловится с запасом.
 EDGE_LABEL_PROXIMITY_TOLERANCE = 20.0
 
+# Резерв под артефакт сбоку: ширина объекта данных (36) + `visualIndent` (18).
+# Резерв — часть клетки, а не столбца, поэтому фигуры одной колонки расходятся
+# максимум на него. Больше — это уже два разных столбца: в
+# `bpmn_artifacts_placement` «Согласовать заказ» и «Собрать заказ» стоят
+# лесенкой через 74 px, и выравнивать их нечем и не нужно.
+SIDE_ARTIFACT_RESERVE = 36.0 + 18.0
+
+# Допуск на общий центр фигур одного столбца: координаты в DI дробные.
+COLUMN_CENTER_TOLERANCE = 1.0
+
 
 def collapsed_subprocesses(root, elements):
     """id свёрнутых подпроцессов: фигура задачи, подпись внутри рамки.
@@ -592,7 +602,10 @@ def check_layout():
     failed = check_boundary_normals(paths)
     if failed:
         return failed
-    return check_flow_figures(paths)
+    failed = check_flow_figures(paths)
+    if failed:
+        return failed
+    return check_side_artifact_columns(paths)
 
 
 def check_labels(paths):
@@ -2211,6 +2224,113 @@ def check_flow_figures(paths):
 
     if failed:
         print('  FAIL есть стрелки, проходящие сквозь фигуры')
+        return 1
+    return 0
+
+
+def side_artifact_problems(xml):
+    """Владелец бокового артефакта съехал с линии своего столбца: [(описание)].
+
+    Объект данных с `.положение лево/право` стоит СБОКУ от задачи, поэтому его
+    клетка сетки шире на резерв: ширина артефакта (36) + отступ (`visualIndent`,
+    18) = 54 px. Пока резерв попадал в выравнивание подколонки
+    (`realignByLogicalColumns` сводил левые края клеток, а `contentLeft`
+    резерв включает), фигура-владелец оставалась сдвинутой на пол-резерва
+    вправо, а соседи по колонке уезжали к краю клетки: «Выписать билеты» с
+    «Билетом» слева встала на 54 px правее «Напомнить руководителю» и
+    «Вернуть заявку» (`bpmn_travel_booking`).
+
+    `visual_column_problems` такой разъезд не ловит: он считает столбцом пару,
+    у которой центр одной фигуры лежит внутри другой, а 54 px больше половины
+    ширины задачи (50) — пара в проверку не попадает.
+
+    Столбец здесь — фигура из **другой полосы** (ряды не пересекаются), чей
+    интервал x накрывает владельца: у такой пары центры обязаны совпасть.
+    Партнёров нет (одиночная цепочка) — сравнивать не с чем, проверка молчит.
+    """
+    root = ET.fromstring(xml.encode('utf-8'))
+    elements = model_elements(root)
+    rects = di_rects(root)
+    owners = artifact_owners(root)
+
+    def overlaps_x(first, second):
+        return (second[0] < first[0] + first[2] - 0.5 and
+                first[0] < second[0] + second[2] - 0.5)
+
+    def overlaps_y(first, second):
+        return (second[1] < first[1] + first[3] - 0.5 and
+                first[1] < second[1] + second[3] - 0.5)
+
+    # артефакт сбоку: по вертикали он перекрывает владельца, по горизонтали нет;
+    # артефакт над/под фигурой (комментарий над задачей) центрирование не трогает.
+    beside = set()
+    for artifact_id, owner_id in owners.items():
+        artifact, owner = rects.get(artifact_id), rects.get(owner_id)
+        if not artifact or not owner:
+            continue
+        if not overlaps_y(artifact, owner) or overlaps_x(artifact, owner):
+            continue
+        beside.add(owner_id)
+
+    nodes = [(element_id, rect) for element_id, rect in rects.items()
+             if (elements.get(element_id) or ('', ''))[0]
+             and (elements.get(element_id) or ('', ''))[0] not in LAYOUT_SKIP_TAGS
+             and (elements.get(element_id) or ('', ''))[0] not in ARTIFACT_TAGS
+             and (elements.get(element_id) or ('', ''))[0] not in CONTAINER_TAGS]
+
+    problems = []
+    for element_id, rect in nodes:
+        if element_id not in beside:
+            continue
+        center = rect[0] + rect[2] / 2.0
+        for partner_id, partner in nodes:
+            if partner_id == element_id:
+                continue
+            if overlaps_y(rect, partner) or not overlaps_x(rect, partner):
+                continue
+            delta = abs(partner[0] + partner[2] / 2.0 - center)
+            # Разбег в пределах резерва — это один столбец: фигуры стоят друг
+            # на друге по x, но владелец артефакта съехал на пол-резерва.
+            if delta > SIDE_ARTIFACT_RESERVE + 0.5:
+                continue
+            if delta > COLUMN_CENTER_TOLERANCE:
+                problems.append((describe(element_id, elements),
+                                 describe(partner_id, elements), delta))
+    return problems
+
+
+def check_side_artifact_columns(paths):
+    """Проверка №18: боковой артефакт не сдвигает владельца с линии столбца."""
+    print('')
+    print('18. боковой артефакт BPMN не сдвигает фигуру-владельца со столбца')
+
+    failed = 0
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with io.open(path, encoding='utf-8') as handle:
+            xml = (json.load(handle) or {}).get('xml') or ''
+
+        try:
+            problems = side_artifact_problems(xml)
+        except ET.ParseError as error:
+            failed += 1
+            print('  FAIL %s: XML не разбирается (%s)' % (name, error))
+            continue
+
+        if problems:
+            failed += 1
+            print('  FAIL %s: владелец артефакта не на линии столбца (%d):'
+                  % (name, len(problems)))
+            for owner, partner, delta in problems[:5]:
+                print('        %s ↔ %s: центры разошлись на %.1f px'
+                      % (owner, partner, delta))
+            if len(problems) > 5:
+                print('        … и ещё %d' % (len(problems) - 5))
+        else:
+            print('  ok   %s: владельцы артефактов на линии столбца' % name)
+
+    if failed:
+        print('  FAIL есть фигуры, сдвинутые резервом под артефакт')
         return 1
     return 0
 

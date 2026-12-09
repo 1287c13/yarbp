@@ -184,10 +184,22 @@ export class BpmnLayoutGenerator {
    */
   generateForProcess(process) {
     this.branchSlotShift = new Map();
+
+    // Основные проходы идут БЕЗ вертикального сжатия (`pullRowsUp`): оно меняет
+    // геометрию трасс, а `reserveCrossedBands` считает по ним полосы глубины
+    // веток. На `bpmn_lanes_gateway` сжатая геометрия дала лишнюю полосу ветке
+    // конца, и в следующем проходе задача «Зарезервировать» и `EndEvent_1`
+    // вставали в один столбец и накладывались. Полосы считаются по базовой
+    // сетке, а сжатие применяется последним проходом — когда полосы уже не
+    // пересчитываются.
+    this.compactRows = false;
     for (let pass = 0; pass < 3; pass++) {
       this.layoutProcess(process);
       if (!this.reserveCrossedBands()) break;
     }
+
+    this.compactRows = true;
+    this.layoutProcess(process);
   }
 
   layoutProcess(process) {
@@ -373,6 +385,12 @@ export class BpmnLayoutGenerator {
     // содержимого нижней дорожки и всех, что ниже: фигуры едут вместе с рамками
     // (`syncSubprocessContents`), трассы и подписи пересчитываются позже.
     this.compactLaneGaps(process);
+
+    // D32: то же сжатие, но по вертикали и с пределом «то, что стоит выше в
+    // СВОЁМ X-окне» — фигура, линия дорожки, верх пула (см. `pullRowsUp`).
+    // `compactDeadRows` эту полосу не видит: справа от подпроцесса пусто, но по
+    // всей ширине полоса занята его рамкой.
+    if (this.compactRows) this.pullRowsUp(process);
 
     // Финальное сведение «слипшихся» фигур: сжатие по вертикали/горизонтали
     // могло сблизить столбцы на несколько пикселей (проверка №12).
@@ -3260,8 +3278,20 @@ export class BpmnLayoutGenerator {
     for (const [, elems] of byCol) {
       if (elems.length < 2) continue;
 
-      const contentLeft = e => e.x - (e.contentLeft || 0);
-      const target = Math.min(...elems.map(contentLeft));
+      // Ключ выравнивания — положение фигуры в клетке **без бокового резерва**
+      // под артефакт. `contentLeft` этот резерв включает (клетка шире на ширину
+      // артефакта + отступ), и клетка с артефактом становилась «самой левой»:
+      // остальные фигуры подколонки уезжали к её краю, а владелец артефакта
+      // оставался сдвинутым вправо на пол-резерва. Столбец распадался на 54 px.
+      const contentLeft = e =>
+        e.x - (e.contentLeft || 0) + (e.artifactsLeft || 0);
+      // Линию подколонки задают клетки без бокового артефакта: у них
+      // `contentLeft` — это только отступ подписи, и их край и есть центр
+      // столбца. Владелец артефакта подтягивается к этой линии, а не наоборот;
+      // если артефакт есть у всех клеток подколонки — считаем по всем.
+      const plain = elems.filter(e => !e.artifactsLeft && !e.artifactsRight);
+      const pool = plain.length ? plain : elems;
+      const target = Math.min(...pool.map(contentLeft));
 
       for (const e of elems) {
         const dx = target - contentLeft(e);
@@ -3487,6 +3517,256 @@ export class BpmnLayoutGenerator {
         if (spans[k].bottom !== null) spans[k].bottom -= need;
       }
     }
+  }
+
+
+  /**
+   * D32: вертикальный аналог `compactDeadColumns` — сжатие пустых полос по Y
+   * внутри области.
+   *
+   * `compactDeadRows` ищет мёртвую полосу по ВСЕЙ ширине схемы, и полоса справа
+   * от подпроцесса для него не пуста: её перекрывает рамка. Поэтому правый блок
+   * (`bpmn_travel_booking`: «Отправить», «Вернуть», «Напомнить» с концами) стоял
+   * на 265 px ниже, чем нужно, и пул вырастал на высоту рамки. Здесь та же
+   * мёртвая полоса ищется в пределах области — правой части дорожки с рамкой и
+   * каждой следующей дорожки целиком.
+   *
+   * Полоса снимается целком (`regionRowGaps`): всё, что ниже неё, едет вверх
+   * на одну величину, поэтому шаг рядов внутри блока сохраняется. Поштучный
+   * подъём фигур (по пределу «что стоит выше в моём X-окне») на этой схеме
+   * рассыпал ветки: у «Напомнить» выше в её окне пусто, и оно уезжало на верх
+   * дорожки, на место первой ветки.
+   *
+   * Принадлежность дорожке не пересчитывается и из `y` не выводится: она живёт в
+   * `node.laneId` (`collectNodes`), а полосы дорожек и линии разделителей
+   * считаются в `updatePool` уже по НОВОЙ геометрии — по
+   * `contentTop`/`contentBottom` узлов каждой дорожки. Линии бассейна строятся
+   * после сжатия и едут за содержимым, поэтому сдвиг не может оторвать узел от
+   * своей дорожки.
+   *
+   * Двигается только `y` фигуры вместе с её подписью. Рамки подпроцессов, кружки
+   * граничных событий и трассы пересчитываются следом (`attachBoundaryParams`,
+   * `syncSubprocessContents`, `calcEdges`) — так же, как после
+   * `compactDeadColumns`.
+   */
+  pullRowsUp(process) {
+    if (!process || !process.lanes.length) return;
+
+    // Дети подпроцесса стоят в координатах своего контейнера и едут вместе с
+    // рамкой (`syncSubprocessContents`). Кружок граничного события привязан к
+    // грани владельца (`attachBoundaryParams`): его собственный `y` здесь уже
+    // устарел и работал бы препятствием против своего же владельца.
+    const params = [...this.elemParams.values()].filter(p => p.id
+      && !p.p && p.x !== undefined && p.y !== undefined && p.h !== undefined
+      && !(p.node && p.node.tag === 'boundaryEvent'));
+
+    if (params.length < 2) return;
+
+    // Сжимаются не отдельные фигуры, а мёртвые полосы в ОБЛАСТИ. Поштучный
+    // подъём фигуры рассыпает ряд: над ней в её узком X-окне пусто, она уезжает
+    // на верх дорожки и отрывается от своей ветки (в `bpmn_travel_booking`
+    // «Напомнить» вставало на y=0, а «Отправить» — на место первой ветки).
+    // Полоса же снимается целиком: всё, что ниже неё в области, едет вверх на
+    // одну величину, и шаг рядов (высота задачи плюс `visualIndent`) остаётся.
+    //
+    // Область — дорожка. В дорожке с рамкой подпроцесса левее рамки области нет:
+    // там полоса занята самой рамкой, «пусто» только в окне отдельной фигуры, и
+    // подъём оторвал бы стартовое событие от задачи, в которую оно втекает.
+    const wall = this.containerWall(params);
+    const wallRight = wall ? wall.x + (wall.w || 0) : -Infinity;
+    const wallLane = (wall && wall.node && wall.node.laneId) || null;
+
+    // Концы потоков нужны для отсева плашек чужой дорожки (см. `regionRowGaps`).
+    const flowEnds = new Map();
+    const collectFlows = (repr) => {
+      for (const [id, elem] of repr) {
+        if (elem.tag === 'sequenceFlow') flowEnds.set(id, [elem.sourceRef, elem.targetRef]);
+      }
+    };
+    collectFlows(this.repr);
+    for (const sp of this.subprocesses) collectFlows(sp.repr);
+
+    const gaps = [];
+
+    const wallTop = wall ? this.contentTop(wall) : null;
+
+    for (const lane of process.lanes) {
+      const laneId = lane.id || null;
+      const besideWall = laneId === wallLane;
+
+      const region = params.filter((p) => {
+        if (((p.node && p.node.laneId) || null) !== laneId) return false;
+        if (besideWall && p.x < wallRight - 0.5) return false;
+        return true;
+      });
+
+      for (const gap of this.regionRowGaps(region, lane, flowEnds)) {
+        // Справа от рамки контент поднимается только в пределах высоты рамки.
+        // Выше её верха идут полосы других веток: подъём туда переносил конец
+        // «Проверка_1 → EndEvent_2» на полосу задачи, и связь шла сквозь неё
+        // (`bpmn_layout_hard`: 1154 px горизонталь через Activity_3).
+        if (besideWall && wallTop !== null && gap.bottom - gap.shift < wallTop + 0.5) continue;
+        gap.region = region;
+        gaps.push(gap);
+      }
+    }
+
+    // Полосы снимаются снизу вверх: сдвиг нижней не меняет интервалы выше неё, а
+    // проверки препятствий видят уже актуальные координаты.
+    gaps.sort((a, b) => b.bottom - a.bottom);
+
+    for (const gap of gaps) {
+      // Полоса мёртвая только в своей области. Если её занимает чужой контент —
+      // фигура другой дорожки, рамка подпроцесса на своём участке, — сдвигать
+      // нельзя: содержимое уехало бы в чужую полосу (в `bpmn_ide_example` вторая
+      // дорожка поднималась в первую). По X полоса ограничена областью: рамка
+      // слева от правого блока в его полосе не мешает.
+      const busy = params.some(p => gap.region.indexOf(p) < 0
+        && p.x + (p.w || 0) > gap.minX + 0.5 && p.x < gap.maxX - 0.5
+        && this.contentBottom(p) > gap.from + 1e-6
+        && this.contentTop(p) < gap.bottom - 1e-6);
+      if (busy) continue;
+
+      // Сдвиг ОБЩИЙ, не в пределах области: иначе освобождённое место не
+      // исчезает, а переезжает в верх следующей дорожки. В
+      // `bpmn_travel_booking` после сжатия правого блока первой дорожки вторая
+      // получала 199 px пустоты сверху, и пул сохранял прежнюю высоту.
+      for (const p of params) {
+        if (p.y >= gap.bottom - 1e-6) this.shiftParamY(p, -gap.shift);
+      }
+    }
+  }
+
+
+  /**
+   * Самая крупная фигура контейнера — обычно рамка подпроцесса.
+   *
+   * Она задаёт «стену»: фигуры, стоящие с ней в одной полосе (левее её правого
+   * края и не ниже её низа), делят с ней ряд и подниматься не должны. Подъём
+   * отрывал стартовое событие от задачи, в которую оно втекает: поток
+   * разворачивался вверх, его вертикаль ложилась на подпись события, а
+   * `spreadEventLabelsFromStrokes` сдвигал вместе с подписью весь правый край —
+   * и так до потолка цикла (сцена уезжала на 418 px вправо).
+   */
+  containerWall(params) {
+    let wall = null;
+    for (const p of params) {
+      const w = p.w || 0;
+      const h = p.realH || p.h || 0;
+      if (w <= 0 || h <= 0) continue;
+      if (!wall || w * h > (wall.w || 0) * (wall.realH || wall.h || 0)) wall = p;
+    }
+    return wall;
+  }
+
+
+  /**
+   * Кандидаты на снятие мёртвых полос по Y внутри области (дорожки или её части).
+   *
+   * Алгоритм тот же, что у `compactDeadRows`: интервалы контента сливаются,
+   * промежуток шире двух отступов объявляется мёртвым. Отличие — интервалы
+   * собираются только по фигурам ОБЛАСТИ, поэтому полоса, занятая рамкой
+   * подпроцесса слева, мёртвой не считается: справа от рамки в этой полосе пусто,
+   * и правый блок поднимается на её высоту. Занимает ли полосу чужой контент,
+   * проверяет вызывающий (`pullRowsUp`), уже перед самим сдвигом.
+   *
+   * Плашки подписей потоков — препятствие, а не контент: полоса, в которой стоит
+   * плашка, не мёртвая. Трассы не учитываются вовсе, они пересчитываются после
+   * сжатия (`calcEdges`); вместо них — расчётная горизонталь обхода дорожки
+   * (`laneBypassBottom`), как в `compactDeadRows`.
+   *
+   * Возвращает список `{ from, bottom, shift }`: снять полосу `from..bottom`,
+   * сдвинув всё, что ниже, на `shift`.
+   */
+  regionRowGaps(region, lane, flowEnds) {
+    if (region.length < 2) return [];
+
+    // Порог «мёртвой полосы» — два отступа. Зазор в один-два отступа схема держит
+    // сама: у фигуры с подписью снизу (`contentBottom` включает её резерв) до
+    // следующего ряда выходит 25 px, и снятие такого зазора до `visualIndent`
+    // сдвигало готовые блоки на 7–15 px, ломая принятые эталоны (`bpmn_ide_example`,
+    // `bpmn_branches_artifacts`), хотя пустых полос там нет.
+    const limit = 2 * LAYOUT.visualIndent;
+
+    let minX = Infinity, maxX = -Infinity;
+    for (const p of region) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x + (p.w || 0));
+    }
+
+    const intervals = region.map(p => [this.contentTop(p), this.contentBottom(p)]);
+
+    const laneId = (lane && lane.id) || null;
+    const laneOfRef = (ref) => {
+      const p = this.elemParams.get(ref);
+      return p && p.node ? (p.node.laneId || null) : null;
+    };
+
+    // Плашки подписей потоков — препятствие, а не контент. Плашка стоит над
+    // своей трассой и после сжатия пересчитывается заново (`calcEdges`), но
+    // полоса, в которой она стоит сейчас, не мёртвая: снятие зазора «плашка →
+    // фигура» сдвигало весь нижний блок и меняло принятые эталоны на 7 px
+    // (`bpmn_ide_example`), а пустых полос там нет.
+    const labels = [];
+    for (const [edgeId, edge] of this.edgesParams) {
+      const label = edge && edge.labelBox;
+      if (!label) continue;
+      if (label.x + (label.width || 0) <= minX + 0.5) continue;   // левее области
+      if (label.x >= maxX - 0.5) continue;                        // правее области
+      // Плашка принадлежит потоку СВОЕЙ дорожки: подпись соседней дорожки иначе
+      // становится «контентом» области, и снятие зазора над ней уводит содержимое
+      // вверх, в полосу соседа.
+      const ends = flowEnds && flowEnds.get(edgeId);
+      if (ends && laneId
+        && laneOfRef(ends[0]) !== laneId && laneOfRef(ends[1]) !== laneId) continue;
+      labels.push([label.y, label.y + (label.height || 0)]);
+    }
+
+    if (lane && lane.id) {
+      const bottom = this.laneBypassBottom(lane);
+      if (bottom > 0) intervals.push([bottom, bottom]);
+    }
+
+    intervals.sort((a, b) => a[0] - b[0]);
+
+    const merged = [];
+    for (const interval of intervals) {
+      const last = merged[merged.length - 1];
+      if (last && interval[0] <= last[1] + 1e-6) {
+        last[1] = Math.max(last[1], interval[1]);
+      } else {
+        merged.push([interval[0], interval[1]]);
+      }
+    }
+
+    const found = [];
+    for (let i = 0; i < merged.length - 1; i++) {
+      const top = merged[i][1];
+      const bottom = merged[i + 1][0];
+      const width = bottom - top;
+      if (width <= limit + 1e-6) continue;
+      const shift = width - limit;
+      if (shift <= 0.5) continue;
+      // Полоса, из которой уезжает контент, не должна задевать плашку подписи.
+      const from = bottom - shift;
+      if (labels.some(l => l[1] > from + 1e-6 && l[0] < bottom - 1e-6)) continue;
+      found.push({ from, bottom, width, shift, minX, maxX });
+    }
+    return found;
+  }
+
+
+  /**
+   * Сдвиг фигуры по вертикали вместе с её подписью.
+   *
+   * Подпись — отдельное поле (`labelPos`), и без этого сдвига `contentTop` и
+   * `contentBottom` возвращали бы её старую рамку: следующий раунд считал бы
+   * фигуру «всё ещё ниже» и не пускал цепочку вверх.
+   */
+  shiftParamY(p, dy) {
+    p.y += dy;
+    const label = p.node && p.node.labelPos;
+    if (label && label.width) label.y += dy;
   }
 
 
