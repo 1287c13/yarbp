@@ -403,6 +403,19 @@ export class BpmnLayoutGenerator {
     this.clearBoundaryLabelColumns(this.repr);
     for (const sp of this.subprocesses) this.clearBoundaryLabelColumns(sp.repr);
 
+    // D41: ветки дорожки, разведённые по X, делят полосу, а не строят лестницу
+    // (см. `packLaneRows`). Пасс идёт ДО расчёта трасс и до пересчёта граничных
+    // событий: всё, что зависит от `y`, считается ниже по новой геометрии, а
+    // трассы строит прежний `calcEdges` — обходных звеньев пасс не добавляет.
+    // Освободившийся зазор закрывается сразу, но только по СВЕЖИМ подписям:
+    // `compactLaneGaps` меряет `contentTop`/`contentBottom`, а в них входит
+    // рамка подписи.
+    if (this.compactRows && this.packLaneRows(process)) {
+      this.attachNodeLabels(this.repr);
+      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+      this.compactLaneGaps(process);
+    }
+
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
     // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
     // отдельное поле, которое иначе осталось бы на старом месте.
@@ -3928,6 +3941,183 @@ export class BpmnLayoutGenerator {
     // `compactLaneGaps` возвращает его к `2*contentPadding` сдвигом их
     // содержимого (и всех, что ниже), поэтому пул не остаётся с пустой полосой.
     if (leadingShift) this.compactLaneGaps(process);
+  }
+
+
+  /**
+   * D41: ветки дорожки, разведённые по X, делят полосу, а не строят лестницу.
+   *
+   * Ряд сетки задан парой (дорожка, номер ветки) — `r = (lane-1)*B + branch`
+   * (`calcElementGridParams`), — и ветка получает свой ряд независимо от того,
+   * где стоят её столбцы. Поэтому дорожка из трёх веток всегда выше, чем нужно:
+   * даже когда ветки разведены по X и в одном ряду не мешают друг другу, между
+   * их рядами остаются пустые полосы по 18 px (шаг рядов). `pullRowsUp` эту
+   * полосу не видит: он снимает МЁРТВЫЕ полосы — промежутки шире
+   * `2*visualIndent`, — а здесь промежуток нормальный, лишний не промежуток, а
+   * сам ряд.
+   *
+   * Схема, на которой это видно (три дорожки, шлюз `1` → шлюз `2` → шлюз `5`):
+   * задачи «2» и «3» стоят на x 578..802 над шлюзом «6», задача «4» — на
+   * x 1202..1302, окна не пересекаются, а дорожка «3» держит три ряда вместо
+   * двух. Цель — чтобы «2» и «3» встали на уровень «4».
+   *
+   * Перенос разрешён только в ПЕРВУЮ полосу дорожки и только из СОСЕДНЕГО ряда.
+   * Первая полоса — ряд, с которого дорожка начинается (ряд её первой ветки);
+   * ниже идут ветки, ответвлённые от шлюзов этой же дорожки, и перенос туда
+   * ставит продолжение ветки на ряд соседней — то самое, из-за чего поштучный
+   * подъём в `pullRowsUp` рассыпал `bpmn_travel_booking`. Через промежуточные
+   * ряды — тем более нельзя: в `bpmn_ide_example` конец `e8` уезжал из пятого
+   * ряда в первый (между ними ещё три ряда фигур), поток «g4 → e8» шёл
+   * вертикалью через всю дорожку, а правый край схемы разъезжался на 102 px.
+   *
+   * Второй перенос за проход тоже запрещён — ряд переносится только соседу
+   * первой полосы: в этой схеме задача «1» (x 380..480) по X свободна ровно так
+   * же, как «2» и «3», но её ряд остаётся своим — дорожка не сжимается в одну
+   * строку.
+   *
+   * Ряд переносится ЦЕЛИКОМ и только по Y — на разницу центров фигур, поэтому
+   * форма ветки и её подпись сохраняются. Вместе с рядом переезжает номер ряда
+   * (`r`): маршрутизатор считает «один ряд» синонимом «одна высота»
+   * (`source.r === target.r` → прямой отрезок, `flow.name && source.r === p.r` →
+   * плашка над своим рядом), и без переноса поток внутри слипшейся полосы шёл бы
+   * ступенькой.
+   *
+   * Сдвиг ОБЩИЙ: вместе с рядом вверх едет всё, что ниже него, — иначе
+   * освободившееся место не исчезает, а переезжает в низ дорожки (то же решение,
+   * что в `pullRowsUp`). Полосы дорожек и высоту пула пересчитывает `updatePool`
+   * по фактическому контенту, освободившийся зазор закрывает `compactLaneGaps`.
+   *
+   * Пасс идёт ДО `calcEdges`: трассы строятся уже по новой геометрии. Тот же
+   * перенос ПОСЛЕ расчёта трасс рвёт стрелки — `waypoints` остаются на старых
+   * рядах, и поток идёт сквозь фигуру (проверка №17).
+   */
+  packLaneRows(process) {
+    if (!process || !process.lanes.length) return false;
+
+    // Дети подпроцесса стоят в координатах своего контейнера и едут вместе с
+    // рамкой (`syncSubprocessContents`); кружок граничного события привязан к
+    // грани владельца (`attachBoundaryParams`), и его `y` здесь уже устарел.
+    const params = [...this.elemParams.values()].filter(p => p.id
+      && !p.p && !p.spec && p.x !== undefined && p.y !== undefined
+      && p.h !== undefined
+      && !(p.node && p.node.tag === 'boundaryEvent'));
+    if (params.length < 2) return false;
+
+    // X-окно фигуры: сама фигура, резервы под артефакты и подписи. Подписи
+    // переставляются после пасса, поэтому рамка подписи берётся по ширине
+    // текста, а не по текущему `labelPos`, — та же причина, что в
+    // `compactDeadColumns`.
+    const windowOf = (p) => {
+      let left = p.x - (p.artifactsLeft || 0);
+      let right = p.x + (p.w || 0) + (p.artifactsRight || 0);
+      const textW = p.node ? this.labelWidth(p.node) : 0;
+      if (textW > 0) {
+        const center = p.x + (p.w || 0) / 2;
+        left = Math.min(left, center - textW / 2);
+        right = Math.max(right, center + textW / 2);
+      }
+      const label = p.node && p.node.labelPos;
+      if (label && label.width) {
+        left = Math.min(left, label.x);
+        right = Math.max(right, label.x + label.width);
+      }
+      return [left, right];
+    };
+
+    // Ряды собираются по `r`: шлюз (50×50) и задача (100×80) одной ветки стоят в
+    // одном ряду, но их `y` и `contentTop` разные, и по геометрии их не слить.
+    const byLane = new Map();
+    for (const lane of process.lanes) byLane.set(lane.id || null, new Map());
+    for (const p of params) {
+      const laneId = (p.node && p.node.laneId) || null;
+      const rowsOfLane = byLane.get(laneId);
+      if (!rowsOfLane) continue;
+      const key = p.r === undefined ? 'y' + Math.round(p.y) : p.r;
+      if (!rowsOfLane.has(key)) rowsOfLane.set(key, { laneId, items: [] });
+      rowsOfLane.get(key).items.push(p);
+    }
+
+    const rows = [];
+    for (const rowsOfLane of byLane.values()) {
+      for (const row of rowsOfLane.values()) rows.push(row);
+    }
+
+    const measure = (row) => {
+      row.top = Infinity;
+      row.center = 0;
+      row.windows = [];
+      for (const p of row.items) {
+        row.top = Math.min(row.top, this.contentTop(p));
+        row.windows.push(windowOf(p));
+        // Центр ФИГУРЫ, а не полосы контента: в сетке все фигуры ряда стоят на
+        // одной оси, а `contentTop`/`contentBottom` включают резерв под чужую
+        // подпись — совмещение по ним сдвигало фигуру на высоту чужой подписи.
+        row.center += p.y + (p.realH || p.h || 0) / 2;
+      }
+      row.center /= row.items.length;
+    };
+    for (const row of rows) measure(row);
+    if (rows.length < 2) return false;
+
+    // Ряд встаёт в чужую полосу только с тем же зазором, что между столбцами:
+    // иначе две ветки встанут вплотную друг к другу.
+    const clearance = LAYOUT.columnGap;
+    let changed = false;
+
+    // Дорожки идут сверху вниз, ряды внутри — тоже: общий сдвиг меняет
+    // координаты всех нижних, поэтому замер повторяется после каждого переноса.
+    for (const lane of process.lanes) {
+      const laneId = lane.id || null;
+      const laneRows = rows.filter(r => r.laneId === laneId)
+        .sort((a, b) => a.top - b.top);
+
+      let first = null;
+      laneRows.forEach((row, idx) => {
+        if (!first) {
+          first = {
+            idx,
+            r: row.items[0].r,
+            center: row.center,
+            windows: row.windows.slice(),
+          };
+          return;
+        }
+
+        // Перенос — только в соседнюю полосу: между первой полосой дорожки и
+        // рядом должен стоять ровно один ряд. Через промежуточный ряд переносить
+        // нельзя (см. шапку метода), а второй перенос за проход означал бы, что
+        // ряд встал уже не к соседу первой ветки, а к чужой полосе.
+        if (idx !== first.idx + 1) return;
+
+        const disjoint = first.windows.every(w1 => row.windows.every(w2 =>
+          w1[1] + clearance <= w2[0] + 1e-6 || w2[1] + clearance <= w1[0] + 1e-6));
+        if (!disjoint) return;
+
+        const dy = first.center - row.center;
+        const from = row.top;
+        if (Math.abs(dy) > 0.5) {
+          // Сдвиг ОБЩИЙ: иначе освободившееся место не исчезает, а переезжает в
+          // низ дорожки и пул сохраняет прежнюю высоту.
+          for (const p of params) {
+            if (this.contentTop(p) >= from - 0.5) this.shiftParamY(p, dy);
+          }
+          for (const other of rows) {
+            if (other.top >= from - 0.5) measure(other);
+          }
+          changed = true;
+        }
+
+        // Номер ряда переезжает вместе с рядом: маршрутизатор считает «один ряд»
+        // синонимом «одна высота» (`source.r === target.r` → прямой отрезок,
+        // `flow.name && source.r === p.r` → плашка над своим рядом).
+        if (first.r !== undefined) {
+          for (const p of row.items) p.r = first.r;
+        }
+        first.windows.push(...row.windows);
+      });
+    }
+
+    return changed;
   }
 
 
