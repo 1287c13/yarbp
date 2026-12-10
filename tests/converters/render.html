@@ -58,7 +58,15 @@
   }
 
   try {
-    const code = await (await fetch(srcPath + '?t=' + Date.now())).text();
+    const response = await fetch(srcPath + '?t=' + Date.now());
+    const code = await response.text();
+    // Ответ 404 — это HTML-страница сервера, а не разметка: конвертер из неё
+    // сделает пустую схему, и «RENDER FAIL» соврёт про причину.
+    if (!response.ok) {
+      say('SRC FAIL ' + response.status + ' ' + srcPath);
+      finish('RENDER FAIL');
+      throw new Error('src');
+    }
 
     const lexer = new YarbpLexer();
     lexer.setInitialState(code);

@@ -302,7 +302,13 @@ OVERLAP_EPS = 0.5
 
 
 def container_of(element_id, rect, rects, elements):
-    """Ближайший подпроцесс, внутри которого лежит узел ('' — уровень процесса)."""
+    """Ближайшая рамка-контейнер, внутри которой лежит узел ('' — уровень процесса).
+
+    Контейнеры — не только `subProcess`: транзакция и ad-hoc подпроцесс тоже
+    рамки (`CONTAINER_TAGS`). Пока здесь стоял один тег, содержимое транзакции
+    считалось узлами уровня процесса и «наложением» на собственную рамку —
+    проверка №2 ругалась на корректную схему.
+    """
     x, y, width, height = rect
     cx, cy = x + width / 2.0, y + height / 2.0
 
@@ -310,7 +316,7 @@ def container_of(element_id, rect, rects, elements):
     for other_id, other in rects.items():
         if other_id == element_id:
             continue
-        if (elements.get(other_id) or ('', ''))[0] != 'subProcess':
+        if (elements.get(other_id) or ('', ''))[0] not in CONTAINER_TAGS:
             continue
         ox, oy, ow, oh = other
         # Контейнер не может лежать ВНУТРИ узла: у рамки подпроцесса с вложенным
@@ -336,6 +342,15 @@ def overlap_area(first, second):
     if dx <= 0.5 or dy <= 0.5:
         return 0.0
     return dx * dy
+
+
+def rect_contains(outer, inner):
+    """`inner` целиком лежит в `outer` (допуск — как у наложений)."""
+    ox, oy, ow, oh = outer
+    ix, iy, iw, ih = inner
+    return (ix >= ox - OVERLAP_EPS and iy >= oy - OVERLAP_EPS
+            and ix + iw <= ox + ow + OVERLAP_EPS
+            and iy + ih <= oy + oh + OVERLAP_EPS)
 
 
 # Теги, у которых подпись рисуется внутри фигуры: у событий — под кружком,
@@ -441,7 +456,7 @@ def collapsed_subprocesses(root, elements):
         element_id = shape.get('bpmnElement')
         if not element_id:
             continue
-        if (elements.get(element_id) or ('', ''))[0] != 'subProcess':
+        if (elements.get(element_id) or ('', ''))[0] not in CONTAINER_TAGS:
             continue
         if shape.get('isExpanded') != 'true':
             collapsed.add(element_id)
@@ -766,9 +781,17 @@ def artifact_problems(xml):
                     break
 
         for node_id, node_rect in nodes:
-            if overlap_area(rect, node_rect) > 0:
-                problems.append((describe(element_id, elements),
-                                 'накладывается на %s' % describe(node_id, elements)))
+            if overlap_area(rect, node_rect) <= 0:
+                continue
+            # Рамка-контейнер, внутри которой артефакт и стоит, препятствием не
+            # является: объект данных задачи внутри транзакции лежит в её рамке
+            # по построению. Артефакт, заехавший в ЧУЖУЮ рамку, ловится дальше —
+            # он пересекается и с фигурами внутри неё.
+            if (elements.get(node_id) or ('', ''))[0] in CONTAINER_TAGS \
+                    and rect_contains(node_rect, rect):
+                continue
+            problems.append((describe(element_id, elements),
+                             'накладывается на %s' % describe(node_id, elements)))
 
         for other_id, other_rect in artifacts:
             if other_id <= element_id:
@@ -918,8 +941,9 @@ def edge_label_problems(xml):
     rects = di_rects(root)
 
     # Контейнер-подпроцесс — не препятствие: его внутренние фигуры проверяются
-    # отдельно, а пустая часть рамки подписи не мешает.
-    obstacles = FRAME_TAGS + ('subProcess',)
+    # отдельно, а пустая часть рамки подписи не мешает. Транзакция и ad-hoc —
+    # такие же рамки (CONTAINER_TAGS).
+    obstacles = FRAME_TAGS + CONTAINER_TAGS
     nodes = [(element_id, rect) for element_id, rect in rects.items()
              if (elements.get(element_id) or ('', ''))[0]
              and (elements.get(element_id) or ('', ''))[0] not in obstacles]

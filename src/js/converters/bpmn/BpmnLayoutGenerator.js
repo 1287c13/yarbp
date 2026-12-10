@@ -1860,18 +1860,30 @@ export class BpmnLayoutGenerator {
     };
 
     if (!clearOfStrokes(x)) {
-      let rightX = x;
-      let leftX = x;
+      // Свободное место ищем РЯДОМ с кружком и только внутри ряда (`left..right`):
+      // подпись, улетевшая на пол-схемы, читается как подпись ЧУЖОГО события.
+      // Пока брался глобальный максимум по вертикалям чужих потоков, три подписи
+      // событий транзакции собрались у правого края пула и легли друг на друга
+      // (D45), а рамка подпроцесса не могла за ними угнаться — она считается по
+      // уже поставленным подписям.
+      const candidates = [];
       for (const stroke of strokes) {
-        rightX = Math.max(rightX, stroke.x + stroke.width + LAYOUT.visualIndent);
-        leftX = Math.min(leftX, stroke.x - LAYOUT.visualIndent - size.width);
+        candidates.push(stroke.x + stroke.width + LAYOUT.visualIndent);
+        candidates.push(stroke.x - LAYOUT.visualIndent - size.width);
       }
-      if (clearOfStrokes(rightX)) {
-        x = rightX;
-      } else if (clearOfStrokes(leftX)) {
-        x = leftX;
-      } else {
-        x = rightX;
+      const inRow = (candidate) =>
+        (!Number.isFinite(left) || candidate >= left - 0.5) &&
+        (!Number.isFinite(right) || candidate + size.width <= right + 0.5);
+      const byDistance = (a, b) => Math.abs(a - centered) - Math.abs(b - centered);
+      const near = candidates.filter(inRow).sort(byDistance);
+      const free = near.find(clearOfStrokes);
+      if (free !== undefined) {
+        x = free;
+      } else if (near.length) {
+        // Рядом свободного места нет — подпись остаётся максимально близко:
+        // пересечение со штрихом видно и лечится раскладкой, «подпись без
+        // события» — нет.
+        x = near[0];
       }
     }
 
@@ -5000,7 +5012,16 @@ export class BpmnLayoutGenerator {
     }
     if (!content.length) return;
 
-    const right  = Math.max(...content.map(p => p.x + (p.w || 0)));
+    let right  = Math.max(...content.map(p => p.x + (p.w || 0)));
+    // Подпись события шире кружка и свисает под ним: рамка обязана накрыть и её.
+    // Пока считались только фигуры, `eventLabelBounds` зажимал подпись контуром,
+    // свободного места рядом не оставалось, и текст уезжал в чужой столбец —
+    // три подписи событий транзакции собрались у правого края пула и наложились
+    // друг на друга (D45). Рамка под них и растягивается.
+    for (const p of content) {
+      const label = p.node && p.node.labelPos;
+      if (label && label.width) right = Math.max(right, label.x + label.width);
+    }
     const bottom = Math.max(...content.map(p => p.y + (p.realH || p.h || 0)));
 
     const needW = right - parent.x + LAYOUT.subProcessPaddingRight;

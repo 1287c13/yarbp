@@ -18,6 +18,7 @@ description: Пишет и проверяет схемы BPMN 2.0 на разм�
 | синтаксис для пользователя | `converters.md`, раздел BPMN |
 | **полнота языка относительно bpmn-js** | `skills/yarbp-bpmn/COVERAGE.md` |
 | **приёмка языка** | `tests/converters/cases/bpmn_full_language.yarbp` |
+| **приёмка «как в жизни»** (пулы, сообщения, транзакция) | `tests/converters/cases/bpmn_procurement.yarbp` |
 | словари конвертера | `src/js/converters/shared/bpmnModel/definitions.js` |
 | семантика сборки (цепочки, ветки, слияния) | `src/js/converters/shared/bpmnModel/buildModel.js` |
 | автораскладка и ограничения | `src/js/converters/bpmn/README.md` |
@@ -347,12 +348,21 @@ description: Пишет и проверяет схемы BPMN 2.0 на разм�
 нарисоваться в bpmn-js (пустой холст, битая ссылка, дубль id). `render.py`
 отвечает ровно на это, а «красиво / не красиво» человек решает по `--png`.
 
+Даже без golden раскладку нового документа можно прогнать машинно: добавьте имя
+в `tests/converters/cases.json`, `run_tests.py --update` (снимок), обычный
+прогон (19 проверок), затем уберите имя и снимок — так искали дефекты B-21 на
+`bpmn_procurement`, который в `cases.json` не входит.
+
 ```powershell
 python tests/converters/render.py bpmn_returns
-python tests/converters/render.py bpmn_returns --png tests/converters/_render.png
+python tests/converters/render.py bpmn_procurement --png tests/converters/_render.png
 python tests/converters/render.py --src tests/converters/cases/мое.yarbp   # документ ещё не кейс
 python tests/converters/render.py bpmn_returns --page _dbg.html            # внутренности раскладки
 ```
+
+`--src` принимает и путь от корня репозитория (`yarbp/tests/converters/...`),
+и от корня рабочей копии (`tests/converters/...`), и относительный к
+`tests/converters` (`cases/...`).
 
 Читается так: `WARNINGS 0` — разметка чистая, `IMPORT OK` — bpmn-js документ
 принял, `RENDER OK` — холст построен. `WARN …` / `IMPORT FAIL` / `RENDER WARN`
@@ -371,5 +381,5 @@ python tests/converters/render.py bpmn_returns --page _dbg.html            # в�
 | схема принята | фиксируем как тест: `tests/converters/cases/bpmn_<тема>.yarbp`, имя в `tests/converters/cases.json`, `python tests/converters/run_tests.py --update`, затем обычный прогон без `--update` |
 
 Обычный прогон печатает число проверок сам; ориентир — `ВСЁ ЗЕЛЁНОЕ
-(проверок: 365)` и `РЕНДЕР ЧИСТЫЙ` у `render.py`.
+(проверок: 367)` и `РЕНДЕР ЧИСТЫЙ` у `render.py`.
 

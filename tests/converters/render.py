@@ -91,14 +91,21 @@ def page_relative(path):
     """Путь разметки в вид, который поймёт `fetch` со страницы теста.
 
     Принимается и «от корня репозитория» (`yarbp/tests/converters/cases/x.yarbp`),
-    и абсолютный путь, и уже относительный к tests/converters.
+    и от корня рабочей копии (`tests/converters/cases/x.yarbp`), и абсолютный
+    путь, и уже относительный к `tests/converters` (`cases/x.yarbp`).
+
+    Путь отдаётся странице `render.html`, а она лежит в `tests/converters/`:
+    лишний префикс превращается в `/tests/converters/tests/converters/...`, сервер
+    отдаёт 404, и страница рисует пустую схему — «RENDER FAIL» не по адресу.
     """
     path = path.replace('\\', '/')
     if os.path.isabs(path):
         return os.path.relpath(path, HERE).replace('\\', '/')
-    prefix = '%s/tests/converters/' % os.path.basename(rt.ROOT)
-    if path.startswith(prefix):
-        return path[len(prefix):]
+    for prefix in ('%s/tests/converters/' % os.path.basename(rt.ROOT),
+                   'tests/converters/',
+                   './'):
+        if path.startswith(prefix):
+            return path[len(prefix):]
     return path
 
 

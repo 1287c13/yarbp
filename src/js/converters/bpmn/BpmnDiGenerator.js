@@ -883,6 +883,24 @@ function fixBoundaryBounds(process) {
 
 const BLACKBOX_POOL_HEIGHT = 80;
 
+
+/**
+ * Нижняя граница пула с учётом артефактов, которые висят ПОД ним.
+ *
+ * База данных ставится на 30 px ниже рамки пула (`dataStoreBelow`), и следующий
+ * пул стека вставал ровно на `poolStackGap` от рамки — база верхнего процесса
+ * оказывалась поверх задачи нижнего («Закупка по заявке»: «SQL» на «Проверить
+ * наличие»).
+ */
+function processBottom(process) {
+  let bottom = process.bounds.y + process.bounds.height;
+  for (const ref of process.dataStores || []) {
+    if (ref.bounds) bottom = Math.max(bottom, ref.bounds.y + ref.bounds.height);
+  }
+  return bottom;
+}
+
+
 function stackProcesses(model) {
   let y = 0;
   for (const process of model.processes) {
@@ -899,7 +917,7 @@ function stackProcesses(model) {
         shiftProcessTextAnnotations(model, process, 0, dy);
       }
     }
-    y = process.bounds.y + process.bounds.height + LAYOUT.poolStackGap;
+    y = processBottom(process) + LAYOUT.poolStackGap;
   }
 
   // Пулы-чёрные-ящики — под процессами, шириной с самый широкий пул: внутри
@@ -1049,11 +1067,22 @@ function shiftProcessBy(process, dx, dy) {
     if (flow.waypoints) {
       flow.waypoints = flow.waypoints.map(([x, y2]) => [x + dx, y2 + dy]);
     }
+    // Подпись потока («да»/«нет» ветки) — такая же геометрия, как фигура:
+    // без сдвига она остаётся в координатах раскладки и уезжает в первый пул,
+    // когда этот пул встаёт ниже по стеку (D45).
+    if (flow.labelPos) {
+      flow.labelPos.x += dx;
+      flow.labelPos.y += dy;
+    }
   }
   for (const node of allNodes) {
     for (const flow of node.sequenceFlows || []) {
       if (flow.waypoints) {
         flow.waypoints = flow.waypoints.map(([x, y2]) => [x + dx, y2 + dy]);
+      }
+      if (flow.labelPos) {
+        flow.labelPos.x += dx;
+        flow.labelPos.y += dy;
       }
     }
   }
