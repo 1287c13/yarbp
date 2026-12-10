@@ -7,13 +7,15 @@ Windows.
 
 ```powershell
 python tests/run_all.py
-python tests/run_all.py --suite converters
+python tests/bpmn_golden.py
 python tests/run_all.py --list
 python tests/run_all.py --json report.json --junit report.xml
 ```
 
-`run_all.py` — 13 наборов. Раннеры самостоятельные; `--` передаёт аргументы
+`run_all.py` — 12 наборов. Раннеры самостоятельные; `--` передаёт аргументы
 выбранному набору. Общая обвязка браузерных проверок — `tests/_harness.py`.
+BPMN проверяется отдельно: `tests/bpmn_golden.py` — побуквенная сверка XML
+на шести кейсах из `notes/cases/bpmn-golden` (в `run_all.py` не входит).
 
 | Папка | Что проверяет |
 | --- | --- |
@@ -23,7 +25,6 @@ python tests/run_all.py --json report.json --junit report.xml
 | `files/` | `localStorage`, экспорт/импорт, сохранность файлов |
 | `features/` | подстановки, код-блоки, значение с новой строки, UI-рантайм |
 | `autocomplete/` | сценарии контекстных подсказок; побуквенный ввод BPMN и тяжёлый рендер по тикеру |
-| `converters/` | smoke всех конвертеров, golden BPMN и проверки раскладки |
 | `flexforms/` | ИР формы ТСД, браузерный дым, авторизация, старый синтаксис |
 | `openapi2yarbp/` | импорт OpenAPI → разметка |
 | `schema2yarbp/` | импорт JSON Schema → разметка |
@@ -31,7 +32,8 @@ python tests/run_all.py --json report.json --junit report.xml
 | `ui-parity/` | UI-форма против эталона `notes/design/target.html` |
 | `perf/` | startup и пайплайн `updateViews`, baseline и порог регрессии |
 
-Контракт golden и проверки раскладки — [`converters/README.md`](converters/README.md).
+Побуквенная сверка BPMN — `bpmn_golden.py`: рендер XML и сравнение с эталоном
+из `notes/cases/bpmn-golden` символ в символ.
 Методика производительности — [`perf/README.md`](perf/README.md).
 
 `structure` проверяет, что каждый конвертер есть в `CONVERTER_DEFINITIONS` и

@@ -1,8 +1,8 @@
 import { sizeFor, LABEL_CHAR_WIDTH } from '../shared/bpmnModel/definitions.js';
 import { LAYOUT } from './layoutConfig.js';
 
-// Поля подписи внутри задачи: столько же, сколько проверяет раскладка
-// (`LABEL_MIN_MARGIN` в tests/converters/run_tests.py). Ширина переноса —
+// Поля подписи внутри задачи: эталонные координаты — в кейсах
+// `notes/cases/bpmn-golden/` (сверка `tests/bpmn_golden.py`). Ширина переноса —
 // `width - 2 * TASK_LABEL_PADDING`, высота — строки × строка + столько же.
 const TASK_LABEL_PADDING = 8;
 

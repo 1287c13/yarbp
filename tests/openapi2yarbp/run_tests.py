@@ -4,13 +4,13 @@
 Проверяется три вещи:
 
 1. инструмент собирает разметку из спецификации и она не «съехала» — сверка с
-   закоммиченным кейсом `tests/converters/cases/openapi_imported.yarbp`;
+   закоммиченным кейсом `imported.yarbp`;
 2. неподдерживаемое не теряется молча: parameters, тело ответа, oneOf и прочее
    попадают в stderr предупреждениями;
 3. пустая спецификация даёт код 2 и понятное сообщение.
 
-Вторую половину круга (ЯРБП → OpenAPI → сверка с `spec.json`) проверяет
-браузерный набор `tests/converters` — там настоящий конвертер редактора.
+Вторая половина круга (ЯРБП → OpenAPI → сверка с `spec.json`) идёт через
+конвертер редактора в приложении: браузерного набора для конвертеров больше нет.
 
 Запуск: python yarbp/tests/openapi2yarbp/run_tests.py
 """
@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))      # .../yarbp
 TOOL = os.path.join(ROOT, 'tools', 'openapi2yarbp.py')
 SPEC = os.path.join(HERE, 'spec.json')
-CASE = os.path.join(ROOT, 'tests', 'converters', 'cases', 'openapi_imported.yarbp')
+CASE = os.path.join(HERE, 'imported.yarbp')
 
 
 def prepare_stdout():

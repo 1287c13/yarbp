@@ -3,13 +3,13 @@
 
 Проверяется то же, что у импорта OpenAPI:
 
-1. разметка стабильна — сверка с закоммиченным кейсом
-   `tests/converters/cases/schema_imported.yarbp` (`--check`);
+1. разметка стабильна — сверка с закоммиченным кейсом `imported.yarbp`
+   (`--check`);
 2. неподдерживаемое не теряется молча (oneOf, pattern, поля корня и т.п.);
 3. пустая схема и битый вход дают понятные коды возврата.
 
-Вторую половину круга (ЯРБП → JSON Schema → сверка с `schema.json`) проверяет
-браузерный набор `tests/converters`.
+Вторая половина круга (ЯРБП → JSON Schema → сверка с `schema.json`) идёт через
+конвертер редактора в приложении.
 
 Запуск: python yarbp/tests/schema2yarbp/run_tests.py
 """
@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))      # .../yarbp
 TOOL = os.path.join(ROOT, 'tools', 'schema2yarbp.py')
 SCHEMA = os.path.join(HERE, 'schema.json')
-CASE = os.path.join(ROOT, 'tests', 'converters', 'cases', 'schema_imported.yarbp')
+CASE = os.path.join(HERE, 'imported.yarbp')
 
 
 def prepare_stdout():

@@ -8,7 +8,7 @@
   - правила на синтетических примерах (lint.html), включая пустые строки
     между объектами (`style/object-gap`) и отступы по вложенности AST
     (`style/indent`);
-  - весь корпус notes/cases, tests/converters/cases, notes/examples:
+  - весь корпус notes/cases, notes/examples:
     ни одной ошибки, формат безопасен и идемпотентен;
   - CLI (позже в этом файле).
 """
@@ -79,8 +79,7 @@ def corpus_files(temp_dir):
             files.append((case_id + '.yarbp', split_case(read_text(path))))
 
     for folder, suffix in (
-            (os.path.join(ROOT, 'tests', 'converters', 'cases'), '.yarbp'),
-            (os.path.join(ROOT, 'notes', 'examples'), '.yarbp')):
+            (os.path.join(ROOT, 'notes', 'examples'), '.yarbp'),):
         if not os.path.isdir(folder):
             continue
         for name in sorted(os.listdir(folder)):

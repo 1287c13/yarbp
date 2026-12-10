@@ -11,8 +11,8 @@
 Полнота языка относительно нашего вьюера (`bpmn-js@17.11.1`), матрица
 покрытия и границы «что осознанно не поддержано» —
 [`skills/yarbp-bpmn/COVERAGE.md`](../../../../skills/yarbp-bpmn/COVERAGE.md).
-Приёмка языка — `tests/converters/cases/bpmn_full_language.yarbp`
-(итерация B-16; раскладка новых фигур — B-17).
+Приёмка языка — эталонные кейсы в `notes/cases/bpmn-golden/` (разметка + XML,
+сверка `python tests/bpmn_golden.py`); раскладка новых фигур — B-17.
 
 ## Поток данных
 
@@ -367,9 +367,9 @@ XML
   столбца: резерв под артефакт — часть клетки, а не центрирования
   (проверка №18);
 
-Эти инварианты проверяются на golden-снимках в `tests/converters` (проверки
-раскладки). Менять раскладку без пересъёмки golden нельзя: расхождение видно
-в первом же прогоне.
+Эти инварианты закреплены эталонным XML в `notes/cases/bpmn-golden/`: менять
+раскладку без разбора расхождения нельзя — оно видно в первом же прогоне
+`python tests/bpmn_golden.py`.
 
 ## Ограничения
 
@@ -435,22 +435,16 @@ B-16 реализовал XML-покрытие: несколько `eventDefinit
 ## Проверка
 
 ```powershell
-python tests/converters/run_tests.py
-python tests/converters/run_tests.py --update
-python tests/converters/render.py bpmn_returns            # живой рендер в bpmn-js
-python tests/converters/render.py bpmn_returns --png out.png
-python tests/run_all.py
+python tests/bpmn_golden.py            # шесть кейсов, сверка XML побуквенно
+python tests/bpmn_golden.py 3 --dump   # один кейс + полученный XML целиком
+python tests/run_all.py                # остальные наборы
 ```
 
-`run_tests.py` сверяет golden-снимки и проверяет инварианты раскладки по DI;
-`importXML` в нём выполняется только для `bpmn_full_language` (B-16). Поэтому
-для НОВОЙ схемы рендер проверяется отдельно — `render.py`: он конвертирует
-документ, печатает предупреждения конвертера, результат `importXML` и состав
-модели, а с `--png` кладёт скриншот. `--page _dbg.html` показывает внутренности
-раскладки (столбцы, координаты, пересечения).
+`bpmn_golden.py` рендерит разметку тем же путём, что приложение, и сравнивает
+XML с эталоном символ в символ; красный прогон печатает первую разницу с
+контекстом. Кейс — один файл `notes/cases/bpmn-golden/<n>.txt`: сверху разметка
+ЯРБП, ниже принятый XML со строки `<?xml`. Предупреждения конвертера тест
+печатает строкой `WARN`.
 
-Кейсы — `tests/converters/cases/bpmn_*.yarbp`, снимки —
-`tests/converters/golden/`, принятые эталоны — `tests/converters/expected/`.
-Подробности контракта golden — в `tests/converters/README.md`.
-
-Скилл для агента: `skills/yarbp-bpmn/SKILL.md`.
+Валидность XML для bpmn-js машинно не проверяется — смотреть предпросмотр в
+приложении (панель «Схема»). Скилл для агента: `skills/yarbp-bpmn/SKILL.md`.

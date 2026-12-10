@@ -417,10 +417,12 @@ api = Заказ .ид "https://example.com/order.schema.json" .корень З�
 ## Проверка
 
 ```powershell
-python tests/converters/run_tests.py
+python tests/bpmn_golden.py     # BPMN: сверка XML побуквенно на 6 кейсах
 python tests/run_all.py
 ```
 
-Golden BPMN и проверки раскладки — `tests/converters/README.md`. Импортёры
+Кейс лежит одним файлом в `notes/cases/bpmn-golden/<n>.txt`: сверху разметка
+ЯРБП, ниже принятый XML (начиная со строки `<?xml`). Расхождение печатается
+как «символ N (строка, столбец)» с контекстом эталона и вывода. Импортёры
 OpenAPI/JSON Schema → ЯРБП — `tools/README.md`.
 

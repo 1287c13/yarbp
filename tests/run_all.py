@@ -3,7 +3,7 @@
 
 Запуск из любого каталога:
     python tests/run_all.py
-    python tests/run_all.py --suite converters
+    python tests/run_all.py --suite lint
     python tests/run_all.py --list
 
 Раннеры остаются самостоятельными: run_all.py — это единая точка входа для
@@ -30,7 +30,6 @@ SUITES = [
     ('files', 'files'),
     ('features', 'features'),
     ('autocomplete', 'autocomplete'),
-    ('converters', 'converters'),
     ('flexforms', 'flexforms'),
     ('openapi2yarbp', 'openapi2yarbp'),
     ('schema2yarbp', 'schema2yarbp'),

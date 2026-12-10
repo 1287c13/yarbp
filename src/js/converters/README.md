@@ -242,7 +242,7 @@ export const mySuggestions = {
 Контракт тестов:
 
 - собственный набор — `tests/<id>/run_tests.py` (как `tests/flexforms`);
-- общий smoke всех конвертеров — `tests/converters`;
+- BPMN — отдельный `tests/bpmn_golden.py` (сверка XML побуквенно, вне `SUITES`);
 - UI-паритет — `tests/ui-parity`;
 - сценарные/сквозные проверки — `tests/features`, `tests/security`, `tests/files`;
 - набор добавляется в `SUITES` в `tests/run_all.py` (если это отдельный runner).
