@@ -35,6 +35,7 @@
     "bpmn_deep_branch_lane",
     "bpmn_packed_lane_rows",
     "bpmn_returns",
-    "bpmn_transaction"
+    "bpmn_transaction",
+    "bpmn_procurement"
   ]
 }

@@ -11,6 +11,7 @@
 | Скилл | Конвертер | Директива |
 |---|---|---|
 | [`yarbp-bpmn/SKILL.md`](yarbp-bpmn/SKILL.md) | BPMN 2.0 | `! как БПМН` |
+| [`yarbp-bpmn-layout/SKILL.md`](yarbp-bpmn-layout/SKILL.md) | раскладка BPMN (DI) | — |
 
 У BPMN рядом лежит [`yarbp-bpmn/COVERAGE.md`](yarbp-bpmn/COVERAGE.md) —
 сверка языка с возможностями вьюера `bpmn-js@17.11.1`, матрица покрытия и

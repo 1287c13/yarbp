@@ -88,6 +88,8 @@ export class BpmnLayoutGenerator {
     // Полосы глубины, добавленные веткам, чью фигуру перечёркивала вертикаль
     // трассы (см. `reserveCrossedBands`): ключ `<контейнер>:<номер ветки>`.
     this.branchSlotShift = new Map();
+    // Рамки, уже отодвинувшие правую часть (`clearFrameOverhang`).
+    this.frameOverhangDone = new Set();
   }
 
   generate() {
@@ -219,6 +221,7 @@ export class BpmnLayoutGenerator {
     this.artifactsSideTask  = new Map();
 
     this.collectNodes(process.flowNodes, process);
+    this.frameOverhangDone = new Set();
     this.collectLaneIndexes(process);
     this.repr = this.buildRepr(process.flowNodes, process.sequenceFlows);
     this.collectSubprocesses(process.flowNodes, process);
@@ -440,6 +443,13 @@ export class BpmnLayoutGenerator {
     // на 32.5 px левее грани (`bpmn_layout_hard`, Flow_16).
     this.syncSubprocessContents();
 
+    // `fitSubprocessFrame` мог растянуть рамку — кружок граничного события
+    // висит на её грани и считается от её размеров. Без пересчёта он остаётся
+    // на старом месте: в «Закупке по заявке» рамка транзакции выросла на 63 px,
+    // и поток «Заказ отменён» начинался в пустом месте левее своего кружка.
+    this.attachBoundaryParams(this.repr);
+    for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+
     this.calcEdges(this.repr);
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
@@ -453,6 +463,12 @@ export class BpmnLayoutGenerator {
     for (let pass = 0; pass < 3; pass++) {
       if (!this.clearFrameColumns()) break;
       this.syncSubprocessContents();
+      // `fitSubprocessFrame` растянул рамку — кружок граничного события висит
+      // на её грани и считается от её размеров. Без пересчёта он остаётся на
+      // старом месте: в «Закупке по заявке» рамка транзакции выросла на 63 px,
+      // и поток «Заказ отменён» начинался в пустом месте левее своего кружка.
+      this.attachBoundaryParams(this.repr);
+      for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
       this.calcEdges(this.repr);
       for (const sp of this.subprocesses) this.calcEdges(sp.repr);
     }
@@ -483,6 +499,20 @@ export class BpmnLayoutGenerator {
       }
       if (sub) continue;
       if (this.labelsSignature() === before) break;
+    }
+
+    // Рамка подпроцесса обязана владеть колонкой целиком: содержимое — внутри,
+    // сосед — справа. Поздние проходы двигают фигуры, а рамка остаётся прежней,
+    // и соседняя задача может сесть на её правый край. `clearFrameOverhang`
+    // отодвигает такую фигуру вправо вместе с правой частью; трассы
+    // пересчитываются здесь же, иначе сдвиг остаётся без линий.
+    if (this.clearFrameOverhang()) {
+      this.attachBoundaryParams(this.repr);
+      for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+      this.attachNodeLabels(this.repr);
+      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+      this.calcEdges(this.repr);
+      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
     }
 
     // Цикл выше заканчивается ПОСЛЕ `calcEdges`: последняя трасса могла пройти
@@ -998,7 +1028,8 @@ export class BpmnLayoutGenerator {
       if (elem.col === undefined) continue;
 
       const shift = this.branchSlotShiftOf(elem, processId);
-      if (shift) elem.col += shift;
+      if (!shift) continue;
+      elem.col += shift;
     }
   }
 
@@ -1056,9 +1087,10 @@ export class BpmnLayoutGenerator {
     for (const [, elem] of repr) {
       if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
       if (elem.col === undefined) continue;
+      if (elem.tag === 'endEvent') continue;   // концы столбец не задают
       maxCol = Math.max(maxCol, elem.col);
     }
-    if (maxCol < 2) return;
+    if (maxCol < 1) return;
 
     for (const [, elem] of repr) {
       if (elem.tag !== 'endEvent') continue;
@@ -1066,7 +1098,7 @@ export class BpmnLayoutGenerator {
       // Исходящих у конечного события быть не должно; если разметка дала поток,
       // это не конец процесса, и в правый столбец его ставить нельзя.
       if (elem.outgoing && elem.outgoing.length) continue;
-      elem.col = maxCol;
+      elem.col = maxCol + 1;
     }
   }
 
@@ -1493,18 +1525,43 @@ export class BpmnLayoutGenerator {
       if (elem.tag !== 'boundaryEvent') continue;
       const ownerId = elem.node && elem.node.attachedToRef;
       if (!ownerId) continue;
-      if (!this.boundaryBranchGoesUp(repr, elem)) continue;
-
-      // Подпись стоит РОВНО СПРАВА от кружка, по его центру, поэтому сверху
-      // нужен резерв только под половину кружка, выступающую над гранью задачи.
-      // Пока в полосу входили ещё `2 * contentPadding` (54 px вместо 18), над
-      // задачей с граничным событием висела пустая полоса воздуха: в
-      // `bpmn_travel_booking` («Напомнить руководителю») круг стоял на 54 px ниже
-      // верха своей клетки, а между ним и комментарием выше оставалось 36 px
-      // пустоты. Высота подписи в верхнюю полосу не входит — она справа.
       const need = LAYOUT.boundarySize / 2;
-      const cur = this.artifactsAboveTask.get(ownerId) || 0;
-      this.artifactsAboveTask.set(ownerId, cur + need);
+
+      if (this.boundaryBranchGoesUp(repr, elem)) {
+        // Подпись стоит РОВНО СПРАВА от кружка, по его центру, поэтому сверху
+        // нужен резерв только под половину кружка, выступающую над гранью задачи.
+        // Пока в полосу входили ещё `2 * contentPadding` (54 px вместо 18), над
+        // задачей с граничным событием висела пустая полоса воздуха: в
+        // `bpmn_travel_booking` («Напомнить руководителю») круг стоял на 54 px ниже
+        // верха своей клетки, а между ним и комментарием выше оставалось 36 px
+        // пустоты. Высота подписи в верхнюю полосу не входит — она справа.
+        const cur = this.artifactsAboveTask.get(ownerId) || 0;
+        this.artifactsAboveTask.set(ownerId, cur + need);
+        continue;
+      }
+
+      // Кружок на НИЖНЕЙ грани РАМКИ (развёрнутый подпроцесс) свисает за её низ.
+      // Низ контента фигуры — `y + realH + artifactsBelow`, и без резерва дорожка
+      // считает низом контента саму рамку: полоса границы дорожек встаёт по низу
+      // рамки, кружок уходит за неё, а полоса под ним оказывается «мёртвой» —
+      // `pullRowsUp` поднимает туда блок следующей дорожки. В «Закупке по заявке»
+      // это давало отступ −2.2 у двух дорожек сразу (проверка №7): подпись
+      // объекта данных «Накладная» из нижней дорожки ложилась на кружок
+      // «Заказ отменён» из верхней.
+      //
+      // У задачи резерв не нужен: кружок свисает внутрь поля клетки, а не за
+      // границу контейнера.
+      const ownerElem = repr.get(ownerId);
+      if (!ownerElem || !isSubProcessTag(ownerElem.tag)) continue;
+      if (ownerElem.node && ownerElem.node.isExpanded === false) continue;
+      // Ветка может уйти к цели, которая стоит ВЫШЕ кружка (в том же ряду
+      // рамки, но выше её низа): тогда трасса вылетает из нижнего стыка вниз,
+      // идёт коридором и поднимается (`calcEdges`). Вылет — контент дорожки,
+      // и без места под него горизонталь встаёт на 9 px от разделителя
+      // (`bpmn_procurement`, «Заказ отменён» → «Сообщить инициатору»).
+      const cur = this.artifactsBelowTask.get(ownerId) || 0;
+      this.artifactsBelowTask.set(ownerId,
+        Math.max(cur, need));
     }
   }
 
@@ -1631,15 +1688,28 @@ export class BpmnLayoutGenerator {
         height: size.height,
       };
       const topExit = this.gatewayHasTopExit(id, repr);
+      const crossedAbove = this.labelCrossedByFlow(repr, above);
+      const crossedUnder = this.labelCrossedByFlow(repr, under);
       const below = topExit
-        || (!this.labelCrossedByFlow(repr, under)
-            && this.labelCrossedByFlow(repr, above));
-      elem.node.labelPos = {
+        || (!crossedUnder && crossedAbove);
+      let labelPos = {
         x: above.x,
         y: below ? under.y : above.y,
         width: size.width,
         height: size.height,
       };
+      // Обе горизонтальные посадки перечёркнуты: сверху вертикаль ВХОДИТ в грань
+      // ромба (слияние), снизу — выходит ветка. Подпись шире ромба (113 против
+      // 50), поэтому сдвиг по вертикали внутри полосы ничего не меняет, а любая
+      // посадка попадает на ось потока. Тогда подпись уходит СБОКУ от ромба, по
+      // его центру по высоте: там вертикалей нет (`bpmn_procurement`,
+      // «Приёмка и оплата»: `Flow_29` входил в верхнюю грань, `Flow_26` выходил
+      // из нижней, и текст перечёркивался при любой посадке над/под).
+      if (crossedAbove && crossedUnder) {
+        const side = this.gatewaySideLabel(repr, p, size);
+        if (side) labelPos = side;
+      }
+      elem.node.labelPos = labelPos;
     }
 
     for (const [id, elem] of repr) {
@@ -1695,6 +1765,18 @@ export class BpmnLayoutGenerator {
       if (target && target.r < source.r) return true;
     }
     return false;
+  }
+  gatewaySideLabel(repr, p, size) {
+    const gap = LAYOUT.visualIndent;
+    const y = p.y + (p.realH || p.h) / 2 - size.height / 2;
+    const candidates = [
+      { x: p.x + (p.w || 0) + gap, y, width: size.width, height: size.height },
+      { x: p.x - gap - size.width, y, width: size.width, height: size.height },
+    ];
+    const figures = this.occupiedRects();
+    return candidates.find(box =>
+      !this.labelCrossedByFlow(repr, box)
+      && !figures.some(rect => overlaps(box, rect))) || null;
   }
 
 
@@ -1988,7 +2070,36 @@ export class BpmnLayoutGenerator {
         }
 
         const firstWaypoint = this.getNodeHandleCoords(sourceParams.id, 'b');
-        const lastWaypoint  = this.getNodeHandleCoords(targetParams.id, 'l');
+        // Вход — в БЛИЖНЮЮ к источнику грань. Граничное событие висит на нижнем
+        // краю владельца, то есть правее своей цели, если ветка уходит влево:
+        // вход в левую грань тянул горизонталь по ВСЕМУ телу задачи, и
+        // наконечник садился на её дальний край (`bpmn_procurement`, «Сообщить
+        // инициатору» под рамкой «Оформить заказ»: линия 900 px шла сквозь
+        // задачу и читалась как «задача уехала влево от своей стрелки»).
+        const targetRight = targetParams.x + (targetParams.w || 0);
+        const targetFace = targetRight <= firstWaypoint[0] + 0.5 ? 'r' : 'l';
+        const lastWaypoint  = this.getNodeHandleCoords(targetParams.id, targetFace);
+        // Цель ВЫШЕ нижнего стыка: прямая вертикаль из него прошла бы СКВОЗЬ
+        // собственный кружок — он висит на нижней грани владельца
+        // (`attachBoundaryParams`), и отрезок вверх перечёркивает сам кружок и
+        // всё, что стоит выше в его колонке (`bpmn_procurement`: «Заказ
+        // отменён» → «Сообщить инициатору» шло через кружок и сквозь конечное
+        // событие транзакции). Выход остаётся НОРМАЛЬЮ к грани: короткий вылет
+        // вниз, затем коридор `columnGap` между рамкой и целью, затем подъём.
+        // Место под вылет резервирует `reserveBoundaryBands`.
+        if (targetFace === 'l' && lastWaypoint[1] < firstWaypoint[1] - 0.5) {
+          const drop = firstWaypoint[1] + LAYOUT.visualIndent / 2;
+          const corridor = ((sourceParams.x + (sourceParams.w || 0)) + targetParams.x) / 2;
+          this.setEdgeParams(id, [
+            firstWaypoint,
+            [firstWaypoint[0], drop],
+            [corridor, drop],
+            [corridor, lastWaypoint[1]],
+            lastWaypoint,
+          ], elem);
+          continue;
+        }
+
         const waypoints = [
           firstWaypoint,
           [firstWaypoint[0], lastWaypoint[1]],
@@ -2003,6 +2114,10 @@ export class BpmnLayoutGenerator {
       const isUpShift    = sourceParams.r > targetParams.r;
 
       let arrowType = 'rl';
+      // Вертикаль ВВЕРХ в нижнюю грань цели (`upColumnRoute`): стык цели
+      // выбирается по фактическим препятствиям в колонке, поэтому одним
+      // `arrowType` не описать.
+      let upColumn = false;
 
       const sourceIsGateway = this.isGatewayId(sourceParams.id);
       const targetHasBoundary = this.boundaryOwners.has(targetParams.id);
@@ -2061,6 +2176,31 @@ export class BpmnLayoutGenerator {
           && this.isGatewayId(targetParams.id)
           && !this.isUpperBranchOfGateway(sourceParams.id, id)) {
         arrowType = 'bb';
+      } else if (!isRightShift && isDownShift) {
+        // Цель НИЖЕ и левее источника — обратный поток вниз. Выход из НИЖНЕЙ
+        // грани, вход в верхнюю (`bt`): сначала горизонталь на уровне нижней грани,
+        // затем вертикаль в центр верхней грани цели.
+        //
+        // Пока здесь стоял `tt` (верх источника → верх цели), двузвенная трасса
+        // разворачивалась `orthogonalize` в Z через середину промежутка: линия
+        // начиналась на ВЕРХНЕМ стыке и шла вниз СКВОЗЬ собственную фигуру. В
+        // «Закупке по заявке» `Flow_26` («Приёмка и оплата» → «Оплатить счёт»)
+        // выходил из верхней вершины ромба, перечёркивал тело ромба и упирался в
+        // его подпись, а `Flow_29` не мог войти в тот же шлюз сверху — подпись
+        // оставалась перечёркнутой и с другой стороны, потому что под ромбом
+        // проходила та же линия.
+        arrowType = 'bt';
+      } else if (!isRightShift && isUpShift
+          && Math.abs(this.getNodeHandleCoords(sourceParams.id, 't')[0]
+            - this.getNodeHandleCoords(targetParams.id, 'b')[0]) < 0.5) {
+        // Цель ровно НАД источником — вход в её НИЖНЮЮ грань (`upColumnRoute`).
+        // Стык `tt` (верх источника → верх цели) вёл вертикаль сквозь кружок и
+        // подпись самой цели; если же между ними в той же колонке стояла ещё и
+        // фигура (общий правый столбец конечных событий), то и сквозь неё:
+        // `Flow_32` «Gateway_4» → «Закупка завершена» проходил по «Закупке
+        // отменена» и по обоим подписям этих событий.
+        arrowType = 'tt';
+        upColumn = true;
       } else if (!isRightShift) {
         arrowType = 'tt';
       }
@@ -2105,6 +2245,16 @@ export class BpmnLayoutGenerator {
         const lep = this.elemParams.get(largestElem.id);
         const y = lep.y + (lep.realH || lep.h) + LAYOUT.visualIndent;
         waypoints = [firstWaypoint, [firstWaypoint[0], y], [lastWaypoint[0], y], lastWaypoint];
+      } else if (arrowType === 'bt') {
+        // Вертикаль вниз: сначала горизонталь, потом вертикаль в верхнюю грань
+        // цели. Двузвенная трасса «вертикаль → горизонталь» шла бы по оси
+        // источника — ровно по подписи ромба, которая стоит под ним, когда из
+        // верхнего стыка уходит ветка (`upShiftRoute`, `placeFlowLabel`).
+        waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, true, routeOwner, routeSkip);
+      } else if (upColumn) {
+        // Вертикаль вверх в нижнюю грань цели, при занятой колонке — обход
+        // сбоку с входом в левую грань (`upColumnRoute`).
+        waypoints = this.upColumnRoute(firstWaypoint, targetParams, routeOwner, routeSkip);
       } else {
         waypoints = [firstWaypoint, lastWaypoint];
       }
@@ -2236,6 +2386,31 @@ export class BpmnLayoutGenerator {
     ], firstWaypoint, lastWaypoint, owner, skipIds);
 
     return [firstWaypoint, [x, firstWaypoint[1]], [x, lastWaypoint[1]], lastWaypoint];
+  }
+  upColumnRoute(firstWaypoint, targetParams, owner, skipIds) {
+    const bottom = this.getNodeHandleCoords(targetParams.id, 'b');
+    const straight = [firstWaypoint, bottom];
+    if (Math.abs(firstWaypoint[0] - bottom[0]) < 0.5
+        && !this.verticalBlocked(firstWaypoint[0], bottom[1], firstWaypoint[1],
+                                 owner, skipIds)) {
+      return straight;
+    }
+
+    const left = this.getNodeHandleCoords(targetParams.id, 'l');
+    const indent = LAYOUT.columnGap;
+    const candidates = [
+      left[0] - indent,
+      left[0] - 2 * indent,
+      firstWaypoint[0] + indent,
+    ];
+    const x = candidates.find(candidate => !this.verticalBlocked(candidate,
+      left[1], firstWaypoint[1], owner, skipIds));
+
+    // Обходить некуда — остаётся прямая вертикаль: трасса не должна «врать»
+    // про направление потока ради обхода, которого нет.
+    if (x === undefined) return straight;
+
+    return [firstWaypoint, [x, firstWaypoint[1]], [x, left[1]], left];
   }
 
 
@@ -3061,6 +3236,82 @@ export class BpmnLayoutGenerator {
     }
 
     return changed;
+  }
+  clearFrameOverhang() {
+    const gap = LAYOUT.columnGap;
+    const reprs = [this.repr, ...this.subprocesses.map(sp => sp.repr)];
+
+    for (const repr of reprs) {
+      for (const [frameId, elem] of repr) {
+        if (!elem.node || !isSubProcessTag(elem.node.tag)) continue;
+        if (elem.node.isExpanded === false) continue;   // свёрнутый — обычная фигура
+        // Рамка обрабатывается один раз за раскладку: после сдвига правой части
+        // она уже не «висит» ни на кого, а повторный заход только разносит схему.
+        if (this.frameOverhangDone.has(frameId)) continue;
+        const frame = this.elemParams.get(frameId);
+        if (!frame || frame.x === undefined) continue;
+
+        const frameRight = frame.x + (frame.w || 0);
+        const frameBottom = frame.y + (frame.realH || frame.h || 0);
+        const owner = frame.p || null;
+
+        // Ветка граничного события ЭТОЙ рамки: её цель не должна уходить под
+        // правый край владельца. Только эти фигуры и двигаются — иначе проход
+        // трогает соседей, которые просто попали в полосу широкой рамки
+        // (`bpmn_ide_example`, `bpmn_packed_lane_rows`).
+        const boundaries = new Set();
+        for (const [id, e] of repr) {
+          if (e.tag !== 'boundaryEvent') continue;
+          if (e.node && e.node.attachedToRef === frameId) boundaries.add(id);
+        }
+        const branchTargets = new Set();
+        for (const [id, e] of repr) {
+          if (e.tag !== 'sequenceFlow') continue;
+          if (!boundaries.has(e.sourceRef)) continue;
+          branchTargets.add(e.targetRef);
+        }
+        if (!branchTargets.size) continue;
+
+        // Фигуры соседних рядов, попавшие в полосу рамки по X и не попавшие в
+        // неё по Y: по вертикали они свободны, по горизонтали — «под рамкой».
+        const overhang = [];
+        for (const p of this.elemParams.values()) {
+          if (!p.id || p.spec || p.x === undefined) continue;
+          if (p.id === frameId) continue;
+          if ((p.p || null) !== owner) continue;         // содержимое рамки не трогаем
+          if (!branchTargets.has(p.id)) continue;        // только цель ветки кружка
+          if (p.node && (p.node.tag === 'boundaryEvent' || isSubProcessTag(p.node.tag))) continue;
+          if (p.x <= frame.x + 0.5 || p.x >= frameRight - 0.5) continue;
+          // Только правая половина рамки: фигура в левой половине — это сосед
+          // по ряду, а не «повисшая» под правым краем.
+          if (p.x + (p.w || 0) / 2 <= frame.x + (frame.w || 0) / 2) continue;
+          if (p.y < frameBottom - 0.5 && p.y + (p.h || 0) > frame.y + 0.5) continue;
+          overhang.push(p);
+        }
+        if (!overhang.length) continue;
+
+        // Сдвиг ОДИН на всю правую часть: величина — по самой левой из висящих
+        // фигур. Поштучный сдвиг (каждой на свой `dx`) разносит фигуры друг
+        // относительно друга и на следующем проходе даёт новый «висящий» край.
+        const left = Math.min(...overhang.map(p => p.x));
+        const dx = frameRight + gap - left;
+        if (dx < 0.5) continue;
+
+        const limit = left - 0.5;
+        for (const other of this.elemParams.values()) {
+          if (!other.id || other.spec || other.x === undefined) continue;
+          if ((other.p || null) !== owner) continue;
+          // Рамку не двигаем: она растянута по своему контенту, а сдвиг утащил
+          // бы её вместе с чужими фигурами и запустил каскад.
+          if (other.node && isSubProcessTag(other.node.tag)) continue;
+          if (other.x >= limit) other.x += dx;
+        }
+        this.frameOverhangDone.add(frameId);
+        return true;      // одна рамка за вызов, остальные — следующим проходом
+      }
+    }
+
+    return false;
   }
 
 
@@ -3953,9 +4204,22 @@ export class BpmnLayoutGenerator {
       // следующей дорожки закрывает `compactLaneGaps` ниже — он и меряет зазоры
       // по факту, а не по рядам сетки.
       const shifted = gap.leading ? gap.region : params;
-      for (const p of shifted) {
-        if (p.y >= gap.bottom - 1e-6) this.shiftParamY(p, -gap.shift);
+      const moving = shifted.filter(p => p.y >= gap.bottom - 1e-6);
+      if (!moving.length) continue;
+
+      // Правило вертикальной компрессии: полоса снимается, только если это не
+      // перестраивает трассы. `pullRowsUp` идёт ДО финального `calcEdges`,
+      // поэтому цена подъёма видна лишь после пересчёта: координаты двигаются,
+      // трассы считаются заново, и если хотя бы одна получила больше звеньев,
+      // чем было, сдвиг отменяется (см. `routesLostShape`).
+      const shape = this.routeShape();
+      for (const p of moving) this.shiftParamY(p, -gap.shift);
+      if (this.routesLostShape(shape)) {
+        for (const p of moving) this.shiftParamY(p, gap.shift);
+        this.calcEdges(this.repr);
+        continue;
       }
+
       if (gap.leading) leadingShift = true;
     }
 
@@ -3963,6 +4227,43 @@ export class BpmnLayoutGenerator {
     // `compactLaneGaps` возвращает его к `2*contentPadding` сдвигом их
     // содержимого (и всех, что ниже), поэтому пул не остаётся с пустой полосой.
     if (leadingShift) this.compactLaneGaps(process);
+  }
+
+
+  /** Форма трасс: сколько звеньев у каждой (для правила вертикальной компрессии). */
+  routeShape() {
+    const shape = new Map();
+    for (const [id, edge] of this.edgesParams) {
+      shape.set(id, edge.waypoints.length);
+    }
+    return shape;
+  }
+
+
+  /**
+   * Правило вертикальной компрессии: подъём не должен добавлять трассам звеньев.
+   *
+   * Компрессия по вертикали снимает мёртвую полосу, поднимая контент под ней.
+   * Само по себе это законно, но у поднятой фигуры может съехать ряд: её поток
+   * начинает обходить соседей и получает лишние точки. В «Закупке по заявке»
+   * так поднималась «Сообщить инициатору»: поток «Заказ отменён» из кружка на
+   * нижней грани рамки транзакции шёл вниз 9 px, вбок, вверх 158 px и снова
+   * вбок — четыре отрезка вместо двух, и наконечник садился в левый край.
+   *
+   * Поэтому сдвиг проверяется по факту: трассы пересчитываются по новой
+   * геометрии (`calcEdges` — единственный источник истины о маршруте) и
+   * сравниваются с исходной формой. Выросло число точек хотя бы у одной трассы
+   * — подъём отменяется вызывающей стороной (`pullRowsUp`), и геометрия линий
+   * остаётся прежней. Уменьшение точек и сдвиг концов вместе с фигурами
+   * нарушением не считаются: это та же линия, просто короче.
+   */
+  routesLostShape(before) {
+    this.calcEdges(this.repr);
+    for (const [id, count] of before) {
+      const edge = this.edgesParams.get(id);
+      if (edge && edge.waypoints.length > count) return true;
+    }
+    return false;
   }
 
 
@@ -4064,6 +4365,27 @@ export class BpmnLayoutGenerator {
       for (const row of rowsOfLane.values()) rows.push(row);
     }
 
+    // Ветка граничного события с кружком на НИЖНЕЙ грани живёт в СВОЁМ ряду:
+    // `calcEdges` ведёт её из нижнего стыка кружка ВНИЗ, к ряду цели. Пока ряд
+    // ветки переносился в ряд владельца (ряды разведены по X — «не мешают»),
+    // цель вставала на высоту владельца, и стрелка шла вверх, сквозь тело
+    // задачи, на которой висит кружок («Закупка по заявке»: «Заявка не
+    // заполнена» → «Напомнить инициатору» — проверка №17). Подъём вверх ветке,
+    // ушедшей в дорожку выше, не запрещён: там кружок стоит на ВЕРХНЕЙ грани и
+    // стрелка идёт вверх по построению.
+    const bottomBranchOwner = new Map();
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'boundaryEvent') continue;
+      const ownerId = elem.node && elem.node.attachedToRef;
+      if (!ownerId) continue;
+      const ownerParams = this.elemParams.get(ownerId);
+      if (ownerParams && ownerParams.boundaryUp) continue;
+      for (const flowId of elem.outgoing || []) {
+        const flow = this.repr.get(flowId);
+        if (flow) bottomBranchOwner.set(flow.targetRef, ownerId);
+      }
+    }
+
     const measure = (row) => {
       row.top = Infinity;
       row.center = 0;
@@ -4101,6 +4423,7 @@ export class BpmnLayoutGenerator {
             r: row.items[0].r,
             center: row.center,
             windows: row.windows.slice(),
+            items: row.items.slice(),
           };
           return;
         }
@@ -4110,6 +4433,14 @@ export class BpmnLayoutGenerator {
         // нельзя (см. шапку метода), а второй перенос за проход означал бы, что
         // ряд встал уже не к соседу первой ветки, а к чужой полосе.
         if (idx !== first.idx + 1) return;
+
+        // Ветка граничного события снизу остаётся в своём ряду: кружок висит на
+        // нижней грани владельца, и стрелка от него идёт вниз (см. шапку).
+        const tiedToFirst = row.items.some((p) => {
+          const ownerId = bottomBranchOwner.get(p.id);
+          return ownerId && first.items.some(item => item.id === ownerId);
+        });
+        if (tiedToFirst) return;
 
         const disjoint = first.windows.every(w1 => row.windows.every(w2 =>
           w1[1] + clearance <= w2[0] + 1e-6 || w2[1] + clearance <= w1[0] + 1e-6));
