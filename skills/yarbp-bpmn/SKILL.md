@@ -1232,7 +1232,13 @@ python tests/bpmn_golden.py; $LASTEXITCODE     # BPMN
 python tests/run_all.py                        # 12 наборов
 git --no-pager diff --stat
 git add -A; git commit -F _msg.txt; Remove-Item _msg.txt
+git push origin main
 ```
+
+После коммита — **push**, сразу (`readme.md`, «Разработка»: «после коммита —
+push»). Локальные коммиты не копятся: `git status -sb` не должен показывать
+`ahead N`. Запрета на push в проекте нет; «не пушил, потому что не просили» —
+ошибка, а не осторожность.
 
 Тема — `BPMN: <что сделано> (D<n>)`. Тело: «что было не так», «что сделано» по
 пунктам, какие эталоны/кейсы изменились и почему, какие прогоны зелёные. Один
