@@ -54,9 +54,6 @@ BROWSERS = [
     r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
 ]
 
-CONTEXT = 48          # символов контекста вокруг расхождения
-
-
 PAGE_TEMPLATE = """<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -281,18 +278,34 @@ def first_difference(expected, actual):
     return -1 if len(expected) == len(actual) else limit
 
 
+def differing_lines(expected, actual, limit=14):
+    """Все различающиеся строки: (номер, эталон, вывод). Первая разница —
+    не приговор: за шириной пула может прятаться ещё десяток сдвинутых
+    waypoints, и по одной строке их не увидеть."""
+    left = expected.split('\n')
+    right = actual.split('\n')
+    rows = []
+    for index in range(max(len(left), len(right))):
+        one = left[index] if index < len(left) else None
+        two = right[index] if index < len(right) else None
+        if one != two:
+            rows.append((index + 1, one, two))
+    return rows[:limit], len(rows)
+
+
+def short(line, limit=110):
+    if line is None:
+        return '(строки нет)'
+    line = line.strip()
+    if len(line) <= limit:
+        return line or '(пустая)'
+    return line[:limit] + '…'
+
+
 def describe(text, index):
     line = text.count('\n', 0, index) + 1
     column = index - (text.rfind('\n', 0, index) + 1) + 1
     return 'строка %d, столбец %d' % (line, column)
-
-
-def snippet(text, index):
-    start = max(0, index - CONTEXT)
-    end = min(len(text), index + CONTEXT)
-    head = '…' if start else ''
-    tail = '…' if end < len(text) else ''
-    return head + text[start:end].replace('\n', '\\n') + tail
 
 
 def report(case, actual, log):
@@ -313,11 +326,17 @@ def report(case, actual, log):
     if passed:
         print('%-8s ok    %d символов совпали' % (case['name'], len(expected)))
     else:
-        print('%-8s FAIL  символ %d (%s): эталон %d симв., вывод %d симв.'
-              % (case['name'], position, describe(expected, position),
-                 len(expected), len(actual)))
-        print('         эталон: %s' % snippet(expected, position))
-        print('         вывод:  %s' % snippet(actual, position))
+        rows, total = differing_lines(expected, actual)
+        print('%-8s FAIL  символов: эталон %d, вывод %d; строк разошлось %d, '
+              'первая — символ %d (%s)'
+              % (case['name'], len(expected), len(actual), total, position,
+                 describe(expected, position)))
+        for number, one, two in rows:
+            print('         строка %d' % number)
+            print('           эталон: %s' % short(one))
+            print('           вывод:  %s' % short(two))
+        if total > len(rows):
+            print('         … ещё %d различающихся строк' % (total - len(rows)))
     for line in warnings:
         print('         %s' % line)
     return passed
