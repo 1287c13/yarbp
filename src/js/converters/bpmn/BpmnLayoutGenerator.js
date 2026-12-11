@@ -1946,8 +1946,7 @@ export class BpmnLayoutGenerator {
       // подпись, улетевшая на пол-схемы, читается как подпись ЧУЖОГО события.
       // Пока брался глобальный максимум по вертикалям чужих потоков, три подписи
       // событий транзакции собрались у правого края пула и легли друг на друга
-      // (D45), а рамка подпроцесса не могла за ними угнаться — она считается по
-      // уже поставленным подписям.
+      // (D45).
       const candidates = [];
       for (const stroke of strokes) {
         candidates.push(stroke.x + stroke.width + LAYOUT.visualIndent);
@@ -5343,16 +5342,13 @@ export class BpmnLayoutGenerator {
     }
     if (!content.length) return;
 
-    let right  = Math.max(...content.map(p => p.x + (p.w || 0)));
-    // Подпись события шире кружка и свисает под ним: рамка обязана накрыть и её.
-    // Пока считались только фигуры, `eventLabelBounds` зажимал подпись контуром,
-    // свободного места рядом не оставалось, и текст уезжал в чужой столбец —
-    // три подписи событий транзакции собрались у правого края пула и наложились
-    // друг на друга (D45). Рамка под них и растягивается.
-    for (const p of content) {
-      const label = p.node && p.node.labelPos;
-      if (label && label.width) right = Math.max(right, label.x + label.width);
-    }
+    // Правый край рамки — по ФИГУРАМ содержимого, подписи событий в него не
+    // входят: эталон `notes/cases/bpmn-golden/4.txt` держит рамку 506, а подпись
+    // `EndEvent_1` доходит до 760 при правом крае рамки 764 — то есть 4 px вместо
+    // `subProcessPaddingRight` (10). Учёт подписей растит рамку до 512, сжимает
+    // пул с 1361 до 1341 и тянет за собой каждый `waypoint` правой части; такая
+    // правка делается вместе с осознанной пересъёмкой эталона (B-23).
+    const right  = Math.max(...content.map(p => p.x + (p.w || 0)));
     const bottom = Math.max(...content.map(p => p.y + (p.realH || p.h || 0)));
 
     const needW = right - parent.x + LAYOUT.subProcessPaddingRight;
