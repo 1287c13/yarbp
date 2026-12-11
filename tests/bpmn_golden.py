@@ -239,11 +239,17 @@ XML_MARKER = re.compile(r'^[ \t]*<\?xml', re.M)
 
 
 def split_case(text):
-    """Вернуть (разметка, эталон): эталон начинается со строки `<?xml`."""
+    """Вернуть (разметка, эталон): эталон начинается со строки `<?xml`.
+
+    `None` вместо эталона — кейс-КАНДИДАТ: разметка уже есть, принятого XML ещё
+    нет. Такой кейс рендерится (`--dump` показывает результат), но не сверяется:
+    приёмка эталона — отдельный шаг, и до неё прогон набора обязан оставаться
+    зелёным. Иначе один недопринятый кандидат ломает весь набор.
+    """
     text = text.replace('\r\n', '\n')
     match = XML_MARKER.search(text)
     if match is None:
-        raise ValueError('нет строки `<?xml` — не найден эталон')
+        return text.rstrip(), None
     return text[:match.start()].rstrip(), text[match.start():].rstrip()
 
 
@@ -314,6 +320,14 @@ def report(case, actual, log):
         print('%-8s СБОЙ  %s' % (case['name'], log.splitlines()[0][:200]))
         return False
 
+    if case['expected'] is None:
+        size = len(actual or '')
+        print('%-8s кандидат  эталона нет; XML не сверяется (%d символов)'
+              % (case['name'], size))
+        for line in warnings:
+            print('         %s' % line)
+        return None
+
     expected = normalize(case['expected'])
     actual = normalize(actual or '')
     if not actual:
@@ -371,11 +385,17 @@ def main(argv):
             print(result['xml'] or '<пусто>')
 
     passed = 0
+    candidates = 0
     for case, result in zip(cases, results):
-        if report(case, result['xml'], result['log']):
+        outcome = report(case, result['xml'], result['log'])
+        if outcome is None:
+            candidates += 1
+        elif outcome:
             passed += 1
-    print('итог: совпало %d из %d' % (passed, len(cases)))
-    return 0 if passed == len(cases) else 1
+    total = len(cases) - candidates
+    suffix = ' (кандидатов без эталона: %d)' % candidates if candidates else ''
+    print('итог: совпало %d из %d%s' % (passed, total, suffix))
+    return 0 if passed == total else 1
 
 
 if __name__ == '__main__':
