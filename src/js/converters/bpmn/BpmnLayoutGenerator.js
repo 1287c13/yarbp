@@ -2962,12 +2962,14 @@ export class BpmnLayoutGenerator {
       if (gap + 0.5 >= need) continue;
 
       const dx = need - gap;
+      const moving = [];
       for (const p of this.elemParams.values()) {
         if (!p.id || p.x === undefined) continue;
         if ((p.p || null) !== owner) continue;
         if ((p.c || 0) < (target.c || 0)) continue;
-        p.x += dx;
+        moving.push(p);
       }
+      this.shiftSuffixX(moving, dx);
     }
   }
 
@@ -3009,12 +3011,14 @@ export class BpmnLayoutGenerator {
       const dx = left - centered;
       if (dx > 0.5) {
         if (centered + dx + size.width > right + 0.5) continue;
+        const moving = [];
         for (const other of this.elemParams.values()) {
           if (!other.id || other.x === undefined) continue;
           if ((other.p || null) !== owner) continue;
           if ((other.c || 0) < (p.c || 0)) continue;
-          other.x += dx;
+          moving.push(other);
         }
+        this.shiftSuffixX(moving, dx);
         shifted = true;
         continue;
       }
@@ -3022,13 +3026,15 @@ export class BpmnLayoutGenerator {
       const overflow = centered + size.width - right;
       if (overflow > 0.5) {
         let movedRight = false;
+        const right = [];
         for (const other of this.elemParams.values()) {
           if (!other.id || other.x === undefined) continue;
           if ((other.p || null) !== owner) continue;
           if ((other.c || 0) <= (p.c || 0)) continue;
-          other.x += overflow;
+          right.push(other);
           movedRight = true;
         }
+        this.shiftSuffixX(right, overflow);
         // Правее никого (событие у правой границы рамки): расширять нечего —
         // двигаем саму фигуру влево, сохраняя центрирование подписи. Предел —
         // сосед слева с `columnGap`: подпись не должна лечь на его фигуру.
@@ -3096,13 +3102,15 @@ export class BpmnLayoutGenerator {
       }
       if (dx <= 0.5) continue;
 
+      const moving = [];
       for (const other of this.elemParams.values()) {
         if (!other.id || other.x === undefined) continue;
         if (other.spec) continue;
         if ((other.p || null) !== owner) continue;
         if ((other.c || 0) < (p.c || 0)) continue;
-        other.x += dx;
+        moving.push(other);
       }
+      this.shiftSuffixX(moving, dx);
       shifted = true;
     }
 
@@ -3252,10 +3260,12 @@ export class BpmnLayoutGenerator {
       // `clearBoundaryLabelColumns`. Кружок и его владелец остаются левее
       // предела, иначе ветка отступала бы от собственного выхода.
       const limit = target.x - 0.5;
+      const moving = [];
       for (const p of this.elemParams.values()) {
         if (!p.id || p.spec || p.x === undefined) continue;
-        if (p.x >= limit) p.x += dx;
+        if (p.x >= limit) moving.push(p);
       }
+      this.shiftSuffixX(moving, dx);
       changed = true;
     }
 
@@ -3293,10 +3303,12 @@ export class BpmnLayoutGenerator {
       const need = label.x + label.width + LAYOUT.visualIndent - nearest;
       if (need <= 0.5) continue;
 
+      const moving = [];
       for (const p of this.elemParams.values()) {
         if (!p.id || p.spec || p.x === undefined) continue;
-        if (p.x >= ownerRight - 0.5) p.x += need;
+        if (p.x >= ownerRight - 0.5) moving.push(p);
       }
+      this.shiftSuffixX(moving, need);
     }
   }
 
@@ -3385,7 +3397,7 @@ export class BpmnLayoutGenerator {
           // контенту (`fitSubprocessFrame`), вернула бы себе прежний зазор, и
           // штырёк остался бы тем же.
           if ((p.p || null) !== owner) continue;
-          if (p.x >= limit || (p.c || 0) >= limitCol) p.x += dx;
+          if (p.x >= limit || (p.c || 0) >= limitCol) this.shiftParamX(p, dx);
         }
         changed = true;
       }
@@ -3555,7 +3567,10 @@ export class BpmnLayoutGenerator {
       const shift = gap.width - threshold;
       if (shift <= 0) continue;
       for (const p of params) {
-        if (p.x >= gap.right - 1e-6) p.x -= shift;
+        // Рамка подпроцесса едет ВМЕСТЕ со своим содержимым (`shiftParamX`):
+        // иначе `syncSubprocessContents` догоняет детей только на разницу
+        // `parent.x − originX`, и в рамке остаётся пустое поле сбоку.
+        if (p.x >= gap.right - 1e-6) this.shiftParamX(p, -shift);
       }
     }
   }
@@ -3647,7 +3662,10 @@ export class BpmnLayoutGenerator {
       const shift = gap.width - gap.limit;
       if (shift <= 0) continue;
       for (const p of params) {
-        if (p.y >= gap.bottom - 1e-6) p.y -= shift;
+        // Рамка подпроцесса — вместе с содержимым (см. `shiftParamY`): иначе
+        // рамка уезжает по Y, а дети остаются, и `syncSubprocessContents`
+        // выравнивает их только на разницу с `originY`.
+        if (p.y >= gap.bottom - 1e-6) this.shiftParamY(p, -shift);
       }
     }
   }
@@ -3752,6 +3770,16 @@ export class BpmnLayoutGenerator {
     for (const elem of elementsToShift) {
       if (elem.id) {
         elem[dim] -= shiftValue;
+        // Рамка подпроцесса едет ВМЕСТЕ со своим содержимым: дети живут в
+        // абсолютных координатах и в `filterElements` не попадают (там только
+        // `!p.p`), а `syncSubprocessContents` догоняет их лишь на разницу
+        // `parent.x − originX`. Без этого сдвиг исторического прохода оседал в
+        // контенте пустым полем внутри рамки (`7.txt`: транзакция уехала на
+        // 412 px влево, содержимое осталось — слева 187.5 px пустоты).
+        if (this.isExpandedFrame(elem)) {
+          this.shiftSubprocessContent(elem.id, dim === 'x' ? -shiftValue : 0,
+            dim === 'y' ? -shiftValue : 0);
+        }
         closestShiftedDot = Math.min(elem[dim], closestShiftedDot);
       } else if (!elem.is_label) {
         this.shiftSingleWaypoint(elem, shiftValue, dim);
@@ -4118,9 +4146,7 @@ export class BpmnLayoutGenerator {
         leftMost = Math.min(leftMost, p.x);
       }
       if (need <= 0.5) continue;
-      for (const p of params) {
-        if (p.x >= leftMost - 0.5) p.x += need;
-      }
+      this.shiftSuffixX(params.filter(p => p.x >= leftMost - 0.5), need);
     }
   }
 
@@ -4816,6 +4842,83 @@ export class BpmnLayoutGenerator {
     p.y += dy;
     const label = p.node && p.node.labelPos;
     if (label && label.width) label.y += dy;
+    if (this.isExpandedFrame(p)) this.shiftSubprocessContent(p.id, 0, dy);
+  }
+
+
+  /**
+   * Сдвиг фигуры по X и — для рамки подпроцесса — вместе с её содержимым.
+   *
+   * Содержимое подпроцесса живёт в АБСОЛЮТНЫХ координатах (`calcElemsCoords`
+   * ставит детей на `parent.x + paddingLeft + сетка`), а `syncSubprocessContents`
+   * догоняет рамку по `originX`. Пока пасс, двигающий фигуры по X/Y, трогает
+   * рамку и НЕ трогает её детей, эта разница оседает в контенте: рамка уезжает,
+   * дети остаются, и подпроцесс получает пустое поле сбоку (`7.txt`: рамка
+   * транзакции уехала на 412 px влево на `compactDeadColumns`, содержимое
+   * осталось, `syncSubprocessContents` догнал его только на разницу
+   * `parent.x − originX` — и слева осталось 187.5 px пустоты).
+   */
+  shiftParamX(p, dx) {
+    p.x += dx;
+    // Подпись не трогаем: её переставляют пассы подписей
+    // (`attachNodeLabels`/`attachBoundaryLabels`), а `labelPos` участвует в
+    // подсчёте полос — сдвиг здесь дал бы расхождение на 1 px (`3.txt`).
+    if (this.isExpandedFrame(p)) this.shiftSubprocessContent(p.id, dx, 0);
+  }
+
+
+  /**
+   * Сдвиг «правой части» по X: рамка подпроцесса — вместе со своим содержимым.
+   *
+   * `moving` — уже отобранные фигуры (те, что правее порога). Дети рамки,
+   * попавшей в набор, едут ВМЕСТЕ с ней и второй раз не двигаются, даже если
+   * сами тоже попали в набор по своему `x`. Дети рамки, которая осталась левее
+   * порога, двигаются как обычные фигуры — прежнее поведение, на котором стоят
+   * принятые эталоны (`3.txt`).
+   */
+  shiftSuffixX(moving, dx) {
+    const carried = new Set();
+    for (const p of moving) {
+      if (!this.isExpandedFrame(p)) continue;
+      const sp = this.subprocesses.find(s => s.id === p.id);
+      if (sp) for (const childId of sp.repr.keys()) carried.add(childId);
+    }
+    for (const p of moving) {
+      if (carried.has(p.id)) continue;
+      this.shiftParamX(p, dx);
+    }
+  }
+
+
+  /** Развёрнутая рамка подпроцесса (свёрнутый рисуется фигурой задачи). */
+  isExpandedFrame(p) {
+    return Boolean(p && p.node && isSubProcessTag(p.node.tag)
+      && p.node.isExpanded !== false);
+  }
+
+
+  /**
+   * Сдвиг содержимого подпроцесса вместе с его рамкой.
+   *
+   * Двигаются фигуры детей, их подписи и `originX/originY`: содержимое остаётся
+   * на том же месте ОТНОСИТЕЛЬНО рамки, а `syncSubprocessContents` больше не
+   * добавляет к нему ту же дельту второй раз.
+   */
+  shiftSubprocessContent(id, dx, dy) {
+    if (!dx && !dy) return;
+    const sp = this.subprocesses.find(s => s.id === id);
+    if (!sp) return;
+    for (const childId of sp.repr.keys()) {
+      const p = this.elemParams.get(childId);
+      if (p && p.x !== undefined) { p.x += dx; p.y += dy; }
+      const elem = sp.repr.get(childId);
+      if (elem && elem.node && elem.node.labelPos) {
+        elem.node.labelPos.x += dx;
+        elem.node.labelPos.y += dy;
+      }
+    }
+    if (dx) sp.originX = (sp.originX || 0) + dx;
+    if (dy) sp.originY = (sp.originY || 0) + dy;
   }
 
 
