@@ -449,7 +449,17 @@ function placeArtifactGroup(group, pool, annotationSpace, avoidCorridor) {
   const itemGap = LAYOUT.dataObjectGap;
 
   if (side === 't' || side === 'b') {
-    const rowWidth = items.reduce((sum, item) => sum + item.size.width, 0) +
+    // Шаг ряда — по ПОДПИСИ, а не по фигуре: подпись объекта данных шире
+    // (62 против 36), и два объекта в ряд давали наезд текста на текст
+    // (`7.txt`: `DataObjectReference_4` 2156.25..2218.25 и
+    // `DataObjectReference_5` 2204.25..2266.25 при фигурах в 48 px друг от
+    // друга). Одиночный артефакт от этого не меняется: шаг нужен только
+    // между соседями.
+    const stepOf = (item) => {
+      const label = item.ref.name ? eventLabelSize(item.ref.name) : null;
+      return Math.max(item.size.width, label ? label.width : 0);
+    };
+    const rowWidth = items.reduce((sum, item) => sum + stepOf(item), 0) +
       (items.length - 1) * itemGap;
     const gap = side === 't' ? LAYOUT.dataObjectAbove : LAYOUT.dataStoreBelow;
 
@@ -485,15 +495,28 @@ function placeArtifactGroup(group, pool, annotationSpace, avoidCorridor) {
         startX = centerX - rowWidth / 2;
       }
     } else {
-      // Снизу — по центру владельца (как раньше ставилась база данных).
-      startX = ob.x + ob.width / 2 - rowWidth / 2;
+      // Снизу — по центру владельца. Если вниз уходит поток (message flow
+      // в пул ниже), ряд уводят с осевой линии: иначе вертикаль проходит
+      // сквозь артефакт (`7.txt`: база `SQL` под «Отправить заказ» и связь
+      // в «Поставщик»). Пока правило было только для стороны 't', база
+      // всегда стояла на оси и её перечёркивала стрелка.
+      const centerX = ob.x + ob.width / 2;
+      if (avoidCorridor) {
+        const corridor = LAYOUT.dataObjectEntryCorridor;
+        startX = ob.x + ob.width - rowWidth - LAYOUT.visualIndent / 2;
+        if (startX < centerX + corridor && startX + rowWidth > centerX - corridor) {
+          startX = centerX - corridor - rowWidth;
+        }
+      } else {
+        startX = centerX - rowWidth / 2;
+      }
     }
 
     let x = startX;
     const placed = [];
     for (const item of items) {
       placed.push({ item, x });
-      x += item.size.width + itemGap;
+      x += stepOf(item) + itemGap;
     }
 
     if (side === 't' && avoidCorridor) {
@@ -517,7 +540,11 @@ function placeArtifactGroup(group, pool, annotationSpace, avoidCorridor) {
 
     for (const place of placed) {
       const size = place.item.size;
-      place.item.ref.bounds = { x: place.x, y: top, width: size.width, height: size.height };
+      // Фигура центрируется в своей ступени: ступень шире фигуры, если
+      // подпись шире (шаг ряда считается по подписи).
+      const step = stepOf(place.item);
+      const x = place.x + (step - size.width) / 2;
+      place.item.ref.bounds = { x, y: top, width: size.width, height: size.height };
     }
     return;
   }
@@ -1039,7 +1066,17 @@ function alignMessageFlowTargets(model) {
     walk(process.flowNodes);
   }
 
-  for (const flow of collab.messageFlows) {
+  // Порядок обхода — по идентификатору потока, а не по порядку объявления:
+  // итерации «до устойчивости» здесь невозможны. Две встречные связи одной пары
+  // пулов («заказ» вниз и «подтверждение» вверх) задают ПРОТИВОРЕЧИВЫЕ требования
+  // к X: повтор проходов раскачивает схему (в `7.txt` пулы уезжали на 2400 px
+  // вправо, а третья связь выходила диагональю). Один детерминированный проход
+  // оставляет пул там, куда его поставила последняя по порядку связь; вторая
+  // связь пары остаётся негарантированно вертикальной — это B-14.
+  const order = [...collab.messageFlows]
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+  for (const flow of order) {
     const source = nodesById.get(flow.sourceRef);
     const target = nodesById.get(flow.targetRef);
     const sourceProcess = processOf.get(flow.sourceRef);
