@@ -158,18 +158,16 @@
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="DataOutputAssociation_1_di" bpmnElement="DataOutputAssociation_1">
         <di:waypoint x="413" y="460" />
-        <di:waypoint x="413" y="445" />
-        <di:waypoint x="385" y="445" />
-        <di:waypoint x="385" y="430" />
+        <di:waypoint x="413" y="430" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataOutputAssociation_2_di" bpmnElement="DataOutputAssociation_2">
         <di:waypoint x="413" y="540" />
         <di:waypoint x="413" y="602" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="DataObjectReference_1_di" bpmnElement="DataObjectReference_1">
-        <dc:Bounds x="367" y="380" width="36" height="50" />
+        <dc:Bounds x="395" y="380" width="36" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="368" y="363" width="34" height="15" />
+          <dc:Bounds x="396" y="363" width="34" height="15" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="DataStoreReference_1_di" bpmnElement="DataStoreReference_1">

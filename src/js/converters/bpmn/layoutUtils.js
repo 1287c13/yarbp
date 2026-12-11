@@ -468,6 +468,38 @@ export function messageFlowWaypoints(source, target) {
 
 
 /**
+ * Прямая вертикаль «артефакт ↔ фигура», если артефакт стоит над/под её гранью.
+ *
+ * Артефакт уводят с осевой линии, когда по центру грани идёт поток
+ * (`hasVerticalPort` в `BpmnDiGenerator`). Тогда линия «артефакт ↔ задача» шла
+ * излому: от артефакта вниз, поперёк и снова вниз в ЦЕНТР грани. Из-за этого
+ * ассоциация к одиночному объекту данных выходила то прямой, то ломаной — при
+ * одинаковой разметке.
+ *
+ * Анкер ассоциации (в отличие от sequence flow) не обязан быть центром грани:
+ * линия входит в грань владельца там, где стоит сам артефакт. Поэтому если X
+ * артефакта попадает на грань владельца, трасса — одна вертикаль нужной длины
+ * (ровно `dataObjectAbove` / `dataStoreBelow`), а излом остаётся только для
+ * артефакта, вынесенного за пределы грани. Направление трассы сохраняется:
+ * первая точка — источник, последняя — приёмник (по последней bpmn.io рисует
+ * стрелку).
+ */
+function straightArtifactRoute(from, to, exitSide, anchorSide, artifactX) {
+  if (!isVerticalSide(exitSide) || !isVerticalSide(anchorSide)) return null;
+  return [
+    [artifactX, sidePoint(from, exitSide)[1]],
+    [artifactX, sidePoint(to, anchorSide)[1]],
+  ];
+}
+
+/** Артефакт (объект данных, база данных) — фигура, у которой ассоциация гибкая. */
+function isArtifact(node) {
+  const tag = node && node.tag;
+  return tag === 'dataObjectReference' || tag === 'dataStoreReference';
+}
+
+
+/**
  * Трасса ассоциации «узел ↔ артефакт».
  *
  * Линия входит в артефакт со стороны, обращённой к владельцу: объект данных
@@ -486,6 +518,19 @@ export function assocWaypoints(source, target) {
 
   const exitSide   = facingSide(s, centerOf(t));
   const anchorSide = facingSide(t, centerOf(s));
+
+  // Один конец — артефакт, другой — его владелец: если артефакт стоит над/под
+  // гранью владельца, трасса — одна вертикаль (см. `straightArtifactRoute`).
+  if (isArtifact(source) !== isArtifact(target)) {
+    const artifact = isArtifact(source) ? s : t;
+    const owner = isArtifact(source) ? t : s;
+    const x = artifact.x + artifact.width / 2;
+    const inset = 5;
+    if (x >= owner.x + inset && x <= owner.x + owner.width - inset) {
+      const straight = straightArtifactRoute(s, t, exitSide, anchorSide, x);
+      if (straight) return straight;
+    }
+  }
 
   return routeAssoc(sidePoint(s, exitSide), exitSide,
                     sidePoint(t, anchorSide), anchorSide);

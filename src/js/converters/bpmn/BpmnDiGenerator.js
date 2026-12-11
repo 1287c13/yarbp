@@ -366,16 +366,49 @@ function artifactCorridorConflict(model, nodeId, side) {
 
 
 /**
- * Есть ли у узла вертикальный поток в нужную сторону: сосед выше (для артефакта
- * над задачей) или ниже (для артефакта под ней).
+ * Есть ли у узла поток через грань со стороны артефакта: верхнюю — если объект
+ * данных стоит над задачей, нижнюю — если под ней.
  *
  * Нужно для выбора места артефакта: если с этой стороны входит/выходит поток,
  * артефакт уводят с осевой линии, иначе трасса идёт сквозь него (маршрутизатор
  * входит в грань по центру). Если потока нет — артефакт встаёт ровно над/под
  * центром, и ассоциация к нему получается прямой линией.
+ *
+ * Проверяется ФАКТИЧЕСКИЙ стык трассы, а не положение соседа по потоку. Пока
+ * сравнивались только `y`, «потоком сверху» считалась любая задача ниже
+ * источника — даже когда стрелка входила в её ЛЕВУЮ грань. Артефакт уводили с
+ * оси без причины, и ассоциация «объект ↔ задача» рисовалась изломом:
+ * `notes/cases/bpmn-golden/2.txt` («Оформить заказ поставщику»: вертикаль
+ * `Flow_3` идёт на 12 px левее объекта) и `6.txt` («Принять товар на склад»).
+ * У одной и той же схемы одиночный объект данных над задачей выходил то
+ * прямой линией, то ломаной — ровно из-за этого ложного срабатывания.
+ *
+ * Стык в BPMN — центр грани, поэтому проверка точная: точка совпадает с
+ * центром нужной грани и по X, и по Y. Нет трасс (ручная геометрия, пустой
+ * поток) — остаётся прежняя грубая оценка по `y`.
  */
 function hasVerticalPort(node, nodesById, flowsById, above) {
   if (!node || !node.bounds) return false;
+  const cx = node.bounds.x + node.bounds.width / 2;
+  const faceY = above ? node.bounds.y : node.bounds.y + node.bounds.height;
+  const tolerance = 1;
+
+  let measured = 0;
+  const flowIds = [...(node.incoming || []), ...(node.outgoing || [])];
+  for (const flowId of flowIds) {
+    const flow = flowsById.get(flowId);
+    const waypoints = flow && flow.waypoints;
+    if (!waypoints || waypoints.length < 2) continue;
+    measured++;
+    const point = flow.sourceRef === node.id
+      ? waypoints[0]
+      : waypoints[waypoints.length - 1];
+    if (Math.abs(point[0] - cx) <= tolerance && Math.abs(point[1] - faceY) <= tolerance) {
+      return true;
+    }
+  }
+  if (measured) return false;      // трассы известны — ответ точный
+
   const oTop = node.bounds.y;
   const oBottom = node.bounds.y + node.bounds.height;
 
@@ -560,12 +593,15 @@ function applyArtifactBounds(model, process) {
     }
   }
 
-  // Полоса граничного события с ветвью вверх стоит МЕЖДУ фигурой и артефактами:
-  // кружок и его подпись занимают место над верхней гранью задачи, а объекты
-  // данных и комментарии поднимаются выше неё (см. `boundaryBandsOf`).
-  for (const [ownerId, need] of boundaryBandsOf(process)) {
-    annotationSpace.set(ownerId, (annotationSpace.get(ownerId) || 0) + need);
-  }
+  // Полоса граничного события с ветвью вверх (`boundaryBandsOf`) в резерв
+  // артефакта НЕ входит: кружок свисает над верхней гранью всего на
+  // `boundarySize / 2` (18), а объект данных стоит выше на `dataObjectAbove`
+  // (30) — между ними остаётся 12 px, наложения нет. Пока полоса входила в
+  // резерв, стрелка к объекту над задачей с граничным событием была 48 px против
+  // 30 px у объекта под задачей (`6.txt`: «Накладная возврата» вверх и «Заявка»
+  // вниз) — длина ассоциации зависела от того, с какой стороны стоит артефакт.
+  // Вверх резерв по-прежнему поднимает КОММЕНТАРИЙ (`applyCollaborationArtifacts`):
+  // тот широкий и начинается сразу над гранью.
 
   // Артефакты группируются по (владелец, сторона, внутри/снаружи): `.положение`
   // и `.внутри-дорожки` читаются в модели (buildModel), по умолчанию — как раньше
@@ -594,6 +630,12 @@ function applyArtifactBounds(model, process) {
 
   const flowsById = new Map();
   for (const flow of process.sequenceFlows) flowsById.set(flow.id, flow);
+  // Потоки подпроцессов лежат в `node.sequenceFlows` своего контейнера, а не в
+  // `process.sequenceFlows`: без них у задачи внутри подпроцесса стык не
+  // находился, и объект данных вставал на ось потока.
+  for (const node of collectAllNodes(process.flowNodes)) {
+    for (const flow of node.sequenceFlows || []) flowsById.set(flow.id, flow);
+  }
 
   for (const group of groups.values()) {
     const corridorConflict = artifactCorridorConflict(model, group.owner.id, group.side);
