@@ -253,10 +253,20 @@ function validateModel(definitions, ctx) {
     const keptFlows = [];
     for (const flow of definitions.collaboration.messageFlows) {
       const where = { position: flow.position };
-      const known = ctx.nodesById.has(flow.sourceRef) && ctx.nodesById.has(flow.targetRef);
-      if (!known) {
-        warn(ctx, where, 'связь ссылается на неизвестный узел: ' +
-          flow.sourceRef + ' → ' + flow.targetRef);
+      const sourceKnown = ctx.nodesById.has(flow.sourceRef);
+      const targetKnown = ctx.nodesById.has(flow.targetRef);
+      if (!sourceKnown || !targetKnown) {
+        // Называем, чего именно нет: опечатка в разметке обычно в одном конце, а
+        // «неизвестный узел: A → B» не говорит, в каком. И сразу говорим, что
+        // поток выброшен: иначе пользователь ищет связь, которой нет в схеме.
+        const missing = [];
+        if (!sourceKnown) missing.push('источник «' + flow.sourceRef + '»');
+        if (!targetKnown) missing.push('цель «' + flow.targetRef + '»');
+        // Без согласования по роду: «источник не найден», но «цель не найдена» —
+        // поэтому вторая часть фразы безличная.
+        warn(ctx, where, 'связь не построена: ' + missing.join(' и ') +
+          (missing.length === 1 ? ' — такого узла нет в схеме, ' : ' — таких узлов нет в схеме, ') +
+          'поток пропущен (нужен `.ид` существующего узла или пула)');
         continue;
       }
 
