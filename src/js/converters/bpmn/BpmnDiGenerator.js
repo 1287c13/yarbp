@@ -264,6 +264,10 @@ export function recalculateDi(model) {
   // D28: пул-приёмник сообщения сдвигается под вертикаль связи.
   alignMessageFlowTargets(model);
 
+  // Чёрные ящики — по итоговым границам процесс-пулов: `stackProcesses` ставит
+  // их ДО выравнивания связей, а `alignMessageFlowTargets` двигает процесс-пул.
+  syncBlackBoxPools(model);
+
   // Дорожки-группы (вложенные) получают рамку по объединению листьев — после
   // всех сдвигов пулов.
   for (const process of model.processes) {
@@ -296,6 +300,34 @@ function syncParticipantBounds(model) {
       width: process.bounds.width,
       height: process.bounds.height,
     };
+  }
+}
+
+
+/**
+ * Пул-чёрный-ящик встаёт по границам процесс-пулов ПОСЛЕ выравнивания связей.
+ *
+ * `stackProcesses` ставит ящик по `processPools[0].bounds.x` и `max(width)` в тот
+ * момент, когда пулы ещё не сдвинуты, а `alignMessageFlowTargets` двигает
+ * процесс-пул уже после (`7.txt`: `Participant_1` 174.5…2439.75, ящик — на
+ * −30…2235.25, то есть на 204.5 левее и с недобором справа). Внутри ящика пусто,
+ * важна только рамка, в которую входит message flow, поэтому левый край и ширину
+ * берём по факту: `x = min(x)`, `width = max(width)`. `y`/`height` не трогаем —
+ * их задал стек.
+ */
+function syncBlackBoxPools(model) {
+  const collab = model.collaboration;
+  if (!collab) return;
+  const processPools = collab.participants.filter(p => p.processRef && p.bounds);
+  if (!processPools.length) return;
+
+  const x = processPools.reduce((acc, p) => Math.min(acc, p.bounds.x), Infinity);
+  const width = processPools.reduce((acc, p) => Math.max(acc, p.bounds.width), 0);
+
+  for (const participant of collab.participants) {
+    if (participant.processRef || !participant.bounds) continue;
+    participant.bounds.x = x;
+    participant.bounds.width = width;
   }
 }
 
