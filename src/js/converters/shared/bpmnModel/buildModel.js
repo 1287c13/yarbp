@@ -246,6 +246,11 @@ function validateModel(definitions, ctx) {
     };
     for (const process of definitions.processes) collectOwners(process.flowNodes, process);
 
+    // Битая связь не выпускается в модель. Раньше она оставалась с висячим
+    // `sourceRef`, `serializeBpmn` писал `<bpmn:messageFlow …/>`, а экспорт
+    // падал на импорте в bpmn-js: `#sourceRef not specified`. Предупреждение
+    // остаётся — оно единственный след ошибки в разметке.
+    const keptFlows = [];
     for (const flow of definitions.collaboration.messageFlows) {
       const where = { position: flow.position };
       const known = ctx.nodesById.has(flow.sourceRef) && ctx.nodesById.has(flow.targetRef);
@@ -262,7 +267,9 @@ function validateModel(definitions, ctx) {
           (sourceProcess.name || sourceProcess.id) + '»: по BPMN message flow ' +
           'идёт между пулами, внутри пула нужен sequence flow');
       }
+      keptFlows.push(flow);
     }
+    definitions.collaboration.messageFlows = keptFlows;
   }
 }
 
