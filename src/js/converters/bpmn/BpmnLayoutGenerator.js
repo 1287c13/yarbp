@@ -1015,6 +1015,65 @@ export class BpmnLayoutGenerator {
     // не даёт: фигура остаётся в логической колонке соседа, и выравнивание по
     // ней ставит её в шов между полосами — вплотную к той самой вертикали.
     this.applyBranchSlots(repr, processId);
+
+    // Полоса сдвинула колонку ветки, а ветка ПОТОМКА может быть другой: у шлюза
+    // первая ветка продолжает ветку шлюза, вторая получает свой номер, и её
+    // колонка полосой не двигается. Тогда источник уезжает правее своего
+    // потомка (`7.txt`: `Gateway_3` в c8, а «Оплатить счёт» осталась в c7 —
+    // на 1183 px ЛЕВЕЕ шлюза). Монотонность восстанавливается по графу.
+    this.enforceColumnOrder(repr);
+  }
+
+
+  /**
+   * Логическая колонка потомка — строго правее колонки источника.
+   *
+   * Инвариант держится сам по себе, пока колонки раздаёт обход (`волна BFS`:
+   * цель всегда в следующей волне). Его ломает `applyBranchSlots`: полосу
+   * глубины получает ВЕТКА, а потомок шлюза часто живёт в другой ветке (первая
+   * ветка продолжает ветку шлюза, вторая получает свой номер). Полоса двигает
+   * шлюз и не двигает его ветку — потомок остаётся слева от источника, и
+   * стрелка идёт влево через полсхемы.
+   *
+   * Здесь колонка цели поднимается до `col(источника) + 1`; сдвиг цели тянет её
+   * потомков, поэтому проход повторяется до устойчивости. Колонка только растёт —
+   * раскачки нет.
+   *
+   * Конечные события пропускаются: их место задаёт `alignEndEventsToRight`
+   * (общий правый столбец контейнера), и личный сдвиг одного конца сломал бы
+   * общую границу. Граничные события переезжают вместе с владельцем: они висят
+   * на его грани и обязаны стоять в его колонке.
+   */
+  enforceColumnOrder(repr) {
+    let changed = false;
+
+    for (let pass = 0; pass < 200; pass++) {
+      let moved = false;
+      for (const [, elem] of repr) {
+        if (elem.tag !== 'sequenceFlow') continue;
+        const source = repr.get(elem.sourceRef);
+        const target = repr.get(elem.targetRef);
+        if (!source || !target) continue;
+        if (source.col === undefined || target.col === undefined) continue;
+        if (target.tag === 'endEvent') continue;
+        if (target.col > source.col) continue;
+        target.col = source.col + 1;
+        moved = true;
+        changed = true;
+      }
+      if (!moved) break;
+    }
+
+    if (!changed) return false;
+
+    for (const [, elem] of repr) {
+      if (elem.tag !== 'boundaryEvent') continue;
+      const ownerId = elem.node && elem.node.attachedToRef;
+      const owner = ownerId ? repr.get(ownerId) : null;
+      if (owner && owner.col !== undefined) elem.col = owner.col;
+    }
+
+    return true;
   }
 
 
@@ -3306,6 +3365,17 @@ export class BpmnLayoutGenerator {
         // (`fitSubprocessFrame`): вертикаль 768 при правом крае рамки 770.
         const dx = frameRight + need - corridorX;
         if (dx <= 0.5) continue;                          // коридор уже выдержан
+        // Сдвигается вся правая часть КОЛОНКИ цели, а не «всё, что правее по
+        // `x`»: порог фиксируется ДО цикла (цель — тоже фигура из `elemParams`,
+        // и в цикле она уезжает вместе с правой частью; живой `target.x` рос бы
+        // вместе с ней, и соседи, стоявшие левее цели по `x`, выпадали из
+        // сдвига — в `7.txt` `Gateway_3` отъезжал на 198.5, а его ветки
+        // «Принять товар»/«Оплатить счёт» оставались на месте, и потомок вставал
+        // ЛЕВЕЕ источника). Логическая колонка добавляет к порогу тех, кто уже
+        // стоит правее цели по `col`, но левее по `x`: раскладка знает, что они
+        // в одной правой части, и двигает колонку целиком.
+        const limit = target.x - 0.5;
+        const limitCol = target.c || 0;
         const owner = source.p || null;
         for (const p of this.elemParams.values()) {
           if (!p.id || p.spec || p.x === undefined) continue;
@@ -3315,7 +3385,7 @@ export class BpmnLayoutGenerator {
           // контенту (`fitSubprocessFrame`), вернула бы себе прежний зазор, и
           // штырёк остался бы тем же.
           if ((p.p || null) !== owner) continue;
-          if (p.x >= target.x - 0.5) p.x += dx;
+          if (p.x >= limit || (p.c || 0) >= limitCol) p.x += dx;
         }
         changed = true;
       }
