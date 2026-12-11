@@ -186,7 +186,7 @@
         <di:waypoint x="362" y="273" />
         <di:waypoint x="494" y="273" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="364" y="250" width="29" height="19" />
+          <dc:Bounds x="364" y="252" width="29" height="19" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3">
@@ -194,7 +194,7 @@
         <di:waypoint x="337" y="500" />
         <di:waypoint x="363" y="500" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="339" y="477" width="22" height="19" />
+          <dc:Bounds x="339" y="479" width="22" height="19" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4">

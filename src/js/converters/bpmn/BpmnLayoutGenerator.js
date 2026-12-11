@@ -3210,15 +3210,25 @@ export class BpmnLayoutGenerator {
 
         const edge = this.edgesParams.get(flow.id);
         const wp = edge && edge.waypoints;
-        if (!wp || wp.length < 3) continue;               // нет вертикального звена
+        if (!wp || !wp.length) continue;
 
         const frameRight = source.x + (source.w || 0);
         if (Math.abs(wp[0][0] - frameRight) > 0.5) continue;   // выходит не из правой грани
 
-        const vertical = wp[1][0];
-        if (vertical <= frameRight || vertical - frameRight >= need) continue;
-
-        const dx = need - (vertical - frameRight);
+        // Чем меряется коридор: вертикаль звена после выхода из рамки (уголок,
+        // обход) — либо сама цель, если поток идёт прямой горизонталью. Прямой
+        // поток тоже обязан начинаться справа от рамки: у выросшей рамки он
+        // вырождался в огрызок влево (`3.txt`: подпроцесс → `Activity_2`).
+        const corridorX = wp.length >= 3 ? wp[1][0] : target.x;
+        // Вертикаль звена обязана идти в коридоре СПРАВА от рамки: не ближе
+        // `columnGap` к ней и не под ней. Раньше проверялось только «не ближе»,
+        // а случай «цель ушла под правый край рамки» (`corridorX <= frameRight`)
+        // молча пропускался — и поток выходил огрызком ВЛЕВО под рамку. Так
+        // ломался `Flow_12` в `notes/cases/bpmn-golden/4.txt` («Поездка собрана»
+        // → «Согласовать командировку»), как только рамка доросла по контенту
+        // (`fitSubprocessFrame`): вертикаль 768 при правом крае рамки 770.
+        const dx = frameRight + need - corridorX;
+        if (dx <= 0.5) continue;                          // коридор уже выдержан
         const owner = source.p || null;
         for (const p of this.elemParams.values()) {
           if (!p.id || p.spec || p.x === undefined) continue;
@@ -5342,13 +5352,30 @@ export class BpmnLayoutGenerator {
     }
     if (!content.length) return;
 
-    // Правый край рамки — по ФИГУРАМ содержимого, подписи событий в него не
-    // входят: эталон `notes/cases/bpmn-golden/4.txt` держит рамку 506, а подпись
-    // `EndEvent_1` доходит до 760 при правом крае рамки 764 — то есть 4 px вместо
-    // `subProcessPaddingRight` (10). Учёт подписей растит рамку до 512, сжимает
-    // пул с 1361 до 1341 и тянет за собой каждый `waypoint` правой части; такая
-    // правка делается вместе с осознанной пересъёмкой эталона (B-23).
-    const right  = Math.max(...content.map(p => p.x + (p.w || 0)));
+    let right  = Math.max(...content.map(p => p.x + (p.w || 0)));
+    // Подпись события шире кружка и свисает под ним: рамка обязана накрыть её с
+    // тем же полем, что и фигуры. Иначе текст упирается в правый край рамки
+    // («Поездка собрана» в кейсе 4: подпись доходит до 760 при крае 764 — 4 px
+    // вместо `subProcessPaddingRight` 10). Коридор потока, выходящего из рамки,
+    // после её роста держит `clearFrameColumns` — он же не даёт цели уехать под
+    // правый край (`4.txt`: подпроцесс → «Согласовать командировку»).
+    for (const p of content) {
+      const node = p.node;
+      const label = node && node.labelPos;
+      if (!label || !label.width) continue;
+      right = Math.max(right, label.x + label.width);
+      // Ширину подписи события задаёт НЕ наш `dc:Bounds`, а рендерер: bpmn.io
+      // верстает её заново в коробке `eventLabelMaxWidth` (90 px) по центру кружка
+      // и пересчитывает размеры при импорте (D35). Если у нас текст перенесён на
+      // две строки, рендерер может уложить его в ОДНУ шириной до 90 px — тогда
+      // рамка обязана держать эту коробку: у «Поездка собрана» (48 px в две
+      // строки) на краю рамки оставалось 4 px, и подпись наезжала на контур.
+      // Однострочной подписи резерв не нужен — её ширина и есть ширина текста.
+      const wrapped = label.height > LAYOUT.labelLineHeight;
+      if (wrapped && LABELED_EVENT_TAGS.has(node.tag)) {
+        right = Math.max(right, p.x + (p.w || 0) / 2 + LAYOUT.eventLabelMaxWidth / 2);
+      }
+    }
     const bottom = Math.max(...content.map(p => p.y + (p.realH || p.h || 0)));
 
     const needW = right - parent.x + LAYOUT.subProcessPaddingRight;

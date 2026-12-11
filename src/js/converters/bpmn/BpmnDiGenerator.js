@@ -884,6 +884,23 @@ function fixBoundaryBounds(process) {
 const BLACKBOX_POOL_HEIGHT = 80;
 
 
+/**
+ * Нижняя граница пула с учётом артефактов, которые висят ПОД ним.
+ *
+ * База данных ставится на `dataStoreBelow` ниже рамки пула, и следующий пул
+ * стека вставал ровно на `poolStackGap` от рамки — база верхнего процесса
+ * оказывалась поверх задачи нижнего («Закупка по заявке»: «SQL» на «Проверить
+ * наличие»).
+ */
+function processBottom(process) {
+  let bottom = process.bounds.y + process.bounds.height;
+  for (const ref of process.dataStores || []) {
+    if (ref.bounds) bottom = Math.max(bottom, ref.bounds.y + ref.bounds.height);
+  }
+  return bottom;
+}
+
+
 function stackProcesses(model) {
   let y = 0;
   for (const process of model.processes) {
@@ -900,14 +917,11 @@ function stackProcesses(model) {
         shiftProcessTextAnnotations(model, process, 0, dy);
       }
     }
-    // Следующий пул встаёт на `poolStackGap` ниже ПРЯМОУГОЛЬНИКА верхнего пула.
-    // Артефакт, свисающий под рамкой (база данных ставится на `dataStoreBelow`
-    // ниже пула), в расчёт не входит: эталон `notes/cases/bpmn-golden/3.txt`
-    // держит второй пул на `y = 758` при базе, доходящей до 788 (лист `b1`),
-    // то есть в принятой геометрии база верхнего пула заходит на задачу
-    // нижнего. Считать стек по базе — отдельная правка вместе с осознанной
-    // пересъёмкой эталона (B-23).
-    y = process.bounds.y + process.bounds.height + LAYOUT.poolStackGap;
+    // Следующий пул встаёт ниже ПРЯМОУГОЛЬНИКА верхнего пула и его артефактов:
+    // база данных висит на `dataStoreBelow` под рамкой, и без учёта её низа
+    // следующий пул накрывал бы задачу («Закупка по заявке»: «SQL» на
+    // «Проверить наличие»).
+    y = processBottom(process) + LAYOUT.poolStackGap;
   }
 
   // Пулы-чёрные-ящики — под процессами, шириной с самый широкий пул: внутри
@@ -1035,15 +1049,10 @@ function shiftProcessTextAnnotations(model, process, dx, dy) {
  * Сдвиг процесса целиком — стек пулов (`stackProcesses`) и подгонка приёмника
  * message flow (`alignMessageFlowTargets`).
  *
- * Двигаются рамки, дорожки, фигуры, их подписи и трассы. Подписи ПОТОКОВ
- * (`flow.labelPos`) намеренно остаются в координатах раскладки: эталон сверки
- * закрепляет именно это (`notes/cases/bpmn-golden/2.txt`: подпись «да» на
- * `y = 250` при линии `y = 273`; `3.txt` — девять таких подписей). Первый пул
- * раскладка отдаёт с `y = -2` (рамку поднимает комментарий над задачей,
- * `raiseFrame`), стек возвращает его в 0 — фигуры едут на 2 px, а подписи
- * остаются на месте, то есть в принятой геометрии они стоят на 2 px выше своей
- * линии. Двигать их вместе с пулом — правка, которая требует пересъёмки двух
- * эталонов; до неё «да»/«нет» второго пула уезжают в первый (B-23).
+ * Двигается всё, что рисуется: рамки, дорожки, фигуры, их подписи, подписи
+ * потоков и трассы. Подпись потока без этого оставалась в координатах раскладки:
+ * у второго пула «да»/«нет» уезжали в первый, а у первого подпись отставала от
+ * своей линии на величину нормализации (`stackProcesses` возвращает пул в 0).
  */
 function shiftProcessBy(process, dx, dy) {
   if (process.bounds) {
@@ -1071,11 +1080,22 @@ function shiftProcessBy(process, dx, dy) {
     if (flow.waypoints) {
       flow.waypoints = flow.waypoints.map(([x, y2]) => [x + dx, y2 + dy]);
     }
+    // Подпись потока («да»/«нет» ветки) — такая же геометрия, как фигура:
+    // без сдвига она остаётся в координатах раскладки, отстаёт от своей линии
+    // и уезжает в первый пул, когда этот пул встаёт ниже по стеку (D45).
+    if (flow.labelPos) {
+      flow.labelPos.x += dx;
+      flow.labelPos.y += dy;
+    }
   }
   for (const node of allNodes) {
     for (const flow of node.sequenceFlows || []) {
       if (flow.waypoints) {
         flow.waypoints = flow.waypoints.map(([x, y2]) => [x + dx, y2 + dy]);
+      }
+      if (flow.labelPos) {
+        flow.labelPos.x += dx;
+        flow.labelPos.y += dy;
       }
     }
   }
