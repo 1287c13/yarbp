@@ -416,6 +416,14 @@ export class BpmnLayoutGenerator {
     this.clearBoundaryLabelColumns(this.repr);
     for (const sp of this.subprocesses) this.clearBoundaryLabelColumns(sp.repr);
 
+    // Ветка граничного события входит в левую грань цели горизонталью, и эта
+    // горизонталь не должна вырождаться в наконечник: «штырёк» не короче
+    // `columnGap` (см. `clearBoundaryPinIndent`). Сдвиг колонки делается здесь,
+    // до `attachBoundaryParams`/`calcEdges`, чтобы трассы и подписи считались
+    // уже по новой геометрии.
+    this.clearBoundaryPinIndent(this.repr);
+    for (const sp of this.subprocesses) this.clearBoundaryPinIndent(sp.repr);
+
     // D41: ветки дорожки, разведённые по X, делят полосу, а не строят лестницу
     // (см. `packLaneRows`). Пасс идёт ДО расчёта трасс и до пересчёта граничных
     // событий: всё, что зависит от `y`, считается ниже по новой геометрии, а
@@ -3139,6 +3147,63 @@ export class BpmnLayoutGenerator {
    * Подписи шлюзов и событий входят в интервалы: иначе полоса, занятая только
    * подписью, считалась бы мёртвой, и сжатие наложило бы текст на фигуру.
    */
+  /**
+   * Штырёк ветки граничного события: последнее звено не короче `columnGap`.
+   *
+   * Ветка выходит из кружка по нормали к грани, идёт вертикалью по ОСИ КРУЖКА и
+   * входит в ЛЕВУЮ грань цели горизонталью (`boundaryUpRoute` в `calcEdges`).
+   * Длину этой горизонтали задаёт геометрия: ось кружка —
+   * `owner.x + owner.w − boundarySize / 2 − boundaryRightShift`, а левый край
+   * цели — край клетки следующей колонки. Когда они сходятся почти вплотную,
+   * поворот стрелки читается точкой на фигуре, а не звеном: в
+   * `notes/cases/bpmn-golden/6.txt` (`Flow_4`: «Срок приёмки истёк» →
+   * «Согласовать новый срок») оставалось 8.5 px при вертикали 217 px —
+   * горизонталь целиком пряталась под наконечником стрелки.
+   *
+   * Норма — `columnGap` (24): столько же `clearFrameColumns` требует от потока
+   * из рамки подпроцесса (тот же дефект — «штырёк в единицы пикселей»), и
+   * столько же читается как звено, а не как один наконечник. Дефицит снимается
+   * сдвигом КОЛОНКИ: цель уходит вправо вместе со всей правой частью, как в
+   * `clearBoundaryLabelColumns`, поэтому зазоры между остальными столбцами не
+   * меняются, а трассы пересчитываются ниже по конвейеру (`calcEdges`).
+   *
+   * Вход в ПРАВУЮ грань цели (ветка вниз, цель левее кружка) сюда не входит:
+   * там звено уходит влево, и «отступ» означал бы сдвиг всей левой части.
+   */
+  clearBoundaryPinIndent(repr) {
+    const minPin = LAYOUT.columnGap;
+    let changed = false;
+
+    for (const [, elem] of repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if (!source.node || source.node.tag !== 'boundaryEvent') continue;
+      if (source.x === undefined || target.x === undefined) continue;
+
+      // Ось выхода — центр кружка: по ней идёт первая вертикаль трассы.
+      const axis = source.x + (source.w || LAYOUT.boundarySize) / 2;
+      if (target.x < axis - 0.5) continue;
+
+      const dx = axis + minPin - target.x;
+      if (dx <= 0.5) continue;
+
+      // Цель и вся правая часть — на дефицит: колонка отходит целиком, как в
+      // `clearBoundaryLabelColumns`. Кружок и его владелец остаются левее
+      // предела, иначе ветка отступала бы от собственного выхода.
+      const limit = target.x - 0.5;
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec || p.x === undefined) continue;
+        if (p.x >= limit) p.x += dx;
+      }
+      changed = true;
+    }
+
+    return changed;
+  }
+
+
   /**
    * Раздвигает правую часть схемы под подпись граничного события.
    *
