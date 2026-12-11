@@ -53,6 +53,10 @@ function createFlexFormsNonce() {
 }
 
 function flexFormsCsp(nonce) {
+  // Политика завершается `;`: иначе внешний инструмент (антивирусный плагин
+  // браузера), дописывающий свою директиву В КОНЕЦ строки, приклеивает её к
+  // последней директиве — Chrome тогда ругается «form-action contains
+  // 'child-src' … forget a semicolon». Тот же дефект виден в консоли редактора.
   return [
     '<meta http-equiv="Content-Security-Policy" content="',
     "default-src 'none'; ",
@@ -64,7 +68,7 @@ function flexFormsCsp(nonce) {
     "base-uri 'none'; ",
     "form-action 'none'; ",
     "frame-src 'none'; ",
-    "object-src 'none'",
+    "object-src 'none';",
     '">',
   ].join('');
 }
