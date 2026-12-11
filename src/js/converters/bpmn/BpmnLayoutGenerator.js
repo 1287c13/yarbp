@@ -630,6 +630,7 @@ export class BpmnLayoutGenerator {
 
     scan(this.repr);
     for (const sp of this.subprocesses) scan(sp.repr);
+    this.scanMessageCorridors(victims);
 
     let changed = false;
     for (const key of victims) {
@@ -639,6 +640,86 @@ export class BpmnLayoutGenerator {
       changed = true;
     }
     return changed;
+  }
+
+
+  /**
+   * Полосы глубины под КОРИДОРЫ СВЯЗЕЙ (B-14).
+   *
+   * Вертикаль message flow стоит на оси источника — на центре его колонки.
+   * Две задачи одного столбца, шлющие в один узел, дают две вертикали на одной
+   * оси: нижняя проходит сквозь верхнюю задачу. Сдвиг анкеров по грани не
+   * спасает — обе грани в одном диапазоне X, и любая вертикаль из нижней задачи
+   * пересекает верхнюю.
+   *
+   * Лечится тем же, чем пересечение sequence flow: ветка, чью фигуру перечёркивает
+   * коридор, получает свою полосу глубины и уезжает из столбца. Тогда у каждой
+   * связи свой свободный коридор, и раскладка повторяется.
+   */
+  scanMessageCorridors(victims) {
+    if (!this.messageCorridors || !this.messageCorridors.size) return;
+
+    for (const nodeId of this.messageCorridors.keys()) {
+      const source = this.elemParams.get(nodeId);
+      if (!source || source.x === undefined) continue;
+      if (source.spec) continue;
+
+      const container = source.p || null;
+      const x = source.x + (source.w || 0) / 2;
+      const sourceTop = source.y;
+      const sourceBottom = source.y + (source.realH || source.h || 0);
+
+      // Отрезок коридора внутри СВОЕГО контейнера: от грани источника до
+      // дальней границы контента. Выше/ниже контейнера фигур нет — там зазор
+      // между пулами, его раскладка не двигает.
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const params of this.elemParams.values()) {
+        if (params.x === undefined) continue;
+        if ((params.p || null) !== container) continue;
+        top = Math.min(top, params.y);
+        bottom = Math.max(bottom, params.y + (params.realH || params.h || 0));
+      }
+      if (top === Infinity) continue;
+
+      const dir = this.messageCorridors.get(nodeId).dir;
+      const y1 = dir === 'up' ? top - 0.5 : sourceBottom;
+      const y2 = dir === 'up' ? sourceTop : bottom + 0.5;
+      if (y2 - y1 <= 1) continue;
+
+      const thin = { x: x - 0.5, y: y1, width: 1, height: y2 - y1 };
+
+      const repr = container === null ? this.repr
+        : (this.subprocesses.find(sp => sp.id === container) || {}).repr;
+      const sourceElem = repr ? repr.get(nodeId) : null;
+      const sourceBranch = sourceElem ? sourceElem.branch : undefined;
+
+      for (const params of this.elemParams.values()) {
+        if (!params.id || params.x === undefined) continue;
+        if (params.id === nodeId) continue;
+        if ((params.p || null) !== container) continue;
+        if (isSubProcessTag(params.node && params.node.tag)) continue;
+
+        const rect = {
+          x: params.x + 1,
+          y: params.y + 1,
+          width: (params.w || 0) - 2,
+          height: (params.realH || params.h || 0) - 2,
+        };
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (!overlaps(rect, thin)) continue;
+
+        const victim = repr ? repr.get(params.id) : null;
+        if (!victim || victim.branch === undefined) continue;
+        // Полосу получает ветка-ИСТОЧНИК: коридор стоит на оси своей задачи, и
+        // вместе с ней переезжает в свободный столбец. Ветке жертвы полосу не
+        // даём: её предок — тот же шлюз, и сдвиг утащил бы весь первый путь,
+        // то есть обе ветки разом (эффект нулевой).
+        if (sourceBranch === undefined) continue;
+        if (victim.branch === sourceBranch) continue;
+        victims.add((container || '') + ':' + sourceBranch);
+      }
+    }
   }
 
 
@@ -4063,6 +4144,33 @@ export class BpmnLayoutGenerator {
           is_label: false, parent: null, idx: null, add_gap: true,
           is_virtual: true, x: corridor.x, y: corridor.from,
         });
+
+        // D56: коридор, ради которого ветка получила полосу глубины
+        // (`reserveCrossedBands` → `scanMessageCorridors`), держит свободной ВСЮ
+        // свою вертикаль, а не только точку у грани источника. Без точек в
+        // полосах ПЕРЕСЕЧЁННЫХ рядов `optimizeLayout` схлопывает поставленную
+        // полосу: коридор едет вместе с источником, и расстояние до чужой фигуры
+        // ничто не удерживает — задача возвращается в тот же столбец.
+        const sourceParams = this.elemParams.get(corridor.nodeId);
+        if (!sourceParams || sourceParams.r === undefined) continue;
+        const container = sourceParams.p || null;
+        const repr = container === null ? this.repr
+          : (this.subprocesses.find(sp => sp.id === container) || {}).repr;
+        const sourceElem = repr ? repr.get(corridor.nodeId) : null;
+        if (!sourceElem || !this.branchSlotShiftOf(sourceElem, container)) continue;
+
+        let acc = 0;
+        for (let i = 0; i < this.grid.rows.length; i++) {
+          const height = this.grid.rows[i];
+          const center = acc + height / 2;
+          acc += height;
+          if (corridor.dir === 'up' && i >= sourceParams.r - 1) continue;
+          if (corridor.dir === 'down' && i <= sourceParams.r - 1) continue;
+          result.push({
+            is_label: false, parent: null, idx: null, add_gap: false,
+            is_virtual: true, x: corridor.x, y: center,
+          });
+        }
       }
     }
 

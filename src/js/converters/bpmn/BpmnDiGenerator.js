@@ -931,13 +931,9 @@ function applyCollaborationArtifacts(model) {
     a.waypoints = assocWaypoints(s, t);
   }
 
+  const routes = messageFlowRoutes(model, nodesById);
   for (const mf of collab.messageFlows) {
-    const s = nodesById.get(mf.sourceRef);
-    const t = nodesById.get(mf.targetRef);
-    if (!s || !t || !s.bounds || !t.bounds) continue;
-    const toBlackBox = (s.tag === 'participant' || t.tag === 'participant')
-      ? participantFlowWaypoints(s, t) : null;
-    mf.waypoints = toBlackBox || messageFlowWaypoints(s, t);
+    if (routes.has(mf.id)) mf.waypoints = routes.get(mf.id);
   }
 }
 
@@ -957,6 +953,325 @@ function participantFlowWaypoints(source, target) {
     return [[x, s.y + s.height], [clampX, t.y]];
   }
   return [[x, s.y], [clampX, t.y + t.height]];
+}
+
+
+// Отступ анкера от грани фигуры: точка не встаёт в самый угол.
+const MESSAGE_AXIS_INSET = LAYOUT.columnGap / 2;
+// Запас вокруг кружка граничного события: ось не ставится ни в его точку, ни
+// вплотную к нему.
+const MESSAGE_ANCHOR_CLEARANCE = LAYOUT.columnGap / 4;
+
+
+/**
+ * Маршруты message flow (D56): параллельные вертикали.
+ *
+ * Связь между пулами — вертикальный коридор, но ось коридора не обязана быть
+ * центром источника. Несколько связей в ОДИН узел получают общий сдвиг δ: ось
+ * i-й связи — `центр источника + δ`, в приёмник она входит по той же оси.
+ * Расстояние между линиями остаётся таким же, как между источниками, и все
+ * линии вертикальны.
+ *
+ * δ ищется в общем для группы интервале: анкер обязан лежать и на грани
+ * источника, и на грани приёмника. Из интервала вычитаются полосы граничных
+ * событий приёмника — входить в кружок нельзя. Общего δ нет — каждая связь
+ * получает свою ось на грани приёмника, а связь, чей источник на эту ось не
+ * попадает, идёт L-обходом: вертикаль на концах, горизонталь уходит в зазор
+ * между пулами (§4.5 п.4). Пара пулов со встречными связями иначе неразрешима:
+ * требования к X у них противоречивы (B-14).
+ */
+function messageFlowRoutes(model, nodesById) {
+  const routes = new Map();
+  const collab = model.collaboration;
+  if (!collab || !collab.messageFlows.length) return routes;
+
+  const boundaryRanges = new Map();   // id владельца → запрещённые полосы
+  for (const process of model.processes) {
+    const walk = (nodes) => {
+      for (const node of nodes) {
+        if (node.tag === 'boundaryEvent' && node.attachedToRef && node.bounds) {
+          const rect = node.bounds;
+          if (!boundaryRanges.has(node.attachedToRef)) {
+            boundaryRanges.set(node.attachedToRef, []);
+          }
+          boundaryRanges.get(node.attachedToRef).push({
+            from: rect.x,
+            to: rect.x + rect.width,
+          });
+        }
+        if (node.children && node.children.length) walk(node.children);
+      }
+    };
+    walk(process.flowNodes);
+  }
+
+  const groups = new Map();
+  for (const flow of collab.messageFlows) {
+    if (!groups.has(flow.targetRef)) groups.set(flow.targetRef, []);
+    groups.get(flow.targetRef).push(flow);
+  }
+
+  const plans = new Map();
+
+  for (const [targetId, flows] of groups) {
+    const target = nodesById.get(targetId);
+    if (!target || !target.bounds) continue;
+
+    const items = [];
+    for (const flow of flows) {
+      const source = nodesById.get(flow.sourceRef);
+      if (!source || !source.bounds) continue;
+      // Конец — пул-чёрный-ящик: ось задаёт его рамка, а не узел.
+      if (source.tag === 'participant' || target.tag === 'participant') {
+        plans.set(flow.id, { source, target, axis: null });
+        continue;
+      }
+      items.push({
+        flow, source,
+        scx: source.bounds.x + source.bounds.width / 2,
+      });
+    }
+    if (!items.length) continue;
+    items.sort((one, two) => String(one.flow.id).localeCompare(String(two.flow.id)));
+
+    const blocked = boundaryRanges.get(targetId) || [];
+    const delta = messageGroupDelta(items, target, blocked);
+
+    if (delta !== null) {
+      for (const item of items) {
+        plans.set(item.flow.id, {
+          source: item.source, target, axis: item.scx + delta, straight: true,
+        });
+      }
+      continue;
+    }
+
+    // Общего сдвига нет — раскладываем оси по одной, сохраняя порядок
+    // источников и максимально возможное расстояние между линиями. Линии
+    // остаются ПАРАЛЛЕЛЬНЫМИ (у каждой один и тот же X на концах), просто стоят
+    // теснее, чем стоят источники: грань приёмника уже.
+    const ranges = items.map(item => allowedAxisRange(item, target, blocked));
+    if (ranges.every(range => range)) {
+      let previousAxis = null;
+      let previousScx = null;
+      items.forEach((item, index) => {
+        const range = ranges[index];
+        const wanted = previousAxis === null ? range[0] : Math.max(range[0],
+          previousAxis + (item.scx - previousScx));
+        const axis = Math.min(Math.max(wanted, range[0]), range[1]);
+        previousAxis = axis;
+        previousScx = item.scx;
+        plans.set(item.flow.id, {
+          source: item.source, target, axis, straight: true,
+        });
+      });
+      continue;
+    }
+
+    // Оси не хватило ни одной связи — разводим по одной: первыми ось получают
+    // те, чей источник уже стоит против грани приёмника.
+    const taken = [];
+    const ordered = [...items].sort((one, two) => {
+      const inOne = insideSpan(one.scx, target.bounds) ? 0 : 1;
+      const inTwo = insideSpan(two.scx, target.bounds) ? 0 : 1;
+      if (inOne !== inTwo) return inOne - inTwo;
+      return String(one.flow.id).localeCompare(String(two.flow.id));
+    });
+    for (const item of ordered) {
+      const axis = pickMessageAxis(target, taken, blocked);
+      taken.push(axis);
+      plans.set(item.flow.id, {
+        source: item.source, target, axis,
+        straight: insideSpan(axis, item.source.bounds),
+      });
+    }
+  }
+
+  for (const flow of collab.messageFlows) {
+    const plan = plans.get(flow.id);
+    if (!plan) continue;
+    routes.set(flow.id, buildMessageRoute(model, flow, plan, nodesById));
+  }
+  return routes;
+}
+
+
+function insideSpan(value, bounds) {
+  return value > bounds.x + 1 && value < bounds.x + bounds.width - 1;
+}
+
+
+/**
+ * Интервал, в котором может стоять ось связи: он общий для грани источника и
+ * грани приёмника, из него вычтены полосы граничных событий приёмника.
+ */
+function allowedAxisRange(item, target, blocked) {
+  const s = item.source.bounds;
+  const t = target.bounds;
+
+  const build = (inset, axisInset) => {
+    let lo = Math.max(s.x + inset, t.x + axisInset);
+    let hi = Math.min(s.x + s.width - inset, t.x + t.width - axisInset);
+    if (lo > hi) return null;
+
+    let pieces = [[lo, hi]];
+    for (const range of blocked) {
+      const from = range.from - MESSAGE_ANCHOR_CLEARANCE;
+      const to = range.to + MESSAGE_ANCHOR_CLEARANCE;
+      const next = [];
+      for (const [start, end] of pieces) {
+        if (to <= start || from >= end) { next.push([start, end]); continue; }
+        if (from > start) next.push([start, from]);
+        if (to < end) next.push([to, end]);
+      }
+      pieces = next;
+    }
+    if (!pieces.length) return null;
+
+    // Кусок, в котором стоит центр источника, иначе самый широкий.
+    const own = pieces.find(([start, end]) => item.scx >= start && item.scx <= end);
+    if (own) return own;
+    return pieces.reduce((acc, piece) =>
+      (piece[1] - piece[0] > acc[1] - acc[0] ? piece : acc));
+  };
+
+  return build(1, MESSAGE_AXIS_INSET) || build(1, 2);
+}
+
+
+/**
+ * Общий сдвиг δ для группы связей в один узел (`null` — общего нет).
+ *
+ * Интервал сначала считается с комфортным отступом от грани приёмника, затем с
+ * минимальным: граничное событие на этой грани часто оставляет узкую полосу.
+ */
+function messageGroupDelta(items, target, blocked) {
+  const fits = (delta) => items.every(item => {
+    const axis = item.scx + delta;
+    return !blocked.some(range => axis > range.from - MESSAGE_ANCHOR_CLEARANCE &&
+      axis < range.to + MESSAGE_ANCHOR_CLEARANCE);
+  });
+
+  for (const inset of [MESSAGE_AXIS_INSET, 2]) {
+    let lo = -Infinity;
+    let hi = Infinity;
+    for (const item of items) {
+      const s = item.source.bounds;
+      const t = target.bounds;
+      lo = Math.max(lo, s.x + 1 - item.scx, t.x + inset - item.scx);
+      hi = Math.min(hi, s.x + s.width - 1 - item.scx,
+        t.x + t.width - inset - item.scx);
+    }
+    if (lo > hi) continue;
+
+    const prefer = Math.min(Math.max(0, lo), hi);
+    if (fits(prefer)) return prefer;
+    for (let delta = lo; delta <= hi + 1e-9; delta += 1) {
+      if (fits(delta)) return delta;
+    }
+  }
+  return null;
+}
+
+
+/** Свободная ось на грани приёмника: центр, затем ±`columnGap`. */
+function pickMessageAxis(target, taken, blocked) {
+  const t = target.bounds;
+  const inset = Math.min(MESSAGE_AXIS_INSET, t.width / 2 - 1);
+  const lo = t.x + inset;
+  const hi = t.x + t.width - inset;
+  const free = (value) => Math.abs(value - Math.max(lo, Math.min(hi, value))) < 0.5 &&
+    !taken.some(axis => Math.abs(axis - value) < 1) &&
+    !blocked.some(range => value > range.from - MESSAGE_ANCHOR_CLEARANCE &&
+      value < range.to + MESSAGE_ANCHOR_CLEARANCE);
+
+  const center = t.x + t.width / 2;
+  if (free(center)) return center;
+  for (let step = 1; step <= 8; step++) {
+    const right = center + step * LAYOUT.columnGap;
+    if (free(right)) return right;
+    const left = center - step * LAYOUT.columnGap;
+    if (free(left)) return left;
+  }
+  return center;
+}
+
+
+/** Пул (рамка процесса) для узла или пула-чёрного-ящика. */
+function poolFrameOf(model, nodeId) {
+  const collab = model.collaboration;
+  if (!collab) return null;
+  const participant = collab.participants.find(p => p.id === nodeId);
+  if (participant && participant.bounds) return participant.bounds;
+  for (const process of model.processes) {
+    const ids = new Set();
+    collectNodeIds(process.flowNodes, ids);
+    if (ids.has(nodeId)) return process.bounds || null;
+  }
+  return null;
+}
+
+
+/**
+ * Где провести горизонталь L-обхода: в зазоре между пулами концов, начиная от
+ * пула источника и уходя от него, пока полоса не станет свободной.
+ */
+function messageGapLaneY(model, flow, down, x1, x2, nodesById) {
+  const sourcePool = poolFrameOf(model, flow.sourceRef);
+  const targetPool = poolFrameOf(model, flow.targetRef);
+
+  let top = -Infinity;
+  let bottom = Infinity;
+  if (down) {
+    if (sourcePool) top = sourcePool.y + sourcePool.height;
+    if (targetPool) bottom = targetPool.y;
+  } else {
+    if (targetPool) top = targetPool.y + targetPool.height;
+    if (sourcePool) bottom = sourcePool.y;
+  }
+  if (!(top < bottom)) return (top + bottom) / 2;
+
+  const lo = Math.min(x1, x2);
+  const hi = Math.max(x1, x2);
+  const obstacles = [];
+  for (const node of nodesById.values()) {
+    if (node.bounds) obstacles.push(node.bounds);
+  }
+
+  const free = (y) => !obstacles.some(rect => y > rect.y - 1 &&
+    y < rect.y + rect.height + 1 && lo < rect.x + rect.width && hi > rect.x);
+
+  const step = 3;
+  const limit = Math.ceil((bottom - top) / step);
+  for (let k = 0; k <= limit; k++) {
+    const y = down ? top + 9 + k * step : bottom - 9 - k * step;
+    if (y <= top || y >= bottom) break;
+    if (free(y)) return y;
+  }
+  return (top + bottom) / 2;
+}
+
+
+function buildMessageRoute(model, flow, plan, nodesById) {
+  const s = plan.source.bounds;
+  const t = plan.target.bounds;
+
+  if (plan.axis === null) {
+    return participantFlowWaypoints(plan.source, plan.target);
+  }
+
+  const down = t.y >= s.y + s.height / 2;
+  const fromY = down ? s.y + s.height : s.y;
+  const toY = down ? t.y : t.y + t.height;
+  const departure = plan.straight ? plan.axis : s.x + s.width / 2;
+
+  if (Math.abs(departure - plan.axis) < 0.5) {
+    return [[departure, fromY], [plan.axis, toY]];
+  }
+
+  // L-обход: вертикаль на концах, горизонталь — в зазоре между пулами.
+  const y = messageGapLaneY(model, flow, down, departure, plan.axis, nodesById);
+  return [[departure, fromY], [departure, y], [plan.axis, y], [plan.axis, toY]];
 }
 
 
@@ -1411,12 +1726,8 @@ function refreshCollaborationWaypoints(model) {
     a.waypoints = assocWaypoints(s, t);
   }
 
+  const routes = messageFlowRoutes(model, nodesById);
   for (const mf of collab.messageFlows) {
-    const s = nodesById.get(mf.sourceRef);
-    const t = nodesById.get(mf.targetRef);
-    if (!s || !t || !s.bounds || !t.bounds) continue;
-    const toBlackBox = (s.tag === 'participant' || t.tag === 'participant')
-      ? participantFlowWaypoints(s, t) : null;
-    mf.waypoints = toBlackBox || messageFlowWaypoints(s, t);
+    if (routes.has(mf.id)) mf.waypoints = routes.get(mf.id);
   }
 }
