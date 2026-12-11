@@ -247,6 +247,9 @@ export function recalculateDi(model) {
     applyArtifactBounds(model, process);
   }
 
+  // B-23: артефакт сбоку занимает центр грани — вход в неё уводится мимо.
+  clearArtifactEntryBands(model);
+
   syncParticipantBounds(model);
 
   applyCollaborationArtifacts(model);
@@ -285,6 +288,77 @@ export function recalculateDi(model) {
   refreshCollaborationWaypoints(model);
 
   return model;
+}
+
+
+/**
+ * Вход потока в боковую грань — мимо артефакта (B-23).
+ *
+ * Объект данных `.положение лево` стоит на `visualIndent` левее задачи и по
+ * высоте накрывает центр её левой грани — то есть ровно точку входа потока
+ * (`7.txt`: «Оплатить счёт» и объект «Счёт»). Сдвинуть артефакт некуда: в
+ * дорожке над задачей и под ней по `contentPadding`, а объект с подписью выше
+ * этой полосы. Поэтому сдвигается АНКЕР входа: поток входит в ту же грань ниже
+ * (или выше) объекта, а отрезок подхода переставляется на новый Y. Фигура,
+ * дорожка и пул при этом не двигаются.
+ */
+function clearArtifactEntryBands(model) {
+  for (const process of model.processes) {
+    const artifacts = [...process.dataObjectRefs, ...process.dataStores]
+      .filter(ref => ref.bounds);
+    if (!artifacts.length) continue;
+
+    const nodes = collectAllNodes(process.flowNodes);
+    const flows = [...process.sequenceFlows];
+    for (const node of nodes) {
+      for (const flow of node.sequenceFlows || []) flows.push(flow);
+    }
+
+    for (const flow of flows) {
+      const points = flow.waypoints;
+      if (!points || points.length < 3) continue;
+
+      const end = points[points.length - 1];
+      const corner = points[points.length - 2];
+      const before = points[points.length - 3];
+      // Грань входа принимает горизонталь, а подход к повороту — вертикаль.
+      if (Math.abs(corner[1] - end[1]) > 0.5) continue;
+      if (Math.abs(before[0] - corner[0]) > 0.5) continue;
+
+      const target = nodes.find(node => node.id === flow.targetRef && node.bounds);
+      if (!target) continue;
+      const box = target.bounds;
+      const onFace = Math.abs(end[0] - box.x) < 0.5 ||
+        Math.abs(end[0] - (box.x + box.width)) < 0.5;
+      if (!onFace) continue;
+
+      const lo = Math.min(corner[0], end[0]);
+      const hi = Math.max(corner[0], end[0]);
+      const crossed = artifacts.find(ref => {
+        const rect = ref.bounds;
+        if (rect.y - 0.5 >= end[1] || rect.y + rect.height + 0.5 <= end[1]) return false;
+        return lo < rect.x + rect.width && hi > rect.x;
+      });
+      if (!crossed) continue;
+
+      const rect = crossed.bounds;
+      // Зазор до артефакта — читаемый, а от края грани хватает полутора пикселей:
+      // анкер обязан остаться СТРОГО внутри грани.
+      const clearance = LAYOUT.visualIndent / 2;
+      const top = box.y + 1.5;
+      const bottom = box.y + box.height - 1.5;
+      let y = null;
+      if (rect.y + rect.height + clearance <= bottom) {
+        y = rect.y + rect.height + clearance;
+      } else if (rect.y - clearance >= top) {
+        y = rect.y - clearance;
+      }
+      if (y === null) continue;
+
+      points[points.length - 1] = [end[0], y];
+      points[points.length - 2] = [corner[0], y];
+    }
+  }
 }
 
 
