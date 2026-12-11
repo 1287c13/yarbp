@@ -3526,11 +3526,26 @@ export class BpmnLayoutGenerator {
    * фактически становится шире, а трассы пересчитываются после сдвига.
    */
   clearBoundaryLabelColumns(repr) {
+    // Кружок обязан стоять на грани владельца. К этому проходу фигуры уже
+    // двигали `pullNodesLeft`, `compactDeadColumns` и `alignVisualColumns`, а
+    // `attachBoundaryParams` после них не вызывался: кружок и его подпись
+    // оставались на прежнем месте, и дефицит считался по призраку — в 7.txt
+    // `BoundaryEvent_1` держал 144 px лишнего сдвига правой части (кружок уже
+    // на 153.5, а мерили от 291.5), и колонка «Согласовать заявку» отъезжала
+    // от «Заполнить заявку» на 203 px вместо `columnGap`.
+    this.attachBoundaryParams(repr);
+
     for (const [id, elem] of repr) {
       if (elem.tag !== 'boundaryEvent' || !elem.node || !elem.node.labelPos) continue;
       const owner = this.elemParams.get(elem.node.attachedToRef);
       if (!owner || owner.x === undefined) continue;
-      const label = elem.node.labelPos;
+      // Подпись меряется по ФАКТИЧЕСКОМУ кружку, а не по `labelPos`: подпись
+      // граничного события переставляется только в конце
+      // (`attachBoundaryLabels`), поэтому к этому проходу она отстаёт.
+      const label = elem.name
+        ? this.placeBoundaryLabel(id, elem, this.elemParams.get(id))
+        : null;
+      const box = label || elem.node.labelPos;
       const ownerRight = owner.x + (owner.w || 0);
 
       let nearest = Infinity;
@@ -3539,16 +3554,11 @@ export class BpmnLayoutGenerator {
         if (p.id === owner.id || p.id === id) continue;
         if (p.node && isSubProcessTag(p.node.tag)) continue;
         if (p.x < ownerRight - 0.5) continue;
-        // Сосед меряется левым краем КОНТЕНТА, а не фигуры: у шлюза и
-        // события подпись шире ромба/кружка и свисает в сторону
-        // (`contentLeft`), поэтому ромб может стоять «дальше зазора», а
-        // его подпись — уже лечь на текст граничного события (`7.txt`:
-        // `Gateway_1` x=827, его подпись 809..895 против 802.5..870.5).
         nearest = Math.min(nearest, p.x);
       }
       if (!Number.isFinite(nearest)) continue;
 
-      const need = label.x + label.width + LAYOUT.visualIndent - nearest;
+      const need = box.x + box.width + LAYOUT.visualIndent - nearest;
       if (need <= 0.5) continue;
 
       const moving = [];
