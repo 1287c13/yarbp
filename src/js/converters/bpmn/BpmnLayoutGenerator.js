@@ -786,8 +786,10 @@ export class BpmnLayoutGenerator {
     // полоса резерва у них одна: раньше каждый объект добавлял свои 80 px, и над
     // задачей оставалась пустая полоса высотой в лишний объект — «сверху много».
     // Подпись объекта ушла НАД фигуру (ассоциация входит снизу), поэтому в резерв
-    // входит и её высота.
-    const dataOwners = new Set();
+    // входит и её высота — и брать её нужно по САМОЙ ВЫСОКОЙ подписи ряда:
+    // «Накладная» (15) и «Приходный ордер» (30) над одной задачей давали резерв
+    // на 15 px меньше нужного, и подпись второго объекта вылезала в дорожку выше.
+    const dataOwners = new Map();
     for (const ref of process.dataObjectRefs) {
       const owner = findAssocOwner(process, ref.id);
       if (!owner) continue;
@@ -795,12 +797,13 @@ export class BpmnLayoutGenerator {
         ? eventLabelSize(ref.name).height + LAYOUT.artifactLabelGap
         : 0;
       if ((ref.side || 't') === 't' && ref.insideLane !== false) {
-        if (dataOwners.has(owner.id)) continue;
-        dataOwners.add(owner.id);
-        addAbove(owner, DATA_H + DATA_GAP + labelH);
+        dataOwners.set(owner.id, Math.max(dataOwners.get(owner.id) || 0, labelH));
         continue;
       }
       place(ref, owner, { width: LAYOUT.dataObjectWidth, height: DATA_H }, DATA_GAP);
+    }
+    for (const [ownerId, labelH] of dataOwners) {
+      addAbove({ id: ownerId }, DATA_H + DATA_GAP + labelH);
     }
 
     for (const ref of process.dataStores) {
