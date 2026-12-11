@@ -523,6 +523,22 @@ export class BpmnLayoutGenerator {
       for (const sp of this.subprocesses) this.calcEdges(sp.repr);
     }
 
+    // Подпись граничного события и подпись соседа — не текст на тексте
+    // (см. `separateBoundaryLabelTexts`). Проход последний: только здесь
+    // геометрия окончательная, а сдвиг снова пересчитывает трассы и подписи.
+    let separated = this.separateBoundaryLabelTexts(this.repr);
+    for (const sp of this.subprocesses) {
+      if (this.separateBoundaryLabelTexts(sp.repr)) separated = true;
+    }
+    if (separated) {
+      this.attachBoundaryParams(this.repr);
+      for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+      this.attachNodeLabels(this.repr);
+      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+      this.calcEdges(this.repr);
+      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+    }
+
     // Цикл выше заканчивается ПОСЛЕ `calcEdges`: последняя трасса могла пройти
     // мимо подписи граничного события, которую выбрали по предыдущей
     // геометрии (подпись на трассу не влияет — только наоборот). Отдельный
@@ -1761,8 +1777,12 @@ export class BpmnLayoutGenerator {
         height: size.height,
       };
       const topExit = this.gatewayHasTopExit(id, repr);
-      const crossedAbove = this.labelCrossedByFlow(repr, above);
-      const crossedUnder = this.labelCrossedByFlow(repr, under);
+      // Занятость = трасса ИЛИ подпись соседней фигуры: текст на текст —
+      // такой же дефект, как перечёркнутый текст.
+      const busy = this.nodeLabelRects(repr, id);
+      const busyWith = (box) => busy.some(rect => this.labelsOverlap(box, rect));
+      const crossedAbove = this.labelCrossedByFlow(repr, above) || busyWith(above);
+      const crossedUnder = this.labelCrossedByFlow(repr, under) || busyWith(under);
       const below = topExit
         || (!crossedUnder && crossedAbove);
       let labelPos = {
@@ -1779,7 +1799,7 @@ export class BpmnLayoutGenerator {
       // «Приёмка и оплата»: `Flow_29` входил в верхнюю грань, `Flow_26` выходил
       // из нижней, и текст перечёркивался при любой посадке над/под).
       if (crossedAbove && crossedUnder) {
-        const side = this.gatewaySideLabel(repr, p, size);
+        const side = this.gatewaySideLabel(repr, p, size, busy);
         if (side) labelPos = side;
       }
       elem.node.labelPos = labelPos;
@@ -1799,6 +1819,64 @@ export class BpmnLayoutGenerator {
     // остаётся выбранной по устаревшей геометрии, а новая вертикаль ложится
     // на текст.
     this.attachBoundaryLabels(repr);
+  }
+
+
+  /**
+   * Подпись граничного события и подпись соседа — развести тексты.
+   *
+   * Подпись граничного события стоит СПРАВА от кружка и входит в ширину клетки
+   * владельца (`boundaryLabelWidth` → `contentRight`), а `clearBoundaryLabelColumns`
+   * отодвигает правого соседа по его ФИГУРЕ. Но подпись соседа шире фигуры
+   * (ромб 50 против текста 86, кружок 36 против 90) и свисает навстречу: в
+   * `7.txt` «Согласовано?» (809..895 × 423..440) ложилось на «Ответа нет два
+   * дня» (802.5..870.5 × 413..443) — ромб стоял за зазором, а его текст нет.
+   *
+   * Проход идёт в КОНЦЕ раскладки: до этого места фигуры ещё едут
+   * (`compactDeadColumns`, `keepMessageCorridors`, `clearFrameColumns`), и
+   * решение по недоехавшей геометрии либо сдвигало схему там, где подписи в
+   * итоге расходятся (`4.txt`, `6.txt`), либо молчало там, где наезжают.
+   * Полоса соседа берётся по ГЕОМЕТРИИ (`nodeLabelBands`), а не по `labelPos`:
+   * посадка шлюза (над/под) выбирается по трассам и здесь ещё не закреплена.
+   *
+   * Возвращает `true`, если что-то сдвинулось — трассы и подписи надо пересчитать.
+   */
+  separateBoundaryLabelTexts(repr) {
+    let changed = false;
+
+    for (const [id, elem] of repr) {
+      if (elem.tag !== 'boundaryEvent') continue;
+      if (!elem.node || !elem.node.name) continue;
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined) continue;
+      const label = this.placeBoundaryLabel(id, elem, p);
+
+      let need = 0;
+      for (const other of this.elemParams.values()) {
+        if (!other.id || other.spec || other.x === undefined) continue;
+        if ((other.p || null) !== (p.p || null)) continue;
+        if (other.id === id) continue;
+        for (const band of this.nodeLabelBands(other)) {
+          if (!this.labelsOverlap(label, band)) continue;
+          need = Math.max(need, label.x + label.width + LAYOUT.visualIndent - band.x);
+        }
+      }
+      if (need <= 0.5) continue;
+
+      // Двигается сосед и вся правая часть — как в `clearBoundaryLabelColumns`.
+      const moving = [];
+      for (const other of this.elemParams.values()) {
+        if (!other.id || other.spec || other.x === undefined) continue;
+        if ((other.p || null) !== (p.p || null)) continue;
+        if (other.id === id) continue;
+        if (other.x + (other.w || 0) <= label.x + 0.5) continue;
+        moving.push(other);
+      }
+      this.shiftSuffixX(moving, need);
+      changed = true;
+    }
+
+    return changed;
   }
 
 
@@ -1845,7 +1923,7 @@ export class BpmnLayoutGenerator {
     }
     return false;
   }
-  gatewaySideLabel(repr, p, size) {
+  gatewaySideLabel(repr, p, size, labelRects = []) {
     const gap = LAYOUT.visualIndent;
     const y = p.y + (p.realH || p.h) / 2 - size.height / 2;
     const candidates = [
@@ -1855,7 +1933,88 @@ export class BpmnLayoutGenerator {
     const figures = this.occupiedRects();
     return candidates.find(box =>
       !this.labelCrossedByFlow(repr, box)
-      && !figures.some(rect => overlaps(box, rect))) || null;
+      && !figures.some(rect => overlaps(box, rect))
+      && !labelRects.some(rect => overlaps(box, rect))) || null;
+  }
+
+
+  /**
+   * Рамки подписей фигур своего контейнера (`node.labelPos`).
+   *
+   * Подпись шлюза выбирает сторону по трассам (`labelCrossedByFlow`), но текст
+   * ложится на текст: у граничного события подпись стоит СПРАВА от кружка, а
+   * ромб, стоящий ниже и правее, рисует свою подпись над верхним стыком. Пока
+   * подписи других фигур не входили в анализ занятости, «Согласовано?» наезжало
+   * на «Ответа нет два дня» (`7.txt`: 809..895 × 423..440 против
+   * 802.5..870.5 × 413..443).
+   *
+   * Касание на `LABEL_STROKE_TOUCH` занятостью не считается: иначе решение
+   * «над/под» дёргалось бы на границе в 1 px, как и в `labelCrossedByFlow`.
+   */
+
+  nodeLabelRects(repr, skipId) {
+    const rects = [];
+    for (const [id, elem] of repr) {
+      if (id === skipId) continue;
+      const label = elem.node && elem.node.labelPos;
+      if (!label || !label.width) continue;
+      rects.push(label);
+    }
+    return rects;
+  }
+
+
+  /**
+   * Возможные посадки подписи фигуры — по ГЕОМЕТРИИ, без `labelPos`.
+   *
+   * `labelPos` соседа на этом шаге бывает от прежней геометрии: пассы перед
+   * `clearBoundaryLabelColumns` двигали фигуры. Решение обязано быть устойчивым,
+   * иначе разводка срабатывает на состоянии, которого в схеме уже нет (`4.txt`:
+   * +18 px к ширине пула из-за подписи шлюза, стоявшей над ромбом до сжатия), —
+   * или, наоборот, молчит там, где подписи действительно наезжают (`7.txt`).
+   *
+   * Позиция подписи считается так же, как её ставит `attachNodeLabels`: по
+   * центру фигуры, ширина — по тексту. У шлюза посадок две (над и под ромбом),
+   * и берутся обе: какую выберет правило трасс — не важно, место нужно резервировать
+   * под любую. У события посадка одна — под кружком.
+   */
+  nodeLabelBands(p) {
+    const node = p && p.node;
+    if (!node || !node.name) return [];
+    const bands = [];
+    if (String(node.tag).includes('Gateway')) {
+      const size = gatewayLabelSize(node.name);
+      const x = p.x + (p.w || 0) / 2 - size.width / 2;
+      bands.push({ x, y: p.y - LAYOUT.gatewayLabelAbove - size.height,
+        width: size.width, height: size.height });
+      bands.push({ x, y: p.y + (p.realH || p.h || 0) + LAYOUT.gatewayLabelAbove,
+        width: size.width, height: size.height });
+    } else if (LABELED_EVENT_TAGS.has(node.tag)) {
+      const size = eventLabelSize(node.name);
+      bands.push({ x: p.x + (p.w || 0) / 2 - size.width / 2,
+        y: p.y + (p.realH || p.h || 0) + LAYOUT.eventLabelGap,
+        width: size.width, height: size.height });
+    }
+    return bands;
+  }
+
+
+  /**
+   * Перекрываются ли две рамки подписей — с допуском `LABEL_STROKE_TOUCH`.
+   *
+   * Нулевой допуск слишком чуток: `attachNodeLabels` берёт `labelPos` соседей из
+   * ПРЕДЫДУЩЕГО прохода (подписи ставятся после выбора стороны), и подпись,
+   * стоявшая на полпикселя ближе, навсегда сдвигала правую часть (`4.txt`:
+   * +18 px к ширине пула из-за касания, которого в готовой схеме нет).
+   */
+  labelsOverlap(one, two) {
+    const pad = LABEL_STROKE_TOUCH;
+    const a = { x: one.x + pad, y: one.y + pad,
+      width: one.width - 2 * pad, height: one.height - 2 * pad };
+    const b = { x: two.x + pad, y: two.y + pad,
+      width: two.width - 2 * pad, height: two.height - 2 * pad };
+    if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return false;
+    return overlaps(a, b);
   }
 
 
@@ -3296,6 +3455,11 @@ export class BpmnLayoutGenerator {
         if (p.id === owner.id || p.id === id) continue;
         if (p.node && isSubProcessTag(p.node.tag)) continue;
         if (p.x < ownerRight - 0.5) continue;
+        // Сосед меряется левым краем КОНТЕНТА, а не фигуры: у шлюза и
+        // события подпись шире ромба/кружка и свисает в сторону
+        // (`contentLeft`), поэтому ромб может стоять «дальше зазора», а
+        // его подпись — уже лечь на текст граничного события (`7.txt`:
+        // `Gateway_1` x=827, его подпись 809..895 против 802.5..870.5).
         nearest = Math.min(nearest, p.x);
       }
       if (!Number.isFinite(nearest)) continue;
