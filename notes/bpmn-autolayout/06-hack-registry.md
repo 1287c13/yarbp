@@ -25,8 +25,9 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 Второй `resolveColumnOverlaps` снят, метод удалён (D63): геометрия не изменилась.
 `compactDeadRows`/`laneBoundaries` удалены (D63): 3.txt +2.4 % по высоте,
 инварианты без новых, эталон обновлён. Первый `compactDeadColumns` снят (дубль,
-D63): 4.txt +0.8 %, эталоны 3/4 обновлены. Закрыты H-C4, H-B5 и H-D5; остальные —
-после удаления методов.
+D63): 4.txt +0.8 %, эталоны 3/4 обновлены. `spreadForEventLabels` удалён (D63):
+1/2/6/7 −1.7/−0.3/−0.6/−1.2 %, 4 +0.9 %, эталоны 1/2/4/6/7 обновлены. Закрыты
+H-C4, H-B5, H-D5 и H-B3; остальные — после удаления методов.
 
 ## A. Сетка и резервирование
 
@@ -51,7 +52,7 @@ D63): 4.txt +0.8 %, эталоны 3/4 обновлены. Закрыты H-C4, 
 |---|---|---|---|
 | H-B1 | `eventLabelBounds/SizeFor` + `eventLabelMaxShift` | 3 | открыт |
 | H-B2 | `placeEventLabel` с fallback-наложением | 3 | открыт |
-| H-B3 | `spreadForEventLabels` — сдвиг столбца после сетки | 3 | открыт |
+| H-B3 | `spreadForEventLabels` — сдвиг столбца после сетки | 3 | закрыт (D63) |
 | H-B4 | `spreadEventLabelsFromStrokes` + цикл `labelsSignature` | 3 | открыт |
 | H-B5 | `applyLabelReserves` — резерв только для части потоков | 3 | закрыт (D63) |
 | H-B6 | `attachNodeLabels`-ветки + `nodeLabel*` + `gatewaySideLabel` | 3 | открыт |

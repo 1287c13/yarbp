@@ -292,19 +292,8 @@ export class BpmnLayoutGenerator {
     this.attachNodeLabels(this.repr);
     for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
 
-    // Подпись события должна стоять по центру под кружком. Если слева мешает
-    // соседняя фигура, двигается не подпись, а правый столбец — как у плашек
-    // потоков (`spreadForFlowLabels`).
-    for (let pass = 0; pass < 2; pass++) {
-      if (!this.spreadForEventLabels(this.repr, null)) break;
-      this.attachNodeLabels(this.repr);
-    }
-    for (const sp of this.subprocesses) {
-      for (let pass = 0; pass < 2; pass++) {
-        if (!this.spreadForEventLabels(sp.repr, sp.id)) break;
-        this.attachNodeLabels(sp.repr);
-      }
-    }
+    // D63: spreadForEventLabels снят — подпись события входит в footprint/ширину
+    // колонки, отдельный сдвиг столбца не нужен.
 
     // D21/D63: первый compactDeadColumns убран; финальный ниже остаётся.
     // D63: compactDeadRows снят — Y-сжатие делает pullRowsUp/interval packing.
@@ -3191,94 +3180,6 @@ export class BpmnLayoutGenerator {
       this.shiftSuffixX(moving, dx);
     }
   }
-
-  /**
-   * Раздвигает столбцы под подписи событий.
-   *
-   * Подпись события шире кружка и по стандарту стоит по центру под ним. Если
-   * слева от неё уже стоит фигура, сдвигается весь столбец события и всё, что
-   * правее: подпись остаётся центрированной, а схема становится шире ровно
-   * настолько, чтобы текст не наезжал на соседа.
-   *
-   * То же справа: подпись не влезает в промежуток до следующей фигуры —
-   * следующий столбец уезжает вправо. Пока правило было только для левого
-   * соседа, `placeEventLabel` просто сдвигал длинную подпись влево от центра
-   * кружка (старт «Старт длиннее, чем можно было ожидать» вставал на 11 px
-   * левее), и подпись читалась «съехавшей» с события.
-   */
-  spreadForEventLabels(repr, processId) {
-    const owner = processId || null;
-    let shifted = false;
-
-    for (const [id, elem] of repr) {
-      if (!LABELED_EVENT_TAGS.has(elem.tag)) continue;
-      if (!elem.name) continue;
-      const p = this.elemParams.get(id);
-      if (!p || p.x === undefined) continue;
-      if ((p.p || null) !== owner) continue;
-
-      // Размер — по месту (сосед + контур контейнера): подпись, которой не
-      // хватает ширины, уже сверстана в две строки, и двигать фигуру нужно под
-      // неё, а не под однострочную рамку.
-      const size = this.eventLabelSizeFor(id, elem, p);
-      const { left, right } = this.eventLabelBounds(id, p);
-      const centered = p.x + p.w / 2 - size.width / 2;
-
-      // Сосед слева: двигаем фигуру (и всю правую часть) вправо, но только если
-      // подпись от этого не выедет за правый предел — иначе оставляем как есть,
-      // и `placeEventLabel` поставит её вплотную к соседу внутри контура.
-      const dx = left - centered;
-      if (dx > 0.5) {
-        if (centered + dx + size.width > right + 0.5) continue;
-        const moving = [];
-        for (const other of this.elemParams.values()) {
-          if (!other.id || other.x === undefined) continue;
-          if ((other.p || null) !== owner) continue;
-          if ((other.c || 0) < (p.c || 0)) continue;
-          moving.push(other);
-        }
-        this.shiftSuffixX(moving, dx);
-        shifted = true;
-        continue;
-      }
-
-      const overflow = centered + size.width - right;
-      if (overflow > 0.5) {
-        let movedRight = false;
-        const right = [];
-        for (const other of this.elemParams.values()) {
-          if (!other.id || other.x === undefined) continue;
-          if ((other.p || null) !== owner) continue;
-          if ((other.c || 0) <= (p.c || 0)) continue;
-          right.push(other);
-          movedRight = true;
-        }
-        this.shiftSuffixX(right, overflow);
-        // Правее никого (событие у правой границы рамки): расширять нечего —
-        // двигаем саму фигуру влево, сохраняя центрирование подписи. Предел —
-        // сосед слева с `columnGap`: подпись не должна лечь на его фигуру.
-        if (!movedRight) {
-          let limit = -Infinity;
-          for (const other of this.elemParams.values()) {
-            if (!other.id || other.id === id || other.spec || other.x === undefined) continue;
-            if (other.r !== p.r || (other.p || null) !== owner) continue;
-            if (other.x + (other.w || 0) <= p.x + 0.5) {
-              limit = Math.max(limit, other.x + (other.w || 0) + LAYOUT.columnGap);
-            }
-          }
-          const dxLeft = Math.min(overflow, p.x - limit);
-          if (dxLeft > 0.5) {
-            p.x -= dxLeft;
-            shifted = true;
-          }
-        }
-        if (movedRight) shifted = true;
-      }
-    }
-
-    return shifted;
-  }
-
 
   /**
    * Подпись события не должна упираться в вертикаль возвратного потока.
