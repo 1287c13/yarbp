@@ -87,6 +87,9 @@
   держат `optimizeLayout` + `compactDeadColumns`. Меняется только 7.txt:
   ширина 2277.75 → 2313.5 (+1.5 %), правый край +35.75; инварианты 4 известных /
   0 новых, эталон 7.txt обновлён с приёмкой.
+- D63 (восьмой шаг): первый `alignVisualColumns` удалён, финальный остаётся.
+  Площади: 4.txt +0.4 %, 6.txt +0.2 %, 7.txt +1.9 %; инварианты 4 известных /
+  0 новых. Эталоны 4/6/7 обновлены.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —

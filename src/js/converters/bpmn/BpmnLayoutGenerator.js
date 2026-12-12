@@ -321,10 +321,7 @@ export class BpmnLayoutGenerator {
     // ветку назад к общей колонке, съедая промежуток, который
     // `spreadForFlowLabels` держит под подпись потока.
 
-    // D22: «слипшиеся» фигуры (два конца с подписями разной ширины) сводятся к
-    // общему центру; проверка №12 следит, чтобы центры совпадали.
-    this.alignVisualColumns(this.repr, null);
-    for (const sp of this.subprocesses) this.alignVisualColumns(sp.repr, sp.id);
+    // D63: первый alignVisualColumns снят; финальный ниже остаётся.
 
     this.resolveColumnOverlaps(this.repr);
     for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
