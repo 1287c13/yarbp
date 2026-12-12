@@ -86,14 +86,15 @@
 
 **Цель:** вернуть структурный резерв и одно сжатие.
 
-1. `Axis` / `Band` (`core`, `pin`, `label`, `artifact`, `channel`, `framePad`)
-   с фиксированным порядком (§3.1 `02-target-model.md`).
-2. `calcElementGridParams` выдаёт не `cellW/contentLeft/…`, а `bandDemands`
-   (какие полосы и какой размер требует узел).
-3. `updateGrid` → `buildAxes` + `compress(axis)`.
+1. `Axis` / `Band` (`content`, `channel`, `framePad`); `content` — footprint
+   ячейки с выносами (§2–§4 `02-target-model.md`).
+2. `calcElementGridParams` выдаёт не `cellW/contentLeft/…`, а `footprint`
+   (bbox фигуры, её подписей, `pin` и стеков) — одна функция `footprint(node)`.
+3. `updateGrid` → `buildAxes` (`content` = `max` выносов по колонке/ряду) +
+   `compress(axis)`.
 4. `c = (logicalCol, branch)` (возврат A1), `r` — interval packing дорожки (A2,
    A9).
-5. `calcElemsCoords` — `placeInCell`, без `free/2`.
+5. `calcElemsCoords` — фигура на оси, без `free/2`.
 
 **Удаляется (первая волна):** `realignByLogicalColumns`,
 `alignVisualColumns`, `resolveColumnOverlaps`, `pullNodesLeft`,
@@ -117,9 +118,11 @@ baseline + 5 % (сжатие должно дать не хуже).
 
 **Цель:** подпись — объект с кандидатами, место — в полосе до координат.
 
-1. `Label` + `placeLabels(occupancy)` (solver, §5 `02-target-model.md`).
-2. `label`-полоса считается из `Label.size`; `channel` — из ширины плашек.
-3. Подпись граничного события — часть `labelR` владельца.
+1. Подпись — элемент стека своей стороны: `Label.size` входит в footprint
+   (§5.1 `02-target-model.md`); отдельной «полосы подписей» нет.
+2. Сторона и позиция — solver по приоритету кандидатов (§5.2).
+3. Подпись граничного события — правый вынос владельца; подпись потока —
+   ширина `channel` (§5.4).
 
 **Удаляется:** `spreadForFlowLabels`, `spreadForEventLabels`,
 `spreadEventLabelsFromStrokes`, `clearBoundaryLabelColumns`,
@@ -141,9 +144,10 @@ baseline + 5 % (сжатие должно дать не хуже).
 
 **Цель:** артефакт — узел со слотом, вход в грань — дело роутера.
 
-1. `artifact`-полоса по стороне; группа артефактов — один слот.
+1. Один стек на сторону внутри footprint'а: порядок по виду, толщина = bbox;
+   вдоль оси — только в пределах среза клетки (§6 `02-target-model.md`).
 2. `insideLane=false` → вне сетки, `bounds` от рамки пула.
-3. `pin`-полоса для кружка; подпись — `labelR`.
+3. `pin` — вынос грани владельца; подпись — правый вынос.
 4. Запретная полоса артефакта на грани передаётся роутеру (вместо
    `clearArtifactEntryBands`).
 
