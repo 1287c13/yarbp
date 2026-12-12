@@ -378,7 +378,16 @@ XML (bpmn:, bpmndi:, dc:, di:)
 `calcEdges`. В комментариях кода у каждого пасса назван кейс, который ломается
 при перестановке.
 
-### 4.1. Конвейер: 30 фаз
+### 4.1. Конвейер
+
+> **D67:** X/Y-пассы-компенсации удалены. Актуальный порядок:
+> `calcGridStructure` (ветки/колонки) → `calcGridSizes`/`buildAxes`
+> (content+channel) → `calcElemsCoords` (фигура на оси footprint) →
+> подписи/boundary → `calcEdges` → `compressAxis('x')` → `compressLaneGaps` →
+> `clearBoundaryLabelColumns`/`clearBoundaryPinIndent` →
+> `syncSubprocessContents`/`fitSubprocessFrame` → `clearFrameColumns` →
+> финальные `calcEdges` → `updatePool`/`applyToModel`. Таблица ниже —
+> исторический конвейер до D67.
 
 | # | Пасс | Ось |
 |---|---|---|
@@ -622,33 +631,24 @@ XML эталонов или `--fresh`); метрики и сравнение «�
 | `calcGridStructure` | ветки (ряды) и колонки |
 | `applyBranchSlots` | сдвиг логической колонки для ветки, пересёкшей фигуру |
 | `calcGridSizes` | размеры клеток: подпроцессы (свои сетки), потом процесс |
-| `calcElementGridParams` | `contentLeft`/`contentRight` (выносы контента), `h`, `realH`, `artifactsH/Below/Left/Right`, `labelsBelow`; X-размер — `xFootprint` |
+| `calcElementGridParams` | `c=(col−1)·B+branch`, `r=(lane−1)·B+branch`; `contentLeft`/`contentRight`, `h`, `realH`, `artifactsH/Below/Left/Right`, `labelsBelow`; X-размер — `xFootprint` |
 | `xFootprint` | X-размер клетки из одного места: фигура `w` + `contentLeft` + `contentRight` (D63) |
-| `buildAxes` | `grid.cols/contentCols/rows` — content + `channel`: X content = `max(xFootprint)`, channel = `max(columnGap, плашка потока)`; Y = `max(h)+visualIndent`; `rowPad` 18/36 |
+| `buildAxes` | `grid.cols/contentCols/rows` — content + `channel`: X content по `c` = `max(xFootprint)`, channel = `max(columnGap, плашка потока)`; Y = `max(h)+rowPad`, `rowPad` 18 внутри дорожки / 36 на её первой строке |
 | `footprint` | единственный ответ «сколько занимает узел» (D62/D66): фигура, подпись, резервы артефактов; виды `top`/`bottom`, `occupied`, `window`, `intervalsX`, `poolRect`, `bounds`, `labelBands` |
 | `reserveBoundaryBands` | полоса над задачей с boundary-вверх |
 | `attachBoundaryParams` | посадка кружка на грань владельца |
 | `placeBoundaryLabel` | подпись граничного события справа от кружка |
-| `calcElemsCoords` | посадка фигур: `rowCenter` и `visualIndent` |
+| `calcElemsCoords` | фигура на оси content-полосы (`footprint.left`, без `free/2`); `rowCenter` и `visualIndent` |
 | `calcEdges` | трассы (прямая, уголок, обход, коридор, `upShiftRoute`…) |
-| `resolveColumnOverlaps` | первый вызов восстановлен (fix D63): без него Flow_10 в 7 уходит влево; второй вызов снят |
+| `compressAxis('x')` | единственный X-компрессор (D67): пустая полоса → 0, непустая ≥ `columnGap`; интервалы — `footprint.intervalsX` + плашки + коридоры |
+| `compressLaneGaps` | единственный Y-компрессор дорожек (D67): зазор 36 по `footprint`; сдвиг нижних дорожек |
 | `clearFrameColumns` | восстановлен (fix D63): без него Flow_12 в 4 уходит влево |
-| `compactDeadColumns` | X-сжатие пустых полос |
-| `laneBoundaries` | Y-разделители дорожек |
-| `optimizeLayout` / `shiftElements` | исторический X-сдвиг; ось `rows` не используется |
-| `realignByLogicalColumns` | общий левый край контента у фигур одной колонки |
-| `compactLaneGaps` | зазор между дорожками → 36 (сжатие) |
-| `alignEndEventRight` | концы процессов на общей правой границе |
-| `pullNodesLeft` / `pullNodesLeftRound` | подтягивание узла к источникам по X |
 | `laneBypassBottom` | низ обводной трассы дорожки (контент по Y) |
-| `padLaneRows` / `rowContentHeight` | зазор между дорожками → 36 (растит ряд) |
 | `updatePool` | пул и полосы дорожек по факту |
 | `syncSubprocessContents` | переносит содержимое за рамкой + пересчёт трасс |
 | `fitSubprocessFrame` | рамка подпроцесса — **только растёт** |
-| `pullRowsUp` + `routesLostShape` | вертикальная компрессия с проверкой трасс |
 | `clearBoundaryPinIndent` | штырёк ветки граничного события — не короче `columnGap` |
 | `clearBoundaryLabelColumns` | правый сосед отодвигается под подпись граничного события; кружки перепривязываются, подпись меряется от текущих `params` (D60) |
-| `scanMessageCorridors` | полоса глубины ветке, чью фигуру перечёркивает вертикаль связи (D56) |
 | `syncBlackBoxPools` (`BpmnDiGenerator`) | пул-чёрный-ящик по итоговым границам процесс-пулов (D55) |
 | `clearArtifactEntryBands` (`BpmnDiGenerator`) | вход в боковую грань — мимо объекта данных (D57) |
 | `messageFlowRoutes` (`BpmnDiGenerator`) | параллельные оси и L-обход message flow (D56) |

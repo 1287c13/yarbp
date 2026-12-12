@@ -324,6 +324,42 @@ baseline + 5 % (или объяснено, почему больше); golden: �
 **Риск.** Высокий. Откат — `git revert` коммита фазы; ветка остаётся, работа
 продолжается с предыдущей фазы.
 
+**Статус (D67).** Сделано: `c = (col−1)·B + branch`; X-полоса на клетку
+`(col, branch)` (`buildAxes`), фигура на оси content-полосы
+(`footprint.left`, без `free/2`); один X-компрессор `compressAxis('x')`
+(бывший `compactDeadColumns`, интервалы — `footprint.intervalsX`); один
+Y-компрессор дорожек `compressLaneGaps` (зазор 36 по `footprint`). Удалены:
+`realignByLogicalColumns`, `resolveColumnOverlaps`, `pullNodesLeft`(+`Round`),
+`optimizeLayout`, `shiftElements`, `filterElements`, `getConvertedWaypoints`,
+`getVirtualWaypoints`, `getLaneForCoord`, `shiftSingleWaypoint`,
+`compactDeadColumns` (переименован), `alignEndEventRight`, `applyBranchSlots`,
+`branchSlotShiftOf`, `reserveCrossedBands`, `scanMessageCorridors`,
+`enforceColumnOrder`, `padLaneRows`, `rowContentHeight`, `compactLaneGaps`,
+`pullRowsUp`, `regionRowGaps`, `containerWall`, `regionLinkedToOutside`,
+`routeShape`, `routesLostShape`, `packLaneRows`, правило
+`endEvent → maxCol+1`. `generateForProcess` — один проход.
+
+Норма геометрии (stored → D67; площадь пула — сумма `participant`):
+
+| Кейс | Ширина | Высота | Площадь |
+|---|---|---|---|
+| 1 | 692 → 737.5 (+6.6 %) | 256.8 → 256.8 | +6.6 % |
+| 2 | 589 → 811 (+37.7 %) | 572 → 572 | +37.7 % |
+| 3 | 947 → 2013 (+112.6 %) | 726 → 726 | +107.4 % |
+| 4 | 1400 → 2402 (+71.6 %) | 637 → 857 (+34.5 %) | +130.9 % |
+| 5 | 1607 → 3044 (+89.4 %) | 859 → 957 (+11.4 %) | +111.0 % |
+| 6 | 904.5 → 1612 (+78.2 %) | 660 → 660 | +78.2 % |
+| 7 | 2237.75 → 3907.5 (+74.6 %) | 1794 → 1794 | +73.1 % |
+
+Причина: каждая непустая подколонка ветки — свой `content` + `channel` 24;
+это и есть гарантия «своя клетка» (INV-17). Порог baseline +5 % здесь
+недостижим без отмены резерва; компактность — следующий шаг (interval
+packing по X), а не возврат `c = col`. Эталоны 1–7 пересняты, 7/7.
+Инварианты: 3 известных / 0 новых. Новое известное — INV-4 `Flow_34`
+(оси message flow: 124 → 24), закрывает Ф7. INV-6 в 6/7 больше не
+воспроизводятся. 8.txt остаётся кандидатом (B-19: задача и конец в разных
+клетках, правило «конец не задаёт колонку» проверено).
+
 ### Ф3. Подписи через footprint и channel (D68)
 
 **Цель.** Подпись — элемент стека своей стороны; место под неё есть до

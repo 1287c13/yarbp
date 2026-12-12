@@ -35,23 +35,31 @@ D66: `contentRect` стал `footprint` (виды `top`/`bottom`, `occupied`, `w
 `labelBlocked`, `occupiedRects`, `packLaneRows`, `pullRowsUp`, `updatePool`,
 `padLaneRows`. Геометрия 1:1: golden 7/7, метрики 0 различий, инварианты
 4 известных / 0 новых. Закрыт H-B9.
+D67: клетка `(col−1)·B + branch` (H-A1), X-полоса на клетку, один
+X-компрессор `compressAxis('x')` (бывший `compactDeadColumns`), один
+Y-компрессор дорожек `compressLaneGaps`. Удалены 27 методов X/Y-компенсации
+(см. 08-refactor-plan §4, статус D67). Площадь пула выросла: 1 +6.6 %,
+2 +37.7 %, 3 +107 %, 4 +131 %, 5 +111 %, 6 +78 %, 7 +73 % — цена уникальной
+клетки; эталоны 1–7 пересняты. Инварианты: 3 известных / 0 новых; INV-4
+`Flow_34` — известное, закрывает Ф7. Закрыты H-A1, H-A3, H-A4, H-A5, H-A6,
+H-A8…H-A12, H-D1, H-D2, H-D4, H-H4, H-H5.
 
 ## A. Сетка и резервирование
 
 | ID | Кратко | Фаза | Статус |
 |---|---|---|---|
-| H-A1 | `c = elem.col` — инвариант «своя клетка» отменён | 2 | открыт |
+| H-A1 | `c = elem.col` — инвариант «своя клетка» отменён; возвращён `c=(col−1)·B+branch` (D67) | 2 | закрыт (D67) |
 | H-A2 | `r` по номеру ветки, а не по X-окнам | 2 | открыт |
-| H-A3 | `branchSlotShift` / `applyBranchSlots` — полоса по детекту | 5 | открыт |
-| H-A4 | `reserveCrossedBands` + 3–4 полных пересчёта раскладки | 5 | открыт |
-| H-A5 | `scanMessageCorridors` — ручной выбор «жертвы» | 7 | открыт |
-| H-A6 | `enforceColumnOrder` — восстановление монотонности | 5 | открыт |
+| H-A3 | `branchSlotShift` / `applyBranchSlots` — полоса по детекту; удалены (D67) | 5 | закрыт (D67) |
+| H-A4 | `reserveCrossedBands` + 3–4 полных пересчёта раскладки; удалены (D67) | 5 | закрыт (D67) |
+| H-A5 | `scanMessageCorridors` — ручной выбор «жертвы»; удалён (D67) | 7 | закрыт (D67) |
+| H-A6 | `enforceColumnOrder` — восстановление монотонности; удалён (D67) | 5 | закрыт (D67) |
 | H-A7 | `placeDetachedNodes` — спец-ряд для узлов вне потока | 2 | открыт |
-| H-A8 | два пасса «концы вправо» (`col` и `x`); `col` переехал в `calcGridStructure` (D63), `alignEndEventRight` — открыт | 2 | открыт |
-| H-A9 | `packLaneRows` — компенсация H-A2 | 2 | открыт |
-| H-A10 | 4 пасса выравнивания колонок; `resolveColumnOverlaps` восстановлен (7), `alignVisualColumns` удалён (D63) | 2 | открыт |
-| H-A11 | два X-компрессора (`compactDeadColumns` + `optimizeLayout`) | 2 | открыт |
-| H-A12 | `cellW`/`contentLeft`/`contentRight`/`free/2` | 2 | открыт |
+| H-A8 | два пасса «концы вправо» (`col` и `x`); правило `maxCol+1` и `alignEndEventRight` удалены (D67) | 2 | закрыт (D67) |
+| H-A9 | `packLaneRows` — компенсация H-A2; удалён (D67), ряд задаёт клетка | 2 | закрыт (D67) |
+| H-A10 | 4 пасса выравнивания колонок; `alignVisualColumns` удалён (D63), `realign/resolve/pull` — D67 | 2 | закрыт (D67) |
+| H-A11 | два X-компрессора: `optimizeLayout` удалён, `compactDeadColumns` → `compressAxis('x')` (D67) | 2 | закрыт (D67) |
+| H-A12 | `cellW`/`contentLeft`/`contentRight`/`free/2`; клетка = footprint, `free/2` удалён (D67) | 2 | закрыт (D67) |
 
 ## B. Подписи
 
@@ -82,10 +90,10 @@ D66: `contentRect` стал `footprint` (виды `top`/`bottom`, `occupied`, `w
 
 | ID | Кратко | Фаза | Статус |
 |---|---|---|---|
-| H-D1 | `padLaneRows` + `rowIndex = i·B` | 2 | открыт |
-| H-D2 | `compactLaneGaps` — обратный H-D1; два самостоятельных вызова удалены (D63), метод остался в `pullRowsUp` | 2 | открыт |
+| H-D1 | `padLaneRows` + `rowIndex = i·B`; удалён (D67), зазор дорожки — в сетке | 2 | закрыт (D67) |
+| H-D2 | `compactLaneGaps` — обратный H-D1; удалён (D67), заменён `compressLaneGaps` | 2 | закрыт (D67) |
 | H-D3 | 5 копий расчёта полосы дорожки; полоса — `footprint`, `laneBypassBottom` — только обводная трасса (D66) | 1 | закрыт (D66) |
-| H-D4 | `pullRowsUp` + `regionRowGaps` + `containerWall` + откат по `routeShape` | 2 | открыт |
+| H-D4 | `pullRowsUp` + `regionRowGaps` + `containerWall` + откат по `routeShape`; удалены (D67) | 2 | закрыт (D67) |
 | H-D5 | `compactDeadRows` с двумя порогами | 2 | закрыт (D63) |
 | H-D6 | `updatePool` пересчитывает контент после раскладки | 6 | открыт |
 | H-D7 | `laneLabelWidth`/`poolElemShift` — числа рендерера | 1 | принят |
@@ -130,8 +138,8 @@ D66: `contentRect` стал `footprint` (виды `top`/`bottom`, `occupied`, `w
 | H-H1 | `structuralKey` зависит от имён потоков | 6 | открыт |
 | H-H2 | пределы итераций 1000/200/4/3/2 | 5 | открыт |
 | H-H3 | `labelsSignature` — строковое сравнение | 3 | открыт |
-| H-H4 | `routeShape`/`routesLostShape` — proxy-метрика | 5 | открыт |
-| H-H5 | флаг `compactRows` | 5 | открыт |
+| H-H4 | `routeShape`/`routesLostShape` — proxy-метрика; удалены (D67) | 5 | закрыт (D67) |
+| H-H5 | флаг `compactRows`; удалён (D67) | 5 | закрыт (D67) |
 | H-H6 | допуски 0.5/1e-6/1.5/2/5/0.51 | 1 | открыт |
 | H-H7 | пары формул, обязанные совпадать вручную | 1–7 | открыт |
 | H-H8 | 33 D-решения как заплатки | — | открыт |
