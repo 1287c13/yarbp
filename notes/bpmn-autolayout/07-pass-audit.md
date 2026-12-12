@@ -12,7 +12,7 @@
 |---|---|---|
 | `compactDeadColumns` | несущий | 4, 5 |
 | `compactDeadRows` | несущий | 3 |
-| `compactLaneGaps` | **кандидат** | — (7/7) |
+| `compactLaneGaps` | несущий (вызов в `pullRowsUp`); два самостоятельных вызова избыточны и удалены | 4 (при полном удалении метода) |
 | `padLaneRows` | несущий | 2–7 |
 | `pullRowsUp` | несущий | 4 |
 | `packLaneRows` | несущий | 5 |

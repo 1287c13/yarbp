@@ -62,9 +62,10 @@
   golden 7/7; аудит показал, что `compactDeadColumns` пока несущий — его
   снимет footprint-компрессор, а не ручное удаление.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
-  golden. Несущие — почти все; кандидаты на удаление (на 1..7 не влияют):
-  `compactLaneGaps`, `keepMessageCorridors`, `clearFrameOverhang`,
-  `separateBoundaryLabelTexts`.
+  golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
+  `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —
+  ложный кандидат: несущий через `pullRowsUp`; два самостоятельных вызова
+  удалены, метод оставлен.
 
 ## С чего начать: фаза 2
 

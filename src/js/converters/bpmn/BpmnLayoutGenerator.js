@@ -391,13 +391,8 @@ export class BpmnLayoutGenerator {
 
     this.compactDeadColumns();
 
-    // D30: промежуток между дорожками — ровно `2*contentPadding`. `padLaneRows`
-    // добивается этого размерами рядов, но упирается в контент (рамка
-    // подпроцесса с резервами), и лишний зазор остаётся; тогда разделитель
-    // встаёт в его середину, и «сверху 25, снизу 18». Остаток снимается сдвигом
-    // содержимого нижней дорожки и всех, что ниже: фигуры едут вместе с рамками
-    // (`syncSubprocessContents`), трассы и подписи пересчитываются позже.
-    this.compactLaneGaps(process);
+    // D30: зазор между дорожками держит `padLaneRows`; зазоры после подъёма
+    // рядов закрывает `compactLaneGaps` внутри `pullRowsUp`.
 
     // D32: то же сжатие, но по вертикали и с пределом «то, что стоит выше в
     // СВОЁМ X-окне» — фигура, линия дорожки, верх пула (см. `pullRowsUp`).
@@ -428,13 +423,9 @@ export class BpmnLayoutGenerator {
     // (см. `packLaneRows`). Пасс идёт ДО расчёта трасс и до пересчёта граничных
     // событий: всё, что зависит от `y`, считается ниже по новой геометрии, а
     // трассы строит прежний `calcEdges` — обходных звеньев пасс не добавляет.
-    // Освободившийся зазор закрывается сразу, но только по СВЕЖИМ подписям:
-    // `compactLaneGaps` меряет `contentTop`/`contentBottom`, а в них входит
-    // рамка подписи.
     if (this.compactRows && this.packLaneRows(process)) {
       this.attachNodeLabels(this.repr);
       for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
-      this.compactLaneGaps(process);
     }
 
     // После сжатия подписи и boundary-события снова привязаны к фигурам:

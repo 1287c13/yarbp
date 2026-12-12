@@ -61,7 +61,7 @@ D63 — `buildAxes` (Axis/Band, геометрия 1:1). H-B9 в работе: �
 | ID | Кратко | Фаза | Статус |
 |---|---|---|---|
 | H-D1 | `padLaneRows` + `rowIndex = i·B` | 2 | открыт |
-| H-D2 | `compactLaneGaps` — обратный H-D1 | 2 | открыт |
+| H-D2 | `compactLaneGaps` — обратный H-D1; два самостоятельных вызова удалены (D63), метод остался в `pullRowsUp` | 2 | открыт |
 | H-D3 | 5 копий расчёта полосы дорожки | 1 | открыт |
 | H-D4 | `pullRowsUp` + `regionRowGaps` + `containerWall` + откат по `routeShape` | 2 | открыт |
 | H-D5 | `compactDeadRows` с двумя порогами | 2 | открыт |
