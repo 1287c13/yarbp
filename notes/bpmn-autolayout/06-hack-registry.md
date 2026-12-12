@@ -18,16 +18,16 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 `keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts`
 (D63): golden 7/7, метрики без отличий. `applyLabelReserves` переехал в
 `buildAxes`, конец процесса — в `calcGridStructure` (D63); геометрия 1:1.
-Первый `resolveColumnOverlaps` снят (D63): 7.txt +1.5 %, инварианты без новых,
-эталон 7.txt обновлён. Первый `alignVisualColumns` снят (D63): 4/6/7
-+0.4/+0.2/+1.9 %, эталоны обновлены. Финальный вызов и метод
-`alignVisualColumns` удалены (D63): 4/6/7 +0.4/+0.2/−0.3 %, эталоны обновлены.
-Второй `resolveColumnOverlaps` снят, метод удалён (D63): геометрия не изменилась.
-`compactDeadRows`/`laneBoundaries` удалены (D63): 3.txt +2.4 % по высоте,
-инварианты без новых, эталон обновлён. Первый `compactDeadColumns` снят (дубль,
-D63): 4.txt +0.8 %, эталоны 3/4 обновлены. `spreadForEventLabels` удалён (D63):
-1/2/6/7 −1.7/−0.3/−0.6/−1.2 %, 4 +0.9 %, эталоны 1/2/4/6/7 обновлены. Закрыты
-H-C4, H-B5, H-D5 и H-B3; остальные — после удаления методов.
+Первый `resolveColumnOverlaps`: попытка снять его дала левый Flow_10 в 7.txt;
+вызов и метод восстановлены, второй вызов остаётся снятым, 7.txt переснят.
+`clearFrameColumns` восстановлен (его удаление давало левый Flow_12 в 4).
+Финальный вызов и метод `alignVisualColumns` удалены (D63): 4/6/7
++0.4/+0.2/−0.3 %, эталоны обновлены. Второй `resolveColumnOverlaps` снят,
+метод оставлен. `compactDeadRows`/`laneBoundaries` удалены (D63): 3.txt +2.4 %
+по высоте, инварианты без новых, эталон обновлён. Первый `compactDeadColumns`
+снят (дубль, D63): 4.txt +0.8 %, эталоны 3/4 обновлены. `spreadForEventLabels`
+удалён (D63): 1/2/6/7 −1.7/−0.3/−0.6/−1.2 %, 4 +0.9 %, эталоны 1/2/4/6/7
+обновлены. Закрыты H-C4, H-B5, H-D5 и H-B3; остальные — после удаления методов.
 
 ## A. Сетка и резервирование
 
@@ -42,7 +42,7 @@ H-C4, H-B5, H-D5 и H-B3; остальные — после удаления м�
 | H-A7 | `placeDetachedNodes` — спец-ряд для узлов вне потока | 2 | открыт |
 | H-A8 | два пасса «концы вправо» (`col` и `x`); `col` переехал в `calcGridStructure` (D63), `alignEndEventRight` — открыт | 2 | открыт |
 | H-A9 | `packLaneRows` — компенсация H-A2 | 2 | открыт |
-| H-A10 | 4 пасса выравнивания колонок; первый `resolveColumnOverlaps` снят, `alignVisualColumns` удалён (D63) | 2 | открыт |
+| H-A10 | 4 пасса выравнивания колонок; `resolveColumnOverlaps` восстановлен (7), `alignVisualColumns` удалён (D63) | 2 | открыт |
 | H-A11 | два X-компрессора (`compactDeadColumns` + `optimizeLayout`) | 2 | открыт |
 | H-A12 | `cellW`/`contentLeft`/`contentRight`/`free/2` | 2 | открыт |
 

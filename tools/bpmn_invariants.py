@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Инварианты автораскладки BPMN: проверки №1–21 из SKILL §4.5.
+"""Инварианты автораскладки BPMN: проверки №1–22 из SKILL §4.5.
 
 Источник геометрии — XML, который лежит в `notes/cases/bpmn-golden/*.txt`
 (эталон начинается со строки, подходящей под `^\\s*<\\?xml`). По умолчанию
@@ -926,6 +926,35 @@ def inv_4_orthogonal_routes(diagram):
         if len(source_axes) >= 2 and max(source_axes) - min(source_axes) < ANCHOR_TOLERANCE:
             result.append(violation(diagram, 'INV-4', target,
                                     'связи в один узел стоят на одной оси'))
+    return result
+
+
+@check('INV-22', 'Поток вправо не заканчивается левым сегментом')
+def inv_22_forward_flow_direction(diagram):
+    """Правый поток не должен разворачиваться влево на последнем звене.
+
+    Проверка появилась после регрессии: `Flow_10` в 7.txt и `Flow_12` в 4.txt
+    начинались у источника левее цели, но последняя точка уходила левее первой.
+    """
+    result = []
+    for flow_id, flow in diagram.flows.items():
+        if flow['kind'] != 'sequenceFlow':
+            continue
+        source = diagram.shapes.get(flow['source'])
+        target = diagram.shapes.get(flow['target'])
+        edge = diagram.edges.get(flow_id)
+        if not source or not target or not edge:
+            continue
+        source_center = source['bounds']['x'] + source['bounds']['width'] / 2
+        target_center = target['bounds']['x'] + target['bounds']['width'] / 2
+        if target_center <= source_center + EPS:
+            continue
+        points = edge['waypoints']
+        if len(points) >= 2 and points[-1][0] < points[0][0] - EPS:
+            result.append(violation(
+                diagram, 'INV-22', flow_id,
+                'последняя точка левее первой: %.1f < %.1f'
+                % (points[-1][0], points[0][0])))
     return result
 
 
