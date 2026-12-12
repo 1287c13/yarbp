@@ -61,6 +61,12 @@
 - D63 (первый шаг): `updateGrid` → `buildAxes` (Axis/Band). Формулы 1:1,
   golden 7/7; аудит показал, что `compactDeadColumns` пока несущий — его
   снимет footprint-компрессор, а не ручное удаление.
+- D63 (второй шаг): `buildAxes` разделил `content` и `channel`
+  (`grid.contentCols`, `bandStartX/bandWidth`); ширина канала учитывает
+  плашку подписи потока. Геометрия 1:1, golden 7/7, метрики пустые. Без
+  `spreadForFlowLabels` — 6 новых INV-6 (плашки на фигурах), поэтому пасс
+  пока несущий: его правило шире «раздвинуть столбцы» и должно переехать в
+  footprint подписи (фаза 3). Каналы подпроцессов не включены — отдельный шаг.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —

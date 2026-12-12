@@ -289,8 +289,9 @@ export class BpmnLayoutGenerator {
     this.resolveColumnOverlaps(this.repr);
     for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
 
-    // Подпись потока должна влезать в промежуток между фигурами: раздвигаем
-    // столбцы, а не растягиваем фигуры.
+    // Подпись потока должна влезать в промежуток между фигурами: ширина канала
+    // уже резервирует плашку (`buildAxes`), а пасс остаётся страховкой для
+    // нестандартных пролётов и пересчитывает столбцы после `optimizeLayout`.
     this.spreadForFlowLabels(this.repr, null);
     for (const sp of this.subprocesses) this.spreadForFlowLabels(sp.repr, sp.id);
 
@@ -1277,6 +1278,8 @@ export class BpmnLayoutGenerator {
         if (elem.tag === 'boundaryEvent') continue;
         paramsList.push(this.calcElementGridParams(elem, sp.lane, sp.id));
       }
+      // Каналы подпроцесса пока не считаются: `repr` по умолчанию — корневой,
+      // поэтому ширина канала остаётся `columnGap` (см. buildAxes).
       this.buildAxes(sp.grid, paramsList);
       // Сверху — пустой ряд-поле рамки. Снизу пустого ряда нет: каждая клетка
       // уже держит `visualIndent` ПОД фигурой (`calcElemsCoords`), поэтому
@@ -1574,20 +1577,25 @@ export class BpmnLayoutGenerator {
   /**
    * D63: сетка как полосы `Axis`/`Band`.
    *
-   * X: `content`-полоса колонки — максимум footprint'а (`w`/`cellW`) по всем
-   * её клеткам; между полосами — `channel` шириной `columnGap`.
+   * X: `content`-полоса колонки — максимум резерва клетки (`w`/`cellW`) по всем
+   * её клеткам; между полосами — `channel`. Ширина канала — `columnGap`, но не
+   * меньше плашки подписи потока (`edgeLabelSize + 2*edgeLabelGapX`), поэтому
+   * подпись живёт в промежутке, а не в клетке источника.
    * Y: `content`-полоса ряда — максимум footprint'а (`h`) по клеткам ряда;
    * `channel` внутри дорожки — `visualIndent`, между дорожками его расширяет
    * `padLaneRows` до `2*contentPadding`.
    *
-   * Пока формулы повторяют прежний `updateGrid` один в один: следующий шаг
-   * снимает пост-пассы, которые компенсировали ручные размеры.
+   * Пока `calcElemsCoords` центрирует фигуру по полной клетке
+   * (`content + channel`), поэтому формулы повторяют прежний `updateGrid` один
+   * в один. Переход на фактический интервал контента и один компрессор —
+   * следующий шаг; тогда пост-пассы, компенсировавшие ручные размеры, снимаются.
    */
-  buildAxes(grid, paramsList) {
+  buildAxes(grid, paramsList, repr = this.repr) {
     for (const p of paramsList) this.elemParams.set(p.id, p);
 
     if (!paramsList.length) {
       grid.cols = [];
+      grid.contentCols = [];
       grid.rows = [];
       return;
     }
@@ -1595,18 +1603,39 @@ export class BpmnLayoutGenerator {
     const maxC = Math.max(...paramsList.map(x => x.c));
     const maxR = Math.max(...paramsList.map(x => x.r));
 
+    // Плашка подписи потока — часть `channel` между колонками, а не клетки
+    // источника: ширина канала = max(columnGap, плашка + 2*edgeLabelGapX).
+    const channelNeed = new Map();
+    for (const [, elem] of repr) {
+      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if (source.r !== target.r || (target.c || 0) <= (source.c || 0)) continue;
+      const need = edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX;
+      channelNeed.set(source.c, Math.max(channelNeed.get(source.c) || 0, need));
+    }
+
     grid.cols = new Array(maxC).fill(0);
+    grid.contentCols = new Array(maxC).fill(0);
     grid.rows = new Array(maxR).fill(0);
 
-    for (let i = 0; i < grid.cols.length; i++) {
+    let x = 0;
+    for (let i = 0; i < maxC; i++) {
       const inCol = paramsList.filter(y => y.c === i + 1);
-      // Ширина столбца — по ширине клетки (фигура или её подпись, что шире) плюс
-      // горизонтальный зазор `columnGap`: поля клетки и есть зазор между
-      // колонками.
-      grid.cols[i] = inCol.length
-        ? Math.max(...inCol.map(x => Math.max(x.w, x.cellW || 0))) + LAYOUT.columnGap
-        : 0;
+      if (!inCol.length) continue;
+      const width = Math.max(...inCol.map(x => Math.max(x.w, x.cellW || 0)));
+      const channel = Math.max(LAYOUT.columnGap, channelNeed.get(i + 1) || 0);
+      grid.contentCols[i] = width;
+      grid.cols[i] = width + channel;
+      for (const p of inCol) {
+        p.bandStartX = x;
+        p.bandWidth = width;
+      }
+      x += width + channel;
     }
+    grid.totalWidth = x;
+
     // Вертикальный зазор между фигурами — `visualIndent` (18), вдвое меньше
     // горизонтального `columnGap`: между рядами внутри дорожки и так нет
     // ничего, кроме стрелки, а схема становится заметно компактнее. Внутри
@@ -2412,6 +2441,9 @@ export class BpmnLayoutGenerator {
       const params = this.elemParams.get(id);
       if (!params) continue;
 
+      // Полная клетка = content + channel: так фигура центрируется ровно как
+      // до D63. `contentCols` уже посчитан и станет входом компрессора, когда
+      // клетка перейдёт на фактический интервал контента.
       const cellWidth  = grid.cols[params.c - 1] || 0;
       const cellHeight = grid.rows[params.r - 1] || 0;
 
