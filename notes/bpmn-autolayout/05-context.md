@@ -51,19 +51,18 @@
 
 ## Что уже сделано в этой ветке
 
-Только документы (`notes/bpmn-autolayout/`) и строка `B-25` в
-`notes/backlog.md`. Кода это не касается — база зелёная.
+- Документы `notes/bpmn-autolayout/` и строка `B-25` в `notes/backlog.md`.
+- Фаза 0 (D61): `tools/bpmn_invariants.py` (INV-1…21, известные нарушения —
+  с датой и причиной), `tools/bpmn_metrics.py` (`--diff`), baseline в
+  `notes/bpmn-autolayout/baseline/`. Код раскладки не менялся.
 
-## С чего начать: фаза 0
+## С чего начать: фаза 1
 
-1. Прочитать `03-master-plan.md` раздел «Фаза 0».
-2. Создать `tools/bpmn_invariants.py` и `tools/bpmn_metrics.py`.
-3. Снять baseline по 7 кейсам в `notes/bpmn-autolayout/baseline/`.
-4. Прогнать на `main` и **зафиксировать список известных нарушений** (ожидаемо:
-   B-19, B-21, B-22, несколько `lane-gap`).
-5. Коммит `BPMN: инвариантная приёмка раскладки (D61)` + push.
-
-Только после этого браться за фазу 1.
+Фаза 0 выполнена (D61). Следующий шаг — фаза 1 (D62): ввести `contentRect`
+как единственный источник ответа «сколько занимает узел» и перевести на него
+`contentTop`, `contentBottom`, `occupiedRects`, `windowOf`, `nodeLabelBands`.
+Геометрия не должна измениться: `tests/bpmn_golden.py` — 7 из 7,
+`tools/bpmn_metrics.py --diff` — пусто. Порядок — `03-master-plan.md`, §«Фаза 1».
 
 ## Чего НЕ делать
 

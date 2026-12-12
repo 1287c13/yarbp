@@ -1,0 +1,204 @@
+{
+  "cases": {
+    "1.txt": {
+      "edges": 6,
+      "figures": 6,
+      "height": 256.8,
+      "laneGaps": [],
+      "maxLaneGap": null,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": null,
+      "poolArea": 180787.2,
+      "pools": [
+        {
+          "area": 180787.2,
+          "height": 256.8,
+          "id": "Participant_1",
+          "width": 704.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 14,
+      "waypoints": 14,
+      "width": 704.0
+    },
+    "2.txt": {
+      "edges": 9,
+      "figures": 7,
+      "height": 572.0,
+      "laneGaps": [
+        36.0,
+        36.0
+      ],
+      "maxLaneGap": 36.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": 36.0,
+      "poolArea": 338052.0,
+      "pools": [
+        {
+          "area": 338052.0,
+          "height": 572.0,
+          "id": "Participant_1",
+          "width": 591.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 14,
+      "waypoints": 20,
+      "width": 591.0
+    },
+    "3.txt": {
+      "edges": 29,
+      "figures": 26,
+      "height": 954.0,
+      "laneGaps": [
+        36.0
+      ],
+      "maxLaneGap": 36.0,
+      "messageWaypoints": 2,
+      "minFigureGap": 18.0,
+      "minLaneGap": 36.0,
+      "poolArea": 703652.0,
+      "pools": [
+        {
+          "area": 670476.0,
+          "height": 708.0,
+          "id": "Participant_1",
+          "width": 947.0
+        },
+        {
+          "area": 33176.0,
+          "height": 116.0,
+          "id": "Participant_2",
+          "width": 286.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 58,
+      "waypoints": 66,
+      "width": 947.0
+    },
+    "4.txt": {
+      "edges": 22,
+      "figures": 20,
+      "height": 637.0,
+      "laneGaps": [
+        36.0,
+        36.0
+      ],
+      "maxLaneGap": 36.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 18.0,
+      "minLaneGap": 36.0,
+      "poolArea": 884156.0,
+      "pools": [
+        {
+          "area": 884156.0,
+          "height": 637.0,
+          "id": "Participant_1",
+          "width": 1388.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 48,
+      "waypoints": 54,
+      "width": 1388.0
+    },
+    "5.txt": {
+      "edges": 38,
+      "figures": 34,
+      "height": 859.0,
+      "laneGaps": [
+        36.0,
+        36.0
+      ],
+      "maxLaneGap": 36.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": 36.0,
+      "poolArea": 1380413.0,
+      "pools": [
+        {
+          "area": 1380413.0,
+          "height": 859.0,
+          "id": "Participant_1",
+          "width": 1607.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 93,
+      "waypoints": 93,
+      "width": 1607.0
+    },
+    "6.txt": {
+      "edges": 16,
+      "figures": 14,
+      "height": 660.0,
+      "laneGaps": [
+        54.0,
+        36.0
+      ],
+      "maxLaneGap": 54.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": 36.0,
+      "poolArea": 600600.0,
+      "pools": [
+        {
+          "area": 600600.0,
+          "height": 660.0,
+          "id": "Participant_1",
+          "width": 910.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 27,
+      "waypoints": 35,
+      "width": 910.0
+    },
+    "7.txt": {
+      "edges": 48,
+      "figures": 45,
+      "height": 2287.0,
+      "laneGaps": [
+        36.0,
+        36.0,
+        36.0,
+        36.0
+      ],
+      "maxLaneGap": 36.0,
+      "messageWaypoints": 10,
+      "minFigureGap": 18.0,
+      "minLaneGap": 36.0,
+      "poolArea": 4427642.5,
+      "pools": [
+        {
+          "area": 4086283.5,
+          "height": 1794.0,
+          "id": "Participant_1",
+          "width": 2277.75
+        },
+        {
+          "area": 159139.0,
+          "height": 233.0,
+          "id": "Participant_2",
+          "width": 683.0
+        },
+        {
+          "area": 182220.0,
+          "height": 80.0,
+          "id": "Participant_Bank",
+          "width": 2277.75
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 85,
+      "waypoints": 111,
+      "width": 2277.75
+    }
+  },
+  "source": "stored",
+  "version": 1
+}
