@@ -278,7 +278,10 @@ export class BpmnLayoutGenerator {
     this.realignByLogicalColumns(this.repr);
     for (const sp of this.subprocesses) this.realignByLogicalColumns(sp.repr);
 
-    // D63: resolveColumnOverlaps убран — колонки держит optimize/compact.
+    // Первый resolveColumnOverlaps восстановлен: без него в 7.txt ветка
+    // граничного события уходила влево после джойнта (Flow_10).
+    this.resolveColumnOverlaps(this.repr);
+    for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
 
     // Подпись потока должна влезать в промежуток между фигурами: ширина канала
     // уже резервирует плашку (`buildAxes`), а пасс остаётся страховкой для
@@ -3539,6 +3542,49 @@ export class BpmnLayoutGenerator {
     }
 
     return changed;
+  }
+
+
+  /**
+   * Колонки раздвигаются, если их фигуры делят высоту и левый край следующей
+   * ближе `prevRight + columnGap`. Первый resolveColumnOverlaps возвращён:
+   * без него ветка boundary уходила влево после джойнта (7.txt, Flow_10).
+   */
+  resolveColumnOverlaps(repr) {
+    const byCol = new Map();
+
+    for (const [id, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+      if (elem.tag === 'boundaryEvent') continue;
+      if (elem.col === undefined) continue;
+
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined) continue;
+      if (!byCol.has(elem.col)) byCol.set(elem.col, []);
+      byCol.get(elem.col).push(p);
+    }
+
+    const sortedCols = [...byCol.keys()].sort((a, b) => a - b);
+    const placed = [];
+
+    for (const col of sortedCols) {
+      const elems = byCol.get(col);
+      let dx = 0;
+      for (const e of elems) {
+        const eBottom = (e.y || 0) + (e.realH || e.h || 0);
+        for (const prev of placed) {
+          const overlapY = Math.min(eBottom, (prev.y || 0) + (prev.realH || prev.h || 0)) -
+            Math.max(e.y || 0, prev.y || 0);
+          if (overlapY <= 1) continue;
+          dx = Math.max(dx, prev.x + (prev.w || 0) + LAYOUT.columnGap - e.x);
+        }
+      }
+      if (dx > 0) {
+        for (const e of elems) e.x += dx;
+      }
+      placed.push(...elems);
+    }
   }
 
 
