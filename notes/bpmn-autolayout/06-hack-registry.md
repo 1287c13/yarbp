@@ -17,7 +17,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 (без `free/2`) отклонена — 3–7.txt и 4 новых INV-17/21. Удалены
 `keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts`
 (D63): golden 7/7, метрики без отличий. `applyLabelReserves` переехал в
-`buildAxes` (D63), геометрия 1:1.
+`buildAxes`, конец процесса — в `calcGridStructure` (D63); геометрия 1:1.
 Закрытых пунктов пока нет: пометка «закрыт» ставится только после удаления
 метода.
 
@@ -32,7 +32,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 | H-A5 | `scanMessageCorridors` — ручной выбор «жертвы» | 7 | открыт |
 | H-A6 | `enforceColumnOrder` — восстановление монотонности | 5 | открыт |
 | H-A7 | `placeDetachedNodes` — спец-ряд для узлов вне потока | 2 | открыт |
-| H-A8 | два пасса «концы вправо» (`col` и `x`) | 2 | открыт |
+| H-A8 | два пасса «концы вправо» (`col` и `x`); `col` переехал в `calcGridStructure` (D63), `alignEndEventRight` — открыт | 2 | открыт |
 | H-A9 | `packLaneRows` — компенсация H-A2 | 2 | открыт |
 | H-A10 | 4 пасса выравнивания колонок с пересекающимися целями | 2 | открыт |
 | H-A11 | два X-компрессора (`compactDeadColumns` + `optimizeLayout`) | 2 | открыт |

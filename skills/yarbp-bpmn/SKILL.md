@@ -383,7 +383,7 @@ XML (bpmn:, bpmndi:, dc:, di:)
 | # | Пасс | Ось |
 |---|---|---|
 | 1 | `collectNodes`, `collectLaneIndexes`, `buildRepr`, `collectSubprocesses`, `collectArtifactReserves` | — |
-| 2 | `calcGridStructure` + `alignEndEventsToRight` (процесс и каждый подпроцесс) | X |
+| 2 | `calcGridStructure` (включая конец процесса) | X |
 | 3 | `reserveBoundaryBands` — резерв под граничные события, уходящие вверх | Y |
 | 4 | `calcGridSizes` → `calcElementGridParams` + `updateGrid` + `applyLabelReserves` | X+Y |
 | 5 | `calcElemsCoords` — посадка фигур в клетки | X+Y |
@@ -483,7 +483,7 @@ X-пассы вызываются и для подпроцессов, Y-пасс
     `updateGrid`) — тогда её видят все пассы, группирующие фигуры по `col`.
     Поправка одной клетки в `calcElementGridParams` этого не даёт: она двигает
     пиксели, а не колонку. Конечные события полосу не получают — их место
-    задаёт `alignEndEventsToRight`.
+    задаёт `calcGridStructure`.
   * **Коридоры связей — тот же механизм (D56)**: `scanMessageCorridors` ищет
     фигуры, перечёркнутые вертикалью message flow (ось — центр источника,
     отрезок — от его грани через контейнер), и полосу получает ветка
@@ -1241,7 +1241,7 @@ python tests/run_all.py                                          # осталь�
 | D60 | **`clearBoundaryLabelColumns` меряет по ФАКТИЧЕСКОМУ кружку.** Проход перепривязывает кружки (`attachBoundaryParams`) и подпись считает от текущих `params`, а не от `node.labelPos`: `pullNodesLeft`/`compactDeadColumns`/`alignVisualColumns` двигали фигуру, подпись граничного события переставляется только в конце, и дефицит снимался по призраку. В 7.txt `BoundaryEvent_1` держал 144 px лишнего сдвига — колонка «Согласовать заявку» стояла на 203 px от «Заполнить заявку» вместо `columnGap` |
 | D61 | **Инвариантная приёмка раскладки.** `tools/bpmn_invariants.py` проверяет №1–21 из §4.5 (каждая — функция `INV-<n>`), `tools/bpmn_metrics.py` считает площадь пула, waypoints, минимальный зазор фигур и пары «сегмент × фигура», `--diff` сравнивает снимки. Baseline — `notes/bpmn-autolayout/baseline/`; известные нарушения — с датой и причиной |
 | D62 | **Одна модель измерения.** `contentRect(params)` — единственный ответ «сколько занимает узел»: фигура, поставленная подпись, резервы артефактов, `top`/`bottom`/`occupied`/`window`/`bands`. На него переведены `contentTop`, `contentBottom`, `occupiedRects`, `windowOf`, `nodeLabelBands`; формулы сохранены один в один, геометрия 1..7 не изменилась (метрики `--diff` пустые). `labelPos`/`bounds` остаются выходом; полный отказ от `labelPos` — фаза 3 |
-| D63 | **Сетка через Axis/Band.** `updateGrid` → `buildAxes`: X content-полоса = `max(w, cellW) + columnGap`, Y = `max(h) + visualIndent`; формулы сохранены 1:1, golden 7/7, метрики `--diff` пустые. Аудит удаления: `compactDeadColumns` пока несущий (без него 4.txt/5.txt разъезжаются) — его заменит footprint-компрессор, а не ручное снятие. Второй шаг: `content`/`channel` разделены (`grid.contentCols`, `bandStartX/bandWidth`), канал резервирует плашку потока; геометрия 1:1. `cellW` убран: X-размер клетки считает `xFootprint` (фигура + выносы), позиция — из того же места; golden 7/7, метрики пустые. Удалены `keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts` (D63) — golden 7/7, инварианты без новых. `applyLabelReserves` переехал в `buildAxes` (D63): резерв высоты ряда считается до полос, геометрия 1:1. Без `spreadForFlowLabels` — 6 новых INV-6 (плашки на фигурах), поэтому пасс пока несущий; каналы подпроцессов и фактический интервал контента — следующие шаги. Пост-пассы снимаются коммитами D63 |
+| D63 | **Сетка через Axis/Band.** `updateGrid` → `buildAxes`: X content-полоса = `max(w, cellW) + columnGap`, Y = `max(h) + visualIndent`; формулы сохранены 1:1, golden 7/7, метрики `--diff` пустые. Аудит удаления: `compactDeadColumns` пока несущий (без него 4.txt/5.txt разъезжаются) — его заменит footprint-компрессор, а не ручное снятие. Второй шаг: `content`/`channel` разделены (`grid.contentCols`, `bandStartX/bandWidth`), канал резервирует плашку потока; геометрия 1:1. `cellW` убран: X-размер клетки считает `xFootprint` (фигура + выносы), позиция — из того же места; golden 7/7, метрики пустые. Удалены `keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts` (D63) — golden 7/7, инварианты без новых. `applyLabelReserves` переехал в `buildAxes` (D63): резерв высоты ряда считается до полос, геометрия 1:1. Конец процесса — правило внутри `calcGridStructure` (D63), отдельный `alignEndEventsToRight` удалён, геометрия 1:1. Без `spreadForFlowLabels` — 6 новых INV-6 (плашки на фигурах), поэтому пасс пока несущий; каналы подпроцессов и фактический интервал контента — следующие шаги. Пост-пассы снимаются коммитами D63 |
 
 ### 8.2. Текущее состояние базы (важно!)
 

@@ -80,6 +80,9 @@
 - D63 (пятый шаг): `applyLabelReserves` переехал в `buildAxes` — резерв высоты
   ряда под подписи потока/шлюза считается до раскладки полос. Геометрия 1:1,
   golden 7/7, метрики без отличий.
+- D63 (шестой шаг): правило конца процесса переехало из отдельного
+  `alignEndEventsToRight` в `calcGridStructure`; вызовы и метод удалены.
+  Геометрия 1:1, golden 7/7.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —

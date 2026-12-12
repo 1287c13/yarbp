@@ -21,7 +21,7 @@
 | `alignVisualColumns` | несущий | 4, 6, 7 |
 | `pullNodesLeft` | несущий | 3, 5, 7 |
 | `resolveColumnOverlaps` | несущий | 7 |
-| `alignEndEventsToRight` | несущий | 2, 4, 6, 7 |
+| `alignEndEventsToRight` | правило переехало в `calcGridStructure` (D63) | — (7/7) |
 | `alignEndEventRight` | несущий | 3, 4, 6, 7 |
 | `clearBoundaryLabelColumns` | несущий | 3, 4, 6, 7 |
 | `clearBoundaryPinIndent` | несущий | 6 |

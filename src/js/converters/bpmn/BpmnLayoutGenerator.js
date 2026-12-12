@@ -227,12 +227,8 @@ export class BpmnLayoutGenerator {
     for (const sp of this.subprocesses) this.addStructureAttrs(sp.repr);
 
     this.calcGridStructure(this.repr);
-    // Конец процесса живёт в правом столбце сетки (см. `alignEndEventsToRight`).
-    // Столбцы правим до расчёта размеров: иначе координаты уже посчитаны.
-    this.alignEndEventsToRight(this.repr);
     for (const sp of this.subprocesses) {
       this.calcGridStructure(sp.repr, sp.id);
-      this.alignEndEventsToRight(sp.repr);
     }
 
     // Дорожки узлов расставлены — можно понять, уходит ли ветка граничного
@@ -1070,7 +1066,8 @@ export class BpmnLayoutGenerator {
     // глубины (`reserveCrossedBands`). Столбец двигаем здесь, до `updateGrid`:
     // тогда его видят ВСЕ пассы, которые группируют фигуры по `col`/`c`
     // (`realignByLogicalColumns`, `alignVisualColumns`, `pullNodesLeft`,
-    // `alignEndEventsToRight`). Поправка клетки в `calcElementGridParams` этого
+    // правило конца процесса в `calcGridStructure`). Поправка клетки в
+    // `calcElementGridParams` этого
     // не даёт: фигура остаётся в логической колонке соседа, и выравнивание по
     // ней ставит её в шов между полосами — вплотную к той самой вертикали.
     this.applyBranchSlots(repr, processId);
@@ -1081,6 +1078,25 @@ export class BpmnLayoutGenerator {
     // потомка (`7.txt`: `Gateway_3` в c8, а «Оплатить счёт» осталась в c7 —
     // на 1183 px ЛЕВЕЕ шлюза). Монотонность восстанавливается по графу.
     this.enforceColumnOrder(repr);
+
+    // Конец процесса — в последнем столбце сетки. Двигаем логический столбец,
+    // а не координату: событие встаёт в последний столбец контейнера, и стрелка
+    // считается уже под него. Дорожка и ряд не меняются.
+    let maxCol = 0;
+    for (const [, elem] of repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.col === undefined) continue;
+      if (elem.tag === 'endEvent') continue;   // концы столбец не задают
+      maxCol = Math.max(maxCol, elem.col);
+    }
+    if (maxCol >= 1) {
+      for (const [, elem] of repr) {
+        if (elem.tag !== 'endEvent') continue;
+        if (elem.col === undefined) continue;
+        if (elem.outgoing && elem.outgoing.length) continue;
+        elem.col = maxCol + 1;
+      }
+    }
   }
 
 
@@ -1098,10 +1114,10 @@ export class BpmnLayoutGenerator {
    * потомков, поэтому проход повторяется до устойчивости. Колонка только растёт —
    * раскачки нет.
    *
-   * Конечные события пропускаются: их место задаёт `alignEndEventsToRight`
-   * (общий правый столбец контейнера), и личный сдвиг одного конца сломал бы
-   * общую границу. Граничные события переезжают вместе с владельцем: они висят
-   * на его грани и обязаны стоять в его колонке.
+   * Конечные события пропускаются: их место задаёт правило конца процесса в
+   * `calcGridStructure` (общий правый столбец контейнера), и личный сдвиг
+   * одного конца сломал бы общую границу. Граничные события переезжают вместе
+   * с владельцем: они висят на его грани и обязаны стоять в его колонке.
    */
   enforceColumnOrder(repr) {
     let changed = false;
@@ -1140,9 +1156,9 @@ export class BpmnLayoutGenerator {
    * Полоса глубины ветки: сдвинуть её узлы на `branchSlotShift` столбцов.
    *
    * Сдвигается вся ветка (ряд не меняется), поэтому её внутренняя форма и
-   * подписи сохраняются. Конечные события пропускаются: их место задаёт
-   * `alignEndEventsToRight` — общий правый столбец контейнера, и личный сдвиг
-   * одного конца сломал бы общую границу.
+   * подписи сохраняются. Конечные события пропускаются: их место задаёт правило
+   * конца процесса в `calcGridStructure` — общий правый столбец контейнера, и
+   * личный сдвиг одного конца сломал бы общую границу.
    */
   applyBranchSlots(repr, processId) {
     if (!this.branchSlotShift.size) return;
@@ -1193,39 +1209,6 @@ export class BpmnLayoutGenerator {
       elem.col = index + 1;
       elem.branch = branch;
     });
-  }
-
-
-  /**
-   * Конец процесса — в последнем столбце сетки.
-   *
-   * В BPMN конечное событие рисуют у правого края схемы: иначе поток
-   * останавливается там, где закончилась его ветка, а правый край пула пустует
-   * («Заявка отклонена» стояла в середине, хотя это конец процесса). Двигаем не
-   * координату после раскладки — так делал удалённый `snapEndEventsToRightEdge`,
-   * который подменял последнюю точку входящего потока и оставлял середину трассы
-   * от старой геометрии, — а логический столбец: событие встаёт в последний
-   * столбец своего контейнера, и стрелка считается уже под него. Дорожка и ряд
-   * события не меняются, поэтому подписи и отступы остаются на месте.
-   */
-  alignEndEventsToRight(repr) {
-    let maxCol = 0;
-    for (const [, elem] of repr) {
-      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
-      if (elem.col === undefined) continue;
-      if (elem.tag === 'endEvent') continue;   // концы столбец не задают
-      maxCol = Math.max(maxCol, elem.col);
-    }
-    if (maxCol < 1) return;
-
-    for (const [, elem] of repr) {
-      if (elem.tag !== 'endEvent') continue;
-      if (elem.col === undefined) continue;
-      // Исходящих у конечного события быть не должно; если разметка дала поток,
-      // это не конец процесса, и в правый столбец его ставить нельзя.
-      if (elem.outgoing && elem.outgoing.length) continue;
-      elem.col = maxCol + 1;
-    }
   }
 
 

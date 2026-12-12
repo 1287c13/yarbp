@@ -43,7 +43,8 @@ D63 (первый шаг): `updateGrid` → `buildAxes` (Axis/Band), геоме�
 тоже 7/7. Третий шаг: `cellW` заменён на `xFootprint` (фигура + выносы), снова
 7/7. Четвёртый: удалены `keepMessageCorridors`, `clearFrameOverhang`,
 `separateBoundaryLabelTexts` — 7/7, инварианты без новых. Пятый:
-`applyLabelReserves` переехал в `buildAxes` — 7/7. Следующий шаг D63 —
+`applyLabelReserves` переехал в `buildAxes` — 7/7. Шестой: правило конца
+процесса переехало в `calcGridStructure` — 7/7. Следующий шаг D63 —
 footprint-компрессор и снятие пост-пассов; геометрия изменится, нужна приёмка
 пересъёмки эталонов.
 
