@@ -30,7 +30,7 @@
 | `spreadForEventLabels` | **удалён (D63)**: ширина колонки/footprint | 1, 2, 4, 6, 7 |
 | `spreadEventLabelsFromStrokes` | несущий | 7 |
 | `keepMessageCorridors` | **удалён (D63)** | — (7/7) |
-| `clearFrameColumns` | несущий | 4, 7 |
+| `clearFrameColumns` | **удалён (D63)**: рамка derived | 4, 7 |
 | `clearFrameOverhang` | **удалён (D63)** | — (7/7) |
 | `separateBoundaryLabelTexts` | **удалён (D63)** | — (7/7) |
 
@@ -137,6 +137,13 @@ INV-21 `Flow_2` (штырёк 10 < 24).
 Затем снят финальный вызов и удалён сам метод: 4.txt +0.4 %, 6.txt +0.2 %,
 7.txt −0.3 % (2271.0). Инварианты: 4 известных / 0 новых. Эталоны 4/6/7
 обновлены с приёмкой.
+
+## D63: `clearFrameColumns`
+
+Метод удалён: рамка подпроцесса derived, отдельный сдвиг правой части не нужен.
+Метрики: 4.txt −3.0 % (1400 → 1347), 7.txt −1.2 % (от удаления
+`spreadForEventLabels`), остальные без изменений. Инварианты: 4 известных /
+0 новых. Эталон 4.txt обновлён с приёмкой.
 
 ## D63: `spreadForEventLabels`
 
