@@ -28,6 +28,13 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 снят (дубль, D63): 4.txt +0.8 %, эталоны 3/4 обновлены. `spreadForEventLabels`
 удалён (D63): 1/2/6/7 −1.7/−0.3/−0.6/−1.2 %, 4 +0.9 %, эталоны 1/2/4/6/7
 обновлены. Закрыты H-C4, H-B5, H-D5 и H-B3; остальные — после удаления методов.
+D66: `contentRect` стал `footprint` (виды `top`/`bottom`, `occupied`, `window`,
+`intervalsX`, `poolRect`, `bounds`, `labelBands`); удалены `contentTop`,
+`contentBottom`, `nodeLabelRects`, `nodeLabelBands`. На `footprint` переведены
+`compactDeadColumns`, `verticalBlocked`, `freeCorridorsByGeometry`,
+`labelBlocked`, `occupiedRects`, `packLaneRows`, `pullRowsUp`, `updatePool`,
+`padLaneRows`. Геометрия 1:1: golden 7/7, метрики 0 различий, инварианты
+4 известных / 0 новых. Закрыт H-B9.
 
 ## A. Сетка и резервирование
 
@@ -58,7 +65,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 | H-B6 | `attachNodeLabels`-ветки + `nodeLabel*` + `gatewaySideLabel` | 3 | открыт |
 | H-B7 | `placeFlowLabel` — ordered candidates, fallback = первый | 3 | открыт |
 | H-B8 | 5 мест для подписи граничного события | 3/4 | открыт |
-| H-B9 | три конвенции измерения | 1 | в работе (D62) |
+| H-B9 | три конвенции измерения; один `footprint` (D66) | 1 | закрыт (D66) |
 | H-B10 | `updatePool` включает подписи и трассы в габарит | 6 | открыт |
 | H-B11 | `eventLabelMaxWidth = 90` — факт о bpmn.io | 1 | принят |
 
@@ -77,7 +84,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 |---|---|---|---|
 | H-D1 | `padLaneRows` + `rowIndex = i·B` | 2 | открыт |
 | H-D2 | `compactLaneGaps` — обратный H-D1; два самостоятельных вызова удалены (D63), метод остался в `pullRowsUp` | 2 | открыт |
-| H-D3 | 5 копий расчёта полосы дорожки | 1 | открыт |
+| H-D3 | 5 копий расчёта полосы дорожки; полоса — `footprint`, `laneBypassBottom` — только обводная трасса (D66) | 1 | закрыт (D66) |
 | H-D4 | `pullRowsUp` + `regionRowGaps` + `containerWall` + откат по `routeShape` | 2 | открыт |
 | H-D5 | `compactDeadRows` с двумя порогами | 2 | закрыт (D63) |
 | H-D6 | `updatePool` пересчитывает контент после раскладки | 6 | открыт |

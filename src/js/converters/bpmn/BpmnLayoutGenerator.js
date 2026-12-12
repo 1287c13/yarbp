@@ -1580,21 +1580,27 @@ export class BpmnLayoutGenerator {
   }
 
   /**
-   * D62: единственный ответ «сколько занимает узел».
+   * D62/D66: единственный ответ «сколько занимает узел».
    *
-   * `contentRect` собирает всё, что участвует в измерении: фигуру, поставленную
-   * подпись (её кладёт `attachNodeLabels`) и резервы артефактов. Сверху —
-   * `aboveTop` (как в прежнем `contentTop`: у ребёнка подпроцесса резерв не
-   * поднимает верх) и `above` (полный резерв — как в `occupiedRects`).
-   * `window` и `bands` считаются лениво: `contentTop` вызывается в O(n²)-циклах
-   * и не должен верстать текст подписи.
+   * `footprint` собирает всё, что участвует в измерении: фигуру, поставленную
+   * подпись, кандидатов подписи по геометрии, резервы артефактов и (в фазе 4)
+   * кружок граничного события. Потребители берут готовые ВИДЫ одного объекта,
+   * а не собирают прямоугольники каждый по-своему:
    *
-   * Фаза 1 не меняет геометрию: формулы повторяют прежние `contentTop`,
-   * `contentBottom`, `occupiedRects`, `windowOf` и `nodeLabelBands` один в один.
-   * `labels` — фактически поставленная подпись (`labelPos`); её замена
-   * кандидатами solver'а — фаза 3.
+   * - `top`/`bottom` — вертикальный габарит контента (дорожки, Y-компрессор);
+   * - `occupied` — препятствия для роутера и подписей;
+   * - `window` — X-окно для interval packing рядов;
+   * - `intervalsX` — интервалы X-сжатия: фигура с боковыми выносами, текст
+   *   подписи, поставленная подпись;
+   * - `poolRect` — габарит узла для пула (низ — с резервом `labelsBelow`);
+   * - `bounds` — bbox всего контента (основа клетки в фазе 2);
+   * - `labelBands` — кандидаты подписи по геометрии (бывший `labelBandsOf`).
+   *
+   * `labelPos` пока остаётся входом для `labels`: фаза 1 не меняет геометрию.
+   * Фазы 3/5 переведут потребителей на `labelBands`/`occupied`, и `labelPos`
+   * станет только выходом.
    */
-  contentRect(params) {
+  footprint(params) {
     const p = params || {};
     const layout = this;
     const figure = {
@@ -1632,25 +1638,74 @@ export class BpmnLayoutGenerator {
       height: figure.height + artifacts.above,
     }].concat(labels);
 
+    // Интервалы X-сжатия — ровно те, что `compactDeadColumns` собирал вручную:
+    // фигура с боковыми выносами, текст подписи по центру и поставленная
+    // подпись. Ленивые, как `labelBands`: footprint зовут и в O(n²)-циклах.
+    const textWidth = () => (p.node ? layout.labelWidth(p.node) : 0);
+    const intervalsX = () => {
+      const intervals = [[
+        figure.x - artifacts.left,
+        figure.x + figure.width + artifacts.right,
+      ]];
+      const textW = textWidth();
+      if (textW > 0) {
+        const center = figure.x + figure.width / 2;
+        intervals.push([center - textW / 2, center + textW / 2]);
+      }
+      for (const item of labels) {
+        intervals.push([item.x, item.x + item.width]);
+      }
+      return intervals;
+    };
+
+    // Габарит для пула: низ — с резервом `labelsBelow` (так считал `updatePool`).
+    const poolRect = {
+      x: figure.x - artifacts.left,
+      y: figure.y - artifacts.aboveTop,
+      width: figure.width + artifacts.left + artifacts.right,
+      height: figure.height + (p.labelsBelow || 0) + artifacts.below
+        + artifacts.aboveTop,
+    };
+
+    // Bbox всего контента — основа клетки в фазе 2. Пока никем не используется.
+    let boundsLeft = figure.x - artifacts.left;
+    let boundsRight = figure.x + figure.width + artifacts.right;
+    for (const item of labels) {
+      boundsLeft = Math.min(boundsLeft, item.x);
+      boundsRight = Math.max(boundsRight, item.x + item.width);
+    }
+    const bounds = {
+      x: boundsLeft,
+      y: top,
+      width: boundsRight - boundsLeft,
+      height: bottom - top,
+    };
+
     return {
       figure,
       labels,
-      artifacts,
+      // Кандидаты подписи по геометрии (`labelBandsOf`), ленивые.
+      get labelBands() {
+        return layout.labelBandsOf(p);
+      },
       // Кружок граничного события — отдельный параметр; в клетку владельца
       // он войдёт в фазе 4 вместе со стеком артефактов.
       pin: null,
+      artifacts,
+      labelsBelow: p.labelsBelow || 0,
       top,
       bottom,
       occupied,
-      // Плашка подписи по тексту — для резерва соседей (`nodeLabelBands`).
-      get bands() {
-        return layout.labelBandsOf(p);
+      get intervalsX() {
+        return intervalsX();
       },
+      poolRect,
+      bounds,
       // X-окно фигуры: фигура + артефакты сбоку + текст подписи (`windowOf`).
       get window() {
         let left = figure.x - artifacts.left;
         let right = figure.x + figure.width + artifacts.right;
-        const textW = p.node ? layout.labelWidth(p.node) : 0;
+        const textW = textWidth();
         if (textW > 0) {
           const center = figure.x + figure.width / 2;
           left = Math.min(left, center - textW / 2);
@@ -1663,16 +1718,6 @@ export class BpmnLayoutGenerator {
         return [left, right];
       },
     };
-  }
-
-  /** Верх контента фигуры — из `contentRect`. */
-  contentTop(params) {
-    return this.contentRect(params).top;
-  }
-
-  /** Низ контента фигуры — из `contentRect`. */
-  contentBottom(params) {
-    return this.contentRect(params).bottom;
   }
 
   /**
@@ -1888,7 +1933,12 @@ export class BpmnLayoutGenerator {
       const topExit = this.gatewayHasTopExit(id, repr);
       // Занятость = трасса ИЛИ подпись соседней фигуры: текст на текст —
       // такой же дефект, как перечёркнутый текст.
-      const busy = this.nodeLabelRects(repr, id);
+      const busy = [];
+      for (const [otherId] of repr) {
+        if (otherId === id) continue;
+        const other = this.elemParams.get(otherId);
+        if (other) busy.push(...this.footprint(other).labels);
+      }
       const busyWith = (box) => busy.some(rect => this.labelsOverlap(box, rect));
       const crossedAbove = this.labelCrossedByFlow(repr, above) || busyWith(above);
       const crossedUnder = this.labelCrossedByFlow(repr, under) || busyWith(under);
@@ -1990,32 +2040,6 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Рамки подписей фигур своего контейнера (`node.labelPos`).
-   *
-   * Подпись шлюза выбирает сторону по трассам (`labelCrossedByFlow`), но текст
-   * ложится на текст: у граничного события подпись стоит СПРАВА от кружка, а
-   * ромб, стоящий ниже и правее, рисует свою подпись над верхним стыком. Пока
-   * подписи других фигур не входили в анализ занятости, «Согласовано?» наезжало
-   * на «Ответа нет два дня» (`7.txt`: 809..895 × 423..440 против
-   * 802.5..870.5 × 413..443).
-   *
-   * Касание на `LABEL_STROKE_TOUCH` занятостью не считается: иначе решение
-   * «над/под» дёргалось бы на границе в 1 px, как и в `labelCrossedByFlow`.
-   */
-
-  nodeLabelRects(repr, skipId) {
-    const rects = [];
-    for (const [id, elem] of repr) {
-      if (id === skipId) continue;
-      const label = elem.node && elem.node.labelPos;
-      if (!label || !label.width) continue;
-      rects.push(label);
-    }
-    return rects;
-  }
-
-
-  /**
    * Возможные посадки подписи фигуры — по ГЕОМЕТРИИ, без `labelPos`.
    *
    * `labelPos` соседа на этом шаге бывает от прежней геометрии: пассы перед
@@ -2049,10 +2073,6 @@ export class BpmnLayoutGenerator {
     return bands;
   }
 
-  /** Возможные посадки подписи фигуры — из `contentRect` (D62). */
-  nodeLabelBands(p) {
-    return this.contentRect(p).bands;
-  }
 
 
 
@@ -2791,17 +2811,16 @@ export class BpmnLayoutGenerator {
         if (skipIds && skipIds.has(p.id)) continue;
         if ((p.p || null) !== (owner || null)) continue;
 
-        const label = p.node && p.node.labelPos;
-        if (!label || !label.width) continue;
-
-        const hit = isVertical
-          ? x1 > label.x + 0.5 && x1 < label.x + label.width - 0.5
-            && Math.min(y1, y2) < label.y + label.height - 0.5
-            && Math.max(y1, y2) > label.y + 0.5
-          : y1 > label.y + 0.5 && y1 < label.y + label.height - 0.5
-            && Math.min(x1, x2) < label.x + label.width - 0.5
-            && Math.max(x1, x2) > label.x + 0.5;
-        if (hit) return true;
+        for (const label of this.footprint(p).labels) {
+          const hit = isVertical
+            ? x1 > label.x + 0.5 && x1 < label.x + label.width - 0.5
+              && Math.min(y1, y2) < label.y + label.height - 0.5
+              && Math.max(y1, y2) > label.y + 0.5
+            : y1 > label.y + 0.5 && y1 < label.y + label.height - 0.5
+              && Math.min(x1, x2) < label.x + label.width - 0.5
+              && Math.max(x1, x2) > label.x + 0.5;
+          if (hit) return true;
+        }
       }
     }
 
@@ -2890,15 +2909,7 @@ export class BpmnLayoutGenerator {
       if (skipIds && skipIds.has(p.id)) continue;
       if ((p.p || null) !== (owner || null)) continue;
 
-      const height = (p.realH || p.h || 0) + (p.artifactsH || 0);
-      const boxes = [{
-        x: p.x, width: p.w || 0,
-        y: p.y - (p.artifactsH || 0), height,
-      }];
-      const label = p.node && p.node.labelPos;
-      if (label && label.width) boxes.push(label);
-
-      for (const box of boxes) {
+      for (const box of this.footprint(p).occupied) {
         if (box.y + box.height < top + 0.5 || box.y > bottom - 0.5) continue;
         edges.push(box.x, box.x + box.width);
       }
@@ -2929,17 +2940,11 @@ export class BpmnLayoutGenerator {
       if (skipIds && skipIds.has(p.id)) continue;
       if ((p.p || null) !== (owner || null)) continue;
 
-      const height = (p.realH || p.h || 0) + (p.artifactsH || 0);
-      const top1 = p.y - (p.artifactsH || 0);
-      const crossesShape = x > p.x + 0.5 && x < p.x + (p.w || 0) - 0.5
-        && top < top1 + height - 0.5 && bottom > top1 + 0.5;
-      if (crossesShape) return true;
-
-      const label = p.node && p.node.labelPos;
-      if (label && label.width) {
-        const crossesLabel = x > label.x + 0.5 && x < label.x + label.width - 0.5
-          && top < label.y + label.height - 0.5 && bottom > label.y + 0.5;
-        if (crossesLabel) return true;
+      // Фигура с резервом сверху и поставленная подпись — один `occupied`.
+      for (const box of this.footprint(p).occupied) {
+        const crosses = x > box.x + 0.5 && x < box.x + box.width - 0.5
+          && top < box.y + box.height - 0.5 && bottom > box.y + 0.5;
+        if (crosses) return true;
       }
     }
 
@@ -3141,9 +3146,9 @@ export class BpmnLayoutGenerator {
       // рамка считалась препятствием, подпись потока внутри подпроцесса не
       // находила свободного места и падала в последний вариант — поверх ромба.
       if (p.node && isSubProcessTag(p.node.tag)) continue;
-      // D62: фигура, резерв артефактов над ней и поставленная подпись — одним
-      // ответом `contentRect`, без отдельных чтений `artifactsH`/`labelPos`.
-      result.push(...this.contentRect(p).occupied);
+      // D62/D66: фигура, резерв артефактов над ней и поставленная подпись —
+      // одним ответом `footprint`, без отдельных чтений `artifactsH`/`labelPos`.
+      result.push(...this.footprint(p).occupied);
     }
     return result;
   }
@@ -3595,21 +3600,10 @@ export class BpmnLayoutGenerator {
 
     const intervals = [];
     for (const p of params) {
-      // Сбоку стоящий артефакт (`.положение право/лево`) зарезервировал поля
-      // клетки — это контент, сжатие не должно съесть его место.
-      intervals.push([p.x - (p.artifactsLeft || 0),
-                      p.x + (p.w || 0) + (p.artifactsRight || 0)]);
-      const labelWidth = p.node ? this.labelWidth(p.node) : 0;
-      if (labelWidth > 0) {
-        const center = p.x + (p.w || 0) / 2;
-        intervals.push([center - labelWidth / 2, center + labelWidth / 2]);
-      }
-      // Подпись граничного события — тоже контент: её полоса справа от кружка
-      // не должна считаться мёртвой и сжиматься (`bpmn_travel_booking`).
-      const boundaryLabel = p.node && p.node.labelPos;
-      if (boundaryLabel && boundaryLabel.width) {
-        intervals.push([boundaryLabel.x, boundaryLabel.x + boundaryLabel.width]);
-      }
+      // Всё, что занимает узел по X, — один ответ `footprint`: фигура с
+      // боковыми выносами, текст подписи и поставленная подпись. Сжатие не
+      // должно съесть ни место артефакта, ни полосу подписи.
+      intervals.push(...this.footprint(p).intervalsX);
     }
 
     // Плашки подписей потоков — тоже контент: `spreadForFlowLabels` уже
@@ -4011,8 +4005,9 @@ export class BpmnLayoutGenerator {
       const node = p.node;
       if (!node || !node.laneId || !index.has(node.laneId)) continue;
       const i = index.get(node.laneId);
-      const top = this.contentTop(p);
-      const bottom = this.contentBottom(p);
+      const fp = this.footprint(p);
+      const top = fp.top;
+      const bottom = fp.bottom;
       spans[i].top = spans[i].top === null ? top : Math.min(spans[i].top, top);
       spans[i].bottom = spans[i].bottom === null ? bottom : Math.max(spans[i].bottom, bottom);
     }
@@ -4068,7 +4063,7 @@ export class BpmnLayoutGenerator {
    * Принадлежность дорожке не пересчитывается и из `y` не выводится: она живёт в
    * `node.laneId` (`collectNodes`), а полосы дорожек и линии разделителей
    * считаются в `updatePool` уже по НОВОЙ геометрии — по
-   * `contentTop`/`contentBottom` узлов каждой дорожки. Линии бассейна строятся
+   * `footprint.top`/`footprint.bottom` узлов каждой дорожки. Линии бассейна строятся
    * после сжатия и едут за содержимым, поэтому сдвиг не может оторвать узел от
    * своей дорожки.
    *
@@ -4116,7 +4111,7 @@ export class BpmnLayoutGenerator {
 
     const gaps = [];
 
-    const wallTop = wall ? this.contentTop(wall) : null;
+    const wallTop = wall ? this.footprint(wall).top : null;
 
     let leadingShift = false;
 
@@ -4145,7 +4140,7 @@ export class BpmnLayoutGenerator {
       for (const p of params) {
         if (((p.node && p.node.laneId) || null) !== laneId) continue;
         if (region.indexOf(p) >= 0) continue;
-        const top = this.contentTop(p);
+        const top = this.footprint(p).top;
         ceil = ceil === null ? top : Math.min(ceil, top);
       }
       if (besideWall && wallTop !== null) ceil = wallTop;
@@ -4178,8 +4173,8 @@ export class BpmnLayoutGenerator {
       // слева от правого блока в его полосе не мешает.
       const busy = params.some(p => gap.region.indexOf(p) < 0
         && p.x + (p.w || 0) > gap.minX + 0.5 && p.x < gap.maxX - 0.5
-        && this.contentBottom(p) > gap.from + 1e-6
-        && this.contentTop(p) < gap.bottom - 1e-6);
+        && this.footprint(p).bottom > gap.from + 1e-6
+        && this.footprint(p).top < gap.bottom - 1e-6);
       if (busy) continue;
 
       // Полоса снимается ОБЩИМ сдвигом (см. ниже), значит поднимается и контент
@@ -4201,13 +4196,13 @@ export class BpmnLayoutGenerator {
         for (const p of params) {
           if (p.y < gap.bottom - 1e-6) {
             if (((p.node && p.node.laneId) || null) === gap.laneId) {
-              rest = Math.max(rest, this.contentBottom(p));
+              rest = Math.max(rest, this.footprint(p).bottom);
             }
             continue;
           }
           const otherLane = (p.node && p.node.laneId
             && this.laneIndexById.get(p.node.laneId)) || 1;
-          if (otherLane > laneNo) lowerTop = Math.min(lowerTop, this.contentTop(p));
+          if (otherLane > laneNo) lowerTop = Math.min(lowerTop, this.footprint(p).top);
         }
         if (lowerTop !== Infinity && lowerTop - gap.shift < rest - 1e-6) continue;
       }
@@ -4348,11 +4343,11 @@ export class BpmnLayoutGenerator {
     // X-окно фигуры: сама фигура, резервы под артефакты и подписи. Подписи
     // переставляются после пасса, поэтому рамка подписи берётся по ширине
     // текста, а не по текущему `labelPos`, — та же причина, что в
-    // `compactDeadColumns`. D62: всё это — `contentRect.window`.
-    const windowOf = (p) => this.contentRect(p).window;
+    // `compactDeadColumns`. D62/D66: всё это — `footprint.window`.
+    const windowOf = (p) => this.footprint(p).window;
 
     // Ряды собираются по `r`: шлюз (50×50) и задача (100×80) одной ветки стоят в
-    // одном ряду, но их `y` и `contentTop` разные, и по геометрии их не слить.
+    // одном ряду, но их `y` и `footprint.top` разные, и по геометрии их не слить.
     const byLane = new Map();
     for (const lane of process.lanes) byLane.set(lane.id || null, new Map());
     for (const p of params) {
@@ -4395,10 +4390,10 @@ export class BpmnLayoutGenerator {
       row.center = 0;
       row.windows = [];
       for (const p of row.items) {
-        row.top = Math.min(row.top, this.contentTop(p));
+        row.top = Math.min(row.top, this.footprint(p).top);
         row.windows.push(windowOf(p));
         // Центр ФИГУРЫ, а не полосы контента: в сетке все фигуры ряда стоят на
-        // одной оси, а `contentTop`/`contentBottom` включают резерв под чужую
+        // одной оси, а `footprint.top`/`footprint.bottom` включают резерв под чужую
         // подпись — совмещение по ним сдвигало фигуру на высоту чужой подписи.
         row.center += p.y + (p.realH || p.h || 0) / 2;
       }
@@ -4456,7 +4451,7 @@ export class BpmnLayoutGenerator {
           // Сдвиг ОБЩИЙ: иначе освободившееся место не исчезает, а переезжает в
           // низ дорожки и пул сохраняет прежнюю высоту.
           for (const p of params) {
-            if (this.contentTop(p) >= from - 0.5) this.shiftParamY(p, dy);
+            if (this.footprint(p).top >= from - 0.5) this.shiftParamY(p, dy);
           }
           for (const other of rows) {
             if (other.top >= from - 0.5) measure(other);
@@ -4554,7 +4549,7 @@ export class BpmnLayoutGenerator {
     if (region.length < 2) return [];
 
     // Порог «мёртвой полосы» — два отступа. Зазор в один-два отступа схема держит
-    // сама: у фигуры с подписью снизу (`contentBottom` включает её резерв) до
+    // сама: у фигуры с подписью снизу (`footprint.bottom` включает её резерв) до
     // следующего ряда выходит 25 px, и снятие такого зазора до `visualIndent`
     // сдвигало готовые блоки на 7–15 px, ломая принятые эталоны (`bpmn_ide_example`,
     // `bpmn_branches_artifacts`), хотя пустых полос там нет.
@@ -4566,7 +4561,10 @@ export class BpmnLayoutGenerator {
       maxX = Math.max(maxX, p.x + (p.w || 0));
     }
 
-    const intervals = region.map(p => [this.contentTop(p), this.contentBottom(p)]);
+    const intervals = region.map((p) => {
+      const fp = this.footprint(p);
+      return [fp.top, fp.bottom];
+    });
 
     const laneId = (lane && lane.id) || null;
     const laneOfRef = (ref) => {
@@ -4656,8 +4654,8 @@ export class BpmnLayoutGenerator {
   /**
    * Сдвиг фигуры по вертикали вместе с её подписью.
    *
-   * Подпись — отдельное поле (`labelPos`), и без этого сдвига `contentTop` и
-   * `contentBottom` возвращали бы её старую рамку: следующий раунд считал бы
+   * Подпись — отдельное поле (`labelPos`), и без этого сдвига `footprint.top` и
+   * `footprint.bottom` возвращали бы её старую рамку: следующий раунд считал бы
    * фигуру «всё ещё ниже» и не пускал цепочку вверх.
    */
   shiftParamY(p, dy) {
@@ -5005,8 +5003,9 @@ export class BpmnLayoutGenerator {
         const node = p.node;
         if (!node || node.laneId !== lane.id) continue;
         if (p.y === undefined) continue;
-        const t = this.contentTop(p);
-        const b = this.contentBottom(p);
+        const fp = this.footprint(p);
+        const t = fp.top;
+        const b = fp.bottom;
         top = top === null ? t : Math.min(top, t);
         bottom = bottom === null ? b : Math.max(bottom, b);
       }
@@ -5246,8 +5245,9 @@ export class BpmnLayoutGenerator {
           // рамка подписи. Объект данных и комментарий стоят над задачей, подпись
           // события — под кружком; всё это контент, иначе он оказывается в полосе
           // соседней дорожки или на линии-разделителе.
-          const t = this.contentTop(p);
-          const b = this.contentBottom(p);
+          const fp = this.footprint(p);
+          const t = fp.top;
+          const b = fp.bottom;
           top = top === null ? t : Math.min(top, t);
           bottom = bottom === null ? b : Math.max(bottom, b);
         }

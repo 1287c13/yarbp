@@ -271,6 +271,17 @@ INV-4 на HEAD не ловит (проверяет вертикальность
 
 **Стоп-точка.** Не нужна (геометрия не меняется), но отчёт обязателен.
 
+**Статус (D66).** `contentRect` переименован в `footprint` и расширен видами
+`top`/`bottom`, `occupied`, `window`, `intervalsX`, `poolRect`, `bounds`,
+`labelBands` (ленивые — чтобы O(n²)-циклы не верстали текст). На него
+переведены `compactDeadColumns` (node-интервалы целиком), `verticalBlocked`,
+`freeCorridorsByGeometry`, `labelBlocked`, `occupiedRects`, `packLaneRows`
+(`windowOf`), `pullRowsUp`, `updatePool`, `padLaneRows`, `compactLaneGaps`,
+`regionRowGaps`. Удалены `contentTop`, `contentBottom`, `nodeLabelRects`,
+`nodeLabelBands`. Геометрия 1:1: golden 7/7, метрики 0 различий, инварианты
+4 известных / 0 новых. `labelPos` пока остаётся входом `labels` — его снимут
+Ф3/Ф5.
+
 ### Ф2. Клетка `(col, branch)` + `compress(axis)` (D67)
 
 **Цель.** Вернуть гарантию Python: у каждого узла своя клетка; после посадки —
