@@ -1525,8 +1525,7 @@ export class BpmnLayoutGenerator {
       // Сбоку стоящие артефакты (`.положение право/лево`) добавляют поля слева и
       // справа: фигура смещается внутри клетки так, чтобы артефакт встал ровно
       // на `size + gap` от неё (см. `calcElemsCoords`). Подписи ветвей шлюза
-      // занимают правую часть клетки тем же полем.
-      cellW: labelW + sideLeft + sideRight + flowLabelW + boundaryOverhang,
+      // занимают правую часть клетки тем же полем. Полная ширина — `xFootprint`.
       contentLeft: labelPad + sideLeft,
       contentRight: labelPad + sideRight + flowLabelW + boundaryOverhang,
       h: realH + artifactsH + labelsBelow + artifactsBelow,
@@ -1575,12 +1574,27 @@ export class BpmnLayoutGenerator {
   }
 
   /**
+   * D63: X-размер клетки — фигура плюс выносы контента.
+   *
+   * `contentLeft`/`contentRight` уже включают рамку подписи, боковые артефакты,
+   * плашки ветвей шлюза и подпись граничного события. Отдельного `cellW` больше
+   * нет: ширина клетки и позиция фигуры считаются из одного места.
+   */
+  xFootprint(params) {
+    const p = params || {};
+    const left = p.contentLeft || 0;
+    const right = p.contentRight || 0;
+    return { left, right, width: (p.w || 0) + left + right };
+  }
+
+  /**
    * D63: сетка как полосы `Axis`/`Band`.
    *
-   * X: `content`-полоса колонки — максимум резерва клетки (`w`/`cellW`) по всем
-   * её клеткам; между полосами — `channel`. Ширина канала — `columnGap`, но не
-   * меньше плашки подписи потока (`edgeLabelSize + 2*edgeLabelGapX`), поэтому
-   * подпись живёт в промежутке, а не в клетке источника.
+   * X: `content`-полоса колонки — максимум `xFootprint` (фигура плюс выносы
+   * контента) по всем её клеткам; между полосами — `channel`. Ширина канала —
+   * `columnGap`, но не меньше плашки подписи потока
+   * (`edgeLabelSize + 2*edgeLabelGapX`), поэтому подпись живёт в промежутке,
+   * а не в клетке источника.
    * Y: `content`-полоса ряда — максимум footprint'а (`h`) по клеткам ряда;
    * `channel` внутри дорожки — `visualIndent`, между дорожками его расширяет
    * `padLaneRows` до `2*contentPadding`.
@@ -1624,7 +1638,7 @@ export class BpmnLayoutGenerator {
     for (let i = 0; i < maxC; i++) {
       const inCol = paramsList.filter(y => y.c === i + 1);
       if (!inCol.length) continue;
-      const width = Math.max(...inCol.map(x => Math.max(x.w, x.cellW || 0)));
+      const width = Math.max(...inCol.map(x => this.xFootprint(x).width));
       const channel = Math.max(LAYOUT.columnGap, channelNeed.get(i + 1) || 0);
       grid.contentCols[i] = width;
       grid.cols[i] = width + channel;
@@ -2463,11 +2477,10 @@ export class BpmnLayoutGenerator {
       // Поля клетки: рамка подписи и место под артефакты сбоку. Остаток ширины
       // клетки (если сосед по колонке шире) делится поровну — фигура остаётся
       // по центру свободного места.
-      const padLeft  = params.contentLeft || 0;
-      const padRight = params.contentRight || 0;
-      const free = Math.max(0, cellWidth - params.w - padLeft - padRight);
+      const footprint = this.xFootprint(params);
+      const free = Math.max(0, cellWidth - footprint.width);
 
-      params.x = accumulatedWidth + padLeft + free / 2 + subprocessShiftLeft;
+      params.x = accumulatedWidth + footprint.left + free / 2 + subprocessShiftLeft;
       params.y = rowCenter - taskH / 2 + subprocessShiftTop;
     }
   }

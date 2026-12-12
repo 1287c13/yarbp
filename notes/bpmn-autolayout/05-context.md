@@ -67,6 +67,11 @@
   `spreadForFlowLabels` — 6 новых INV-6 (плашки на фигурах), поэтому пасс
   пока несущий: его правило шире «раздвинуть столбцы» и должно переехать в
   footprint подписи (фаза 3). Каналы подпроцессов не включены — отдельный шаг.
+- D63 (третий шаг): `cellW` удалён, X-размер клетки считает `xFootprint`
+  (фигура + `contentLeft` + `contentRight`), позиция фигуры берёт те же поля.
+  Геометрия 1:1, golden 7/7, метрики `--diff` пустые. Проба A12 (фигура в
+  левый край content box без `free/2`) отклонена: golden 3–7, 4 новых INV-17/21
+  в 7.txt — сначала нужны ветка boundary и роутер.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —
