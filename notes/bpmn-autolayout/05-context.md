@@ -61,6 +61,10 @@
 - D63 (первый шаг): `updateGrid` → `buildAxes` (Axis/Band). Формулы 1:1,
   golden 7/7; аудит показал, что `compactDeadColumns` пока несущий — его
   снимет footprint-компрессор, а не ручное удаление.
+- `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
+  golden. Несущие — почти все; кандидаты на удаление (на 1..7 не влияют):
+  `compactLaneGaps`, `keepMessageCorridors`, `clearFrameOverhang`,
+  `separateBoundaryLabelTexts`.
 
 ## С чего начать: фаза 2
 
