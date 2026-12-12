@@ -18,8 +18,9 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 `keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts`
 (D63): golden 7/7, метрики без отличий. `applyLabelReserves` переехал в
 `buildAxes`, конец процесса — в `calcGridStructure` (D63); геометрия 1:1.
-Закрытых пунктов пока нет: пометка «закрыт» ставится только после удаления
-метода.
+Первый `resolveColumnOverlaps` снят (D63): 7.txt +1.5 %, инварианты без новых,
+эталон 7.txt обновлён. Закрыты H-C4 и H-B5; остальные — после удаления
+методов.
 
 ## A. Сетка и резервирование
 
@@ -34,7 +35,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 | H-A7 | `placeDetachedNodes` — спец-ряд для узлов вне потока | 2 | открыт |
 | H-A8 | два пасса «концы вправо» (`col` и `x`); `col` переехал в `calcGridStructure` (D63), `alignEndEventRight` — открыт | 2 | открыт |
 | H-A9 | `packLaneRows` — компенсация H-A2 | 2 | открыт |
-| H-A10 | 4 пасса выравнивания колонок с пересекающимися целями | 2 | открыт |
+| H-A10 | 4 пасса выравнивания колонок с пересекающимися целями; первый вызов `resolveColumnOverlaps` снят (D63) | 2 | открыт |
 | H-A11 | два X-компрессора (`compactDeadColumns` + `optimizeLayout`) | 2 | открыт |
 | H-A12 | `cellW`/`contentLeft`/`contentRight`/`free/2` | 2 | открыт |
 

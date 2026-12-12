@@ -278,8 +278,7 @@ export class BpmnLayoutGenerator {
     this.realignByLogicalColumns(this.repr);
     for (const sp of this.subprocesses) this.realignByLogicalColumns(sp.repr);
 
-    this.resolveColumnOverlaps(this.repr);
-    for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
+    // D63: resolveColumnOverlaps убран — колонки держит optimize/compact.
 
     // Подпись потока должна влезать в промежуток между фигурами: ширина канала
     // уже резервирует плашку (`buildAxes`), а пасс остаётся страховкой для

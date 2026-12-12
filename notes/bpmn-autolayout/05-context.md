@@ -83,6 +83,10 @@
 - D63 (шестой шаг): правило конца процесса переехало из отдельного
   `alignEndEventsToRight` в `calcGridStructure`; вызовы и метод удалены.
   Геометрия 1:1, golden 7/7.
+- D63 (седьмой шаг): первый вызов `resolveColumnOverlaps` удалён; колонки
+  держат `optimizeLayout` + `compactDeadColumns`. Меняется только 7.txt:
+  ширина 2277.75 → 2313.5 (+1.5 %), правый край +35.75; инварианты 4 известных /
+  0 новых, эталон 7.txt обновлён с приёмкой.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —
