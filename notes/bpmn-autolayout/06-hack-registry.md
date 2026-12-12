@@ -14,7 +14,9 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 снимет footprint-компрессор. `spreadForFlowLabels` тоже пока несущий: при
 канале под плашку без пасса 6 новых INV-6, правило шире ширины канала.
 `cellW` заменён на `xFootprint` (фигура + выносы), геометрия 1:1; проба A12
-(без `free/2`) отклонена — 3–7.txt и 4 новых INV-17/21.
+(без `free/2`) отклонена — 3–7.txt и 4 новых INV-17/21. Удалены
+`keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts`
+(D63): golden 7/7, метрики без отличий.
 Закрытых пунктов пока нет: пометка «закрыт» ставится только после удаления
 метода.
 
@@ -58,7 +60,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 | H-C1 | абсолютные координаты детей + `origin*`/`shift*` | 6 | открыт |
 | H-C2 | `fitSubprocessFrame` — рамка только растёт | 6 | открыт |
 | H-C3 | `clearFrameColumns` — двойной порог `x`/`col` | 6 | открыт |
-| H-C4 | `clearFrameOverhang` + защёлка `frameOverhangDone` | 6 | открыт |
+| H-C4 | `clearFrameOverhang` + защёлка `frameOverhangDone` | 6 | закрыт (D63) |
 
 ## D. Дорожки и Y
 

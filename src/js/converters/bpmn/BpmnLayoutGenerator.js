@@ -88,8 +88,6 @@ export class BpmnLayoutGenerator {
     // Полосы глубины, добавленные веткам, чью фигуру перечёркивала вертикаль
     // трассы (см. `reserveCrossedBands`): ключ `<контейнер>:<номер ветки>`.
     this.branchSlotShift = new Map();
-    // Рамки, уже отодвинувшие правую часть (`clearFrameOverhang`).
-    this.frameOverhangDone = new Set();
   }
 
   generate() {
@@ -107,8 +105,7 @@ export class BpmnLayoutGenerator {
    * Колонка задачи своя на этапе раскладки, поэтому коридор свободен по
    * построению; постпроцессинг обязан считать его препятствием — для этого
    * коридор попадает в виртуальные точки (`getVirtualWaypoints`) и в интервалы
-   * сжатия (`compactDeadColumns`), а фигуры под ним отводятся
-   * (`keepMessageCorridors`).
+   * сжатия (`compactDeadColumns`).
    */
   collectMessageCorridors() {
     this.messageCorridors = new Map();
@@ -221,7 +218,6 @@ export class BpmnLayoutGenerator {
     this.artifactsSideTask  = new Map();
 
     this.collectNodes(process.flowNodes, process);
-    this.frameOverhangDone = new Set();
     this.collectLaneIndexes(process);
     this.repr = this.buildRepr(process.flowNodes, process.sequenceFlows);
     this.collectSubprocesses(process.flowNodes, process);
@@ -370,9 +366,7 @@ export class BpmnLayoutGenerator {
     this.alignEndEventRight(null, this.repr);
     for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
 
-    // D28: коридор сообщения свободен — перекрывающие его фигуры отводятся
-    // вправо вместе со всей правой частью.
-    this.keepMessageCorridors();
+    // D63: коридор сообщения — часть сетки (`channel`), отдельный пасс не нужен.
 
     // Подписи потоков пересчитываются ДО финального сжатия: после сведения
     // ветвей старые `labelBox` стоят в уже пустой полосе и не дают её убрать
@@ -381,12 +375,11 @@ export class BpmnLayoutGenerator {
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
     // Полосы считаются по **свежим** подписям, как и плашки потоков выше.
-    // `pullNodesLeft`/`alignEndEventRight`/`keepMessageCorridors` двигают фигуры
-    // уже после последнего `attachNodeLabels`, и `labelPos` остаётся на старом
-    // месте. Оторванная подпись попадает в пустую полосу и делит её на две:
-    // сдвиг правой части считается по каждой половине отдельно и недожимает
-    // до `columnGap` (`bpmn_packed_lane_rows`: 59 px вместо 24, проверка №11 —
-    // «мёртвая полоса»).
+    // Пассы, двигающие фигуры после последнего `attachNodeLabels`, оставляют
+    // `labelPos` на старом месте. Оторванная подпись попадает в пустую полосу и
+    // делит её на две: сдвиг правой части считается по каждой половине отдельно
+    // и недожимает до `columnGap` (`bpmn_packed_lane_rows`: 59 px вместо 24,
+    // проверка №11 — «мёртвая полоса»).
     this.attachNodeLabels(this.repr);
     for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
 
@@ -501,35 +494,9 @@ export class BpmnLayoutGenerator {
       if (this.labelsSignature() === before) break;
     }
 
-    // Рамка подпроцесса обязана владеть колонкой целиком: содержимое — внутри,
-    // сосед — справа. Поздние проходы двигают фигуры, а рамка остаётся прежней,
-    // и соседняя задача может сесть на её правый край. `clearFrameOverhang`
-    // отодвигает такую фигуру вправо вместе с правой частью; трассы
-    // пересчитываются здесь же, иначе сдвиг остаётся без линий.
-    if (this.clearFrameOverhang()) {
-      this.attachBoundaryParams(this.repr);
-      for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
-      this.attachNodeLabels(this.repr);
-      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
-      this.calcEdges(this.repr);
-      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
-    }
-
-    // Подпись граничного события и подпись соседа — не текст на тексте
-    // (см. `separateBoundaryLabelTexts`). Проход последний: только здесь
-    // геометрия окончательная, а сдвиг снова пересчитывает трассы и подписи.
-    let separated = this.separateBoundaryLabelTexts(this.repr);
-    for (const sp of this.subprocesses) {
-      if (this.separateBoundaryLabelTexts(sp.repr)) separated = true;
-    }
-    if (separated) {
-      this.attachBoundaryParams(this.repr);
-      for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
-      this.attachNodeLabels(this.repr);
-      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
-      this.calcEdges(this.repr);
-      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
-    }
+    // D63: рамка подпроцесса — derived-контейнер, подпись граничного события —
+    // правый вынос footprint'а владельца. Отдельные пассы для этих двух правил
+    // удалены: сосед не может сесть на рамку/подпись по построению.
 
     // Цикл выше заканчивается ПОСЛЕ `calcEdges`: последняя трасса могла пройти
     // мимо подписи граничного события, которую выбрали по предыдущей
@@ -2017,64 +1984,6 @@ export class BpmnLayoutGenerator {
     // остаётся выбранной по устаревшей геометрии, а новая вертикаль ложится
     // на текст.
     this.attachBoundaryLabels(repr);
-  }
-
-
-  /**
-   * Подпись граничного события и подпись соседа — развести тексты.
-   *
-   * Подпись граничного события стоит СПРАВА от кружка и входит в ширину клетки
-   * владельца (`boundaryLabelWidth` → `contentRight`), а `clearBoundaryLabelColumns`
-   * отодвигает правого соседа по его ФИГУРЕ. Но подпись соседа шире фигуры
-   * (ромб 50 против текста 86, кружок 36 против 90) и свисает навстречу: в
-   * `7.txt` «Согласовано?» (809..895 × 423..440) ложилось на «Ответа нет два
-   * дня» (802.5..870.5 × 413..443) — ромб стоял за зазором, а его текст нет.
-   *
-   * Проход идёт в КОНЦЕ раскладки: до этого места фигуры ещё едут
-   * (`compactDeadColumns`, `keepMessageCorridors`, `clearFrameColumns`), и
-   * решение по недоехавшей геометрии либо сдвигало схему там, где подписи в
-   * итоге расходятся (`4.txt`, `6.txt`), либо молчало там, где наезжают.
-   * Полоса соседа берётся по ГЕОМЕТРИИ (`nodeLabelBands`), а не по `labelPos`:
-   * посадка шлюза (над/под) выбирается по трассам и здесь ещё не закреплена.
-   *
-   * Возвращает `true`, если что-то сдвинулось — трассы и подписи надо пересчитать.
-   */
-  separateBoundaryLabelTexts(repr) {
-    let changed = false;
-
-    for (const [id, elem] of repr) {
-      if (elem.tag !== 'boundaryEvent') continue;
-      if (!elem.node || !elem.node.name) continue;
-      const p = this.elemParams.get(id);
-      if (!p || p.x === undefined) continue;
-      const label = this.placeBoundaryLabel(id, elem, p);
-
-      let need = 0;
-      for (const other of this.elemParams.values()) {
-        if (!other.id || other.spec || other.x === undefined) continue;
-        if ((other.p || null) !== (p.p || null)) continue;
-        if (other.id === id) continue;
-        for (const band of this.nodeLabelBands(other)) {
-          if (!this.labelsOverlap(label, band)) continue;
-          need = Math.max(need, label.x + label.width + LAYOUT.visualIndent - band.x);
-        }
-      }
-      if (need <= 0.5) continue;
-
-      // Двигается сосед и вся правая часть — как в `clearBoundaryLabelColumns`.
-      const moving = [];
-      for (const other of this.elemParams.values()) {
-        if (!other.id || other.spec || other.x === undefined) continue;
-        if ((other.p || null) !== (p.p || null)) continue;
-        if (other.id === id) continue;
-        if (other.x + (other.w || 0) <= label.x + 0.5) continue;
-        moving.push(other);
-      }
-      this.shiftSuffixX(moving, need);
-      changed = true;
-    }
-
-    return changed;
   }
 
 
@@ -3778,82 +3687,6 @@ export class BpmnLayoutGenerator {
 
     return changed;
   }
-  clearFrameOverhang() {
-    const gap = LAYOUT.columnGap;
-    const reprs = [this.repr, ...this.subprocesses.map(sp => sp.repr)];
-
-    for (const repr of reprs) {
-      for (const [frameId, elem] of repr) {
-        if (!elem.node || !isSubProcessTag(elem.node.tag)) continue;
-        if (elem.node.isExpanded === false) continue;   // свёрнутый — обычная фигура
-        // Рамка обрабатывается один раз за раскладку: после сдвига правой части
-        // она уже не «висит» ни на кого, а повторный заход только разносит схему.
-        if (this.frameOverhangDone.has(frameId)) continue;
-        const frame = this.elemParams.get(frameId);
-        if (!frame || frame.x === undefined) continue;
-
-        const frameRight = frame.x + (frame.w || 0);
-        const frameBottom = frame.y + (frame.realH || frame.h || 0);
-        const owner = frame.p || null;
-
-        // Ветка граничного события ЭТОЙ рамки: её цель не должна уходить под
-        // правый край владельца. Только эти фигуры и двигаются — иначе проход
-        // трогает соседей, которые просто попали в полосу широкой рамки
-        // (`bpmn_ide_example`, `bpmn_packed_lane_rows`).
-        const boundaries = new Set();
-        for (const [id, e] of repr) {
-          if (e.tag !== 'boundaryEvent') continue;
-          if (e.node && e.node.attachedToRef === frameId) boundaries.add(id);
-        }
-        const branchTargets = new Set();
-        for (const [id, e] of repr) {
-          if (e.tag !== 'sequenceFlow') continue;
-          if (!boundaries.has(e.sourceRef)) continue;
-          branchTargets.add(e.targetRef);
-        }
-        if (!branchTargets.size) continue;
-
-        // Фигуры соседних рядов, попавшие в полосу рамки по X и не попавшие в
-        // неё по Y: по вертикали они свободны, по горизонтали — «под рамкой».
-        const overhang = [];
-        for (const p of this.elemParams.values()) {
-          if (!p.id || p.spec || p.x === undefined) continue;
-          if (p.id === frameId) continue;
-          if ((p.p || null) !== owner) continue;         // содержимое рамки не трогаем
-          if (!branchTargets.has(p.id)) continue;        // только цель ветки кружка
-          if (p.node && (p.node.tag === 'boundaryEvent' || isSubProcessTag(p.node.tag))) continue;
-          if (p.x <= frame.x + 0.5 || p.x >= frameRight - 0.5) continue;
-          // Только правая половина рамки: фигура в левой половине — это сосед
-          // по ряду, а не «повисшая» под правым краем.
-          if (p.x + (p.w || 0) / 2 <= frame.x + (frame.w || 0) / 2) continue;
-          if (p.y < frameBottom - 0.5 && p.y + (p.h || 0) > frame.y + 0.5) continue;
-          overhang.push(p);
-        }
-        if (!overhang.length) continue;
-
-        // Сдвиг ОДИН на всю правую часть: величина — по самой левой из висящих
-        // фигур. Поштучный сдвиг (каждой на свой `dx`) разносит фигуры друг
-        // относительно друга и на следующем проходе даёт новый «висящий» край.
-        const left = Math.min(...overhang.map(p => p.x));
-        const dx = frameRight + gap - left;
-        if (dx < 0.5) continue;
-
-        const limit = left - 0.5;
-        for (const other of this.elemParams.values()) {
-          if (!other.id || other.spec || other.x === undefined) continue;
-          if ((other.p || null) !== owner) continue;
-          // Рамку не двигаем: она растянута по своему контенту, а сдвиг утащил
-          // бы её вместе с чужими фигурами и запустил каскад.
-          if (other.node && isSubProcessTag(other.node.tag)) continue;
-          if (other.x >= limit) other.x += dx;
-        }
-        this.frameOverhangDone.add(frameId);
-        return true;      // одна рамка за вызов, остальные — следующим проходом
-      }
-    }
-
-    return false;
-  }
 
 
   compactDeadColumns() {
@@ -4513,41 +4346,6 @@ export class BpmnLayoutGenerator {
     }
 
     return changed;
-  }
-
-
-  /**
-   * Коридор сообщения свободен по всей высоте пула.
-   *
-   * Линия сообщения идёт по центру колонки источника — колонка у задачи своя
-   * (свойство раскладки), поэтому вертикаль не должна пересекать фигуры. Фигуры,
-   * которые её перекрывают, сдвигаются вправо **вместе со всей правой частью**:
-   * относительное положение столбцов сохраняется (иначе соседние дорожки
-   * разъезжаются на полширины и проверка №12 видит «лесенку»).
-   */
-  keepMessageCorridors() {
-    const corridors = this.messageCorridorsFor(null);
-    if (!corridors.length) return;
-
-    const params = [...this.elemParams.values()].filter(
-      p => p.id && !p.p && !p.spec && p.x !== undefined && p.y !== undefined);
-
-    for (const corridor of corridors) {
-      let need = 0;
-      let leftMost = Infinity;
-      for (const p of params) {
-        const realH = p.realH || p.h || 0;
-        if (p.x + (p.w || 0) <= corridor.x + 0.5) continue;      // целиком левее
-        if (corridor.dir === 'down' && p.y < corridor.sourceBottom - 0.5) continue;
-        if (corridor.dir === 'up' && p.y + realH > corridor.sourceTop + 0.5) continue;
-        if (p.x >= corridor.x - 0.5) continue;                   // целиком правее
-        // Перекрывает коридор: нужен сдвиг и запоминаем, откуда двигать.
-        need = Math.max(need, corridor.x + LAYOUT.visualIndent - p.x);
-        leftMost = Math.min(leftMost, p.x);
-      }
-      if (need <= 0.5) continue;
-      this.shiftSuffixX(params.filter(p => p.x >= leftMost - 0.5), need);
-    }
   }
 
 

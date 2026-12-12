@@ -72,6 +72,11 @@
   Геометрия 1:1, golden 7/7, метрики `--diff` пустые. Проба A12 (фигура в
   левый край content box без `free/2`) отклонена: golden 3–7, 4 новых INV-17/21
   в 7.txt — сначала нужны ветка boundary и роутер.
+- D63 (четвёртый шаг): удалены три пасса-кандидата `keepMessageCorridors`,
+  `clearFrameOverhang`, `separateBoundaryLabelTexts` вместе с полем
+  `frameOverhangDone`. Коридор сообщения остаётся в `channel`, рамка — derived,
+  подпись boundary — правый вынос footprint'а. Golden 7/7, инварианты
+  4 известных / 0 новых, метрики без отличий.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —

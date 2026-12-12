@@ -401,13 +401,12 @@ XML (bpmn:, bpmndi:, dc:, di:)
 | 17 | `pullNodesLeft` | X |
 | 18 | `spreadEventLabelsFromStrokes` | X |
 | 19 | `alignEndEventRight` | X |
-| 20 | `keepMessageCorridors` | X |
-| 21 | `compactDeadColumns` (повтор) | X |
-| 22 | `compactLaneGaps` — зазор между дорожками → `2*contentPadding` | **Y, дорожки** |
-| 23 | `alignVisualColumns` (финал) | X |
-| 24 | `clearBoundaryLabelColumns`, `clearBoundaryPinIndent` | X |
-| 25 | `attachBoundaryParams`, `attachNodeLabels` | Y |
-| 26 | `syncSubprocessContents` → `fitSubprocessFrame` | обе |
+| 20 | `compactDeadColumns` (повтор) | X |
+| 21 | `compactLaneGaps` — зазор между дорожками → `2*contentPadding` | **Y, дорожки** |
+| 22 | `alignVisualColumns` (финал) | X |
+| 23 | `clearBoundaryLabelColumns`, `clearBoundaryPinIndent` | X |
+| 24 | `attachBoundaryParams`, `attachNodeLabels` | Y |
+| 25 | `syncSubprocessContents` → `fitSubprocessFrame` | обе |
 | 27 | `calcEdges` | — |
 | 28 | цикл «подпись ↔ трасса» до устойчивости (до 4 проходов, `labelsSignature`) | X |
 | 29 | `attachBoundaryLabels` | Y |
@@ -650,7 +649,6 @@ XML эталонов или `--fresh`); метрики и сравнение «�
 | `syncSubprocessContents` | переносит содержимое за рамкой + пересчёт трасс |
 | `fitSubprocessFrame` | рамка подпроцесса — **только растёт** |
 | `pullRowsUp` + `routesLostShape` | вертикальная компрессия с проверкой трасс |
-| `clearFrameOverhang` | узкий проход: цель ветки boundary-рамки уводится из-под рамки |
 | `clearBoundaryPinIndent` | штырёк ветки граничного события — не короче `columnGap` |
 | `clearBoundaryLabelColumns` | правый сосед отодвигается под подпись граничного события; кружки перепривязываются, подпись меряется от текущих `params` (D60) |
 | `scanMessageCorridors` | полоса глубины ветке, чью фигуру перечёркивает вертикаль связи (D56) |
@@ -1153,7 +1151,7 @@ python tests/run_all.py lint
 | Инвариант | Кто держит | Чем проверяется |
 |---|---|---|
 | Фигуры одного контейнера не накладываются | `calcElemsCoords` + `resolveColumnOverlaps` | `dc:Bounds` в `--dump`: ручное пересечение прямоугольников |
-| Каждая фигура в СВОЕЙ полосе | `buildAxes` (`grid.cols` = content + `channel`), `clearFrameColumns`, `clearFrameOverhang` | полосы дорожек и колонок в `--dump`: пустых полос шире `columnGap` нет |
+| Каждая фигура в СВОЕЙ полосе | `buildAxes` (`grid.cols` = content + `channel`), `clearFrameColumns` | полосы дорожек и колонок в `--dump`: пустых полос шире `columnGap` нет |
 | Трасса не пересекает фигуру | выбор формы маршрута в `calcEdges` + `reserveCrossedBands` | сегменты `di:waypoint` против `dc:Bounds` |
 | Вертикальная компрессия не меняет геометрию трасс | `pullRowsUp` + `routesLostShape` | `waypoints.length` до/после |
 | Ветка граничного события выходит по нормали | `attachBoundaryParams` + `calcEdges` | первые две точки потока |
@@ -1166,10 +1164,10 @@ python tests/run_all.py lint
 * **Рамка подпроцесса — не «фигура», а контейнер.** Её правый край задаёт
   колонку: `fitSubprocessFrame` растит рамку ПОЗЖЕ сжатия, поэтому содержимое
   может оказаться вне рамки, а соседняя колонка — читаться как её содержимое.
-  Правку делает узкий проход `clearFrameOverhang`: двигается только цель ветки
-  граничного события этой рамки (по X внутри полосы, по Y — вне её), и вся
-  правая часть на ОДНУ величину. Широкое условие («любая фигура в полосе
-  рамки») утаскивает соседей и на эталонных кейсах разъезжается пул.
+  В D63 узкий `clearFrameOverhang` удалён: на 1..7 он не влиял, а рамка должна
+  оставаться derived от контента. Если появится кейс с целью ветки под правым
+  краем рамки — это сигнал, что `fitSubprocessFrame` растит рамку после
+  координат; чинить нужно derived-размер, а не возвращать пасс.
 * **Кружок граничного события считается от размеров рамки.** После
   `syncSubprocessContents` (рамка растянулась) нужен повторный
   `attachBoundaryParams` ДО `calcEdges`: иначе трасса начинается в пустом месте
@@ -1243,7 +1241,7 @@ python tests/run_all.py                                          # осталь�
 | D60 | **`clearBoundaryLabelColumns` меряет по ФАКТИЧЕСКОМУ кружку.** Проход перепривязывает кружки (`attachBoundaryParams`) и подпись считает от текущих `params`, а не от `node.labelPos`: `pullNodesLeft`/`compactDeadColumns`/`alignVisualColumns` двигали фигуру, подпись граничного события переставляется только в конце, и дефицит снимался по призраку. В 7.txt `BoundaryEvent_1` держал 144 px лишнего сдвига — колонка «Согласовать заявку» стояла на 203 px от «Заполнить заявку» вместо `columnGap` |
 | D61 | **Инвариантная приёмка раскладки.** `tools/bpmn_invariants.py` проверяет №1–21 из §4.5 (каждая — функция `INV-<n>`), `tools/bpmn_metrics.py` считает площадь пула, waypoints, минимальный зазор фигур и пары «сегмент × фигура», `--diff` сравнивает снимки. Baseline — `notes/bpmn-autolayout/baseline/`; известные нарушения — с датой и причиной |
 | D62 | **Одна модель измерения.** `contentRect(params)` — единственный ответ «сколько занимает узел»: фигура, поставленная подпись, резервы артефактов, `top`/`bottom`/`occupied`/`window`/`bands`. На него переведены `contentTop`, `contentBottom`, `occupiedRects`, `windowOf`, `nodeLabelBands`; формулы сохранены один в один, геометрия 1..7 не изменилась (метрики `--diff` пустые). `labelPos`/`bounds` остаются выходом; полный отказ от `labelPos` — фаза 3 |
-| D63 | **Сетка через Axis/Band.** `updateGrid` → `buildAxes`: X content-полоса = `max(w, cellW) + columnGap`, Y = `max(h) + visualIndent`; формулы сохранены 1:1, golden 7/7, метрики `--diff` пустые. Аудит удаления: `compactDeadColumns` пока несущий (без него 4.txt/5.txt разъезжаются) — его заменит footprint-компрессор, а не ручное снятие. Второй шаг: `content`/`channel` разделены (`grid.contentCols`, `bandStartX/bandWidth`), канал резервирует плашку потока; геометрия 1:1. `cellW` убран: X-размер клетки считает `xFootprint` (фигура + выносы), позиция — из того же места; golden 7/7, метрики пустые. Без `spreadForFlowLabels` — 6 новых INV-6 (плашки на фигурах), поэтому пасс пока несущий; каналы подпроцессов и фактический интервал контента — следующие шаги. Пост-пассы снимаются коммитами D63 |
+| D63 | **Сетка через Axis/Band.** `updateGrid` → `buildAxes`: X content-полоса = `max(w, cellW) + columnGap`, Y = `max(h) + visualIndent`; формулы сохранены 1:1, golden 7/7, метрики `--diff` пустые. Аудит удаления: `compactDeadColumns` пока несущий (без него 4.txt/5.txt разъезжаются) — его заменит footprint-компрессор, а не ручное снятие. Второй шаг: `content`/`channel` разделены (`grid.contentCols`, `bandStartX/bandWidth`), канал резервирует плашку потока; геометрия 1:1. `cellW` убран: X-размер клетки считает `xFootprint` (фигура + выносы), позиция — из того же места; golden 7/7, метрики пустые. Удалены `keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts` (D63) — golden 7/7, инварианты без новых. Без `spreadForFlowLabels` — 6 новых INV-6 (плашки на фигурах), поэтому пасс пока несущий; каналы подпроцессов и фактический интервал контента — следующие шаги. Пост-пассы снимаются коммитами D63 |
 
 ### 8.2. Текущее состояние базы (важно!)
 

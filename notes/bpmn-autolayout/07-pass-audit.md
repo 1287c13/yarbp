@@ -28,10 +28,10 @@
 | `spreadForFlowLabels` | несущий | 1, 3, 6, 7 |
 | `spreadForEventLabels` | несущий | 1, 2, 4, 6, 7 |
 | `spreadEventLabelsFromStrokes` | несущий | 7 |
-| `keepMessageCorridors` | **кандидат** | — (7/7) |
+| `keepMessageCorridors` | **удалён (D63)** | — (7/7) |
 | `clearFrameColumns` | несущий | 4, 7 |
-| `clearFrameOverhang` | **кандидат** | — (7/7) |
-| `separateBoundaryLabelTexts` | **кандидат** | — (7/7) |
+| `clearFrameOverhang` | **удалён (D63)** | — (7/7) |
+| `separateBoundaryLabelTexts` | **удалён (D63)** | — (7/7) |
 
 ## Что это значит
 
@@ -53,9 +53,9 @@
    `clearFrameOverhang`. Замена — подпись как элемент стека footprint'а,
    `channel` под плашку, `pin` и правый вынос подписи boundary.
 5. **Кандидаты** (`compactLaneGaps`, `keepMessageCorridors`,
-   `clearFrameOverhang`, `separateBoundaryLabelTexts`) на 1..7 не влияют, но
-   это не доказательство ненужности: перед удалением нужен отдельный
-   кейс-репро или приёмка, что правило переехало в модель.
+   `clearFrameOverhang`, `separateBoundaryLabelTexts`) на 1..7 не влияют. Три
+   из них удалены в D63: golden 7/7, инварианты 4 известных / 0 новых, метрики
+   без отличий. `compactLaneGaps` оставлен — его зовёт `pullRowsUp`.
 
 ## Следующий шаг
 
