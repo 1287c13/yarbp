@@ -1286,7 +1286,7 @@ export class BpmnLayoutGenerator {
         if (elem.tag === 'boundaryEvent') continue;
         paramsList.push(this.calcElementGridParams(elem, sp.lane, sp.id));
       }
-      this.updateGrid(sp.grid, paramsList);
+      this.buildAxes(sp.grid, paramsList);
       // Сверху — пустой ряд-поле рамки. Снизу пустого ряда нет: каждая клетка
       // уже держит `visualIndent` ПОД фигурой (`calcElemsCoords`), поэтому
       // нижний пустой ряд считал тот же отступ второй раз — рамка выходила на
@@ -1328,7 +1328,7 @@ export class BpmnLayoutGenerator {
       paramsList.push(this.calcElementGridParams(elem, lane));
     }
 
-    this.updateGrid(this.grid, paramsList);
+    this.buildAxes(this.grid, paramsList);
 
     // Подписи потоков и шлюзов живут в полосе ряда: без резерва плашка
     // уезжает в соседний ряд или за верхнюю границу пула.
@@ -1378,7 +1378,7 @@ export class BpmnLayoutGenerator {
       changed = true;
     }
 
-    if (changed) this.updateGrid(this.grid, paramsList);
+    if (changed) this.buildAxes(this.grid, paramsList);
     return changed;
   }
 
@@ -1580,7 +1580,19 @@ export class BpmnLayoutGenerator {
     return eventLabelSize(elem.name).height + LAYOUT.eventLabelGap;
   }
 
-  updateGrid(grid, paramsList) {
+  /**
+   * D63: сетка как полосы `Axis`/`Band`.
+   *
+   * X: `content`-полоса колонки — максимум footprint'а (`w`/`cellW`) по всем
+   * её клеткам; между полосами — `channel` шириной `columnGap`.
+   * Y: `content`-полоса ряда — максимум footprint'а (`h`) по клеткам ряда;
+   * `channel` внутри дорожки — `visualIndent`, между дорожками его расширяет
+   * `padLaneRows` до `2*contentPadding`.
+   *
+   * Пока формулы повторяют прежний `updateGrid` один в один: следующий шаг
+   * снимает пост-пассы, которые компенсировали ручные размеры.
+   */
+  buildAxes(grid, paramsList) {
     for (const p of paramsList) this.elemParams.set(p.id, p);
 
     if (!paramsList.length) {
@@ -1608,11 +1620,7 @@ export class BpmnLayoutGenerator {
     // горизонтального `columnGap`: между рядами внутри дорожки и так нет
     // ничего, кроме стрелки, а схема становится заметно компактнее. Внутри
     // подпроцесса зазор тот же: рамка (`fitSubprocessFrame`) считается по сумме
-    // рядов, поэтому шаг и высота рамки сжимаются вместе. Пока внутри стояло
-    // `2 * visualIndent`, подпроцесс `bpmn_travel_booking` был на 72 px выше
-    // ручного эталона: три задачи шли с шагом 116 px вместо 96.
-    // Отступы до границ дорожек (`contentPadding`) не меняются — они
-    // считаются по контенту, а не по полосам рядов.
+    // рядов, поэтому шаг и высота рамки сжимаются вместе.
     const rowPad = LAYOUT.visualIndent;
     for (let i = 0; i < grid.rows.length; i++) {
       const inRow = paramsList.filter(y => y.r === i + 1);
