@@ -20,8 +20,9 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 `buildAxes`, конец процесса — в `calcGridStructure` (D63); геометрия 1:1.
 Первый `resolveColumnOverlaps` снят (D63): 7.txt +1.5 %, инварианты без новых,
 эталон 7.txt обновлён. Первый `alignVisualColumns` снят (D63): 4/6/7
-+0.4/+0.2/+1.9 %, эталоны обновлены. Закрыты H-C4 и H-B5; остальные — после
-удаления методов.
++0.4/+0.2/+1.9 %, эталоны обновлены. Финальный вызов и метод
+`alignVisualColumns` удалены (D63): 4/6/7 +0.4/+0.2/−0.3 %, эталоны обновлены.
+Закрыты H-C4 и H-B5; остальные — после удаления методов.
 
 ## A. Сетка и резервирование
 
@@ -36,7 +37,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 | H-A7 | `placeDetachedNodes` — спец-ряд для узлов вне потока | 2 | открыт |
 | H-A8 | два пасса «концы вправо» (`col` и `x`); `col` переехал в `calcGridStructure` (D63), `alignEndEventRight` — открыт | 2 | открыт |
 | H-A9 | `packLaneRows` — компенсация H-A2 | 2 | открыт |
-| H-A10 | 4 пасса выравнивания колонок; первые вызовы `resolveColumnOverlaps` и `alignVisualColumns` сняты (D63) | 2 | открыт |
+| H-A10 | 4 пасса выравнивания колонок; первый `resolveColumnOverlaps` снят, `alignVisualColumns` удалён (D63) | 2 | открыт |
 | H-A11 | два X-компрессора (`compactDeadColumns` + `optimizeLayout`) | 2 | открыт |
 | H-A12 | `cellW`/`contentLeft`/`contentRight`/`free/2` | 2 | открыт |
 
