@@ -102,8 +102,6 @@
 - D63 (двенадцатый шаг): `spreadForEventLabels` удалён. 1.txt −1.7 %, 2.txt
   −0.3 %, 6.txt −0.6 %, 7.txt −1.2 %, 4.txt +0.9 %; инварианты 4 известных /
   0 новых; эталоны 1/2/4/6/7 обновлены.
-- D63 (тринадцатый шаг): `clearFrameColumns` удалён. 4.txt −3.0 %, 7.txt −1.2 %;
-  инварианты 4 известных / 0 новых; эталон 4.txt обновлён.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —
