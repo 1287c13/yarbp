@@ -58,6 +58,9 @@
 - Фаза 1 (D62): `contentRect` — единственная модель измерения;
   `contentTop`, `contentBottom`, `occupiedRects`, `windowOf`, `nodeLabelBands`
   переведены на неё. Геометрия не изменилась: 7 из 7, `--diff` метрик пуст.
+- D63 (первый шаг): `updateGrid` → `buildAxes` (Axis/Band). Формулы 1:1,
+  golden 7/7; аудит показал, что `compactDeadColumns` пока несущий — его
+  снимет footprint-компрессор, а не ручное удаление.
 
 ## С чего начать: фаза 2
 
