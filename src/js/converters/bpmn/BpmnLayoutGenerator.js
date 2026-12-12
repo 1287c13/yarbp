@@ -321,16 +321,12 @@ export class BpmnLayoutGenerator {
     // ветку назад к общей колонке, съедая промежуток, который
     // `spreadForFlowLabels` держит под подпись потока.
 
-    // D63: первый alignVisualColumns снят; финальный ниже остаётся.
-
-    this.resolveColumnOverlaps(this.repr);
-    for (const sp of this.subprocesses) this.resolveColumnOverlaps(sp.repr);
+    // D63: alignVisualColumns удалён; resolveColumnOverlaps снят — колонки
+    // держат optimizeLayout/compactDeadColumns, фигуры — свои c.
 
     // D25: подтягивание узлов влево к своим предшественникам (см. `pullNodesLeft`).
     // Колонки общие на все дорожки, поэтому широкая фигура одной дорожки уводит
-    // следующую колонку и там, где в другой дорожке пусто. Пасс идёт ПОСЛЕ
-    // `resolveColumnOverlaps`: тот снова сводит колонку к общему левому краю и
-    // отменил бы подтягивание (а заодно вытолкнул соседнюю дорожку вправо).
+    // следующую колонку и там, где в другой дорожке пусто.
     this.pullNodesLeft(null, this.repr);
     for (const sp of this.subprocesses) this.pullNodesLeft(sp.id, sp.repr);
 
@@ -5132,62 +5128,6 @@ export class BpmnLayoutGenerator {
     return moved;
   }
 
-
-
-  /**
-   * Колонки раздвигаются, если их фигуры **делят высоту** и левый край следующей
-   * ближе `prevRight + columnGap`.
-   *
-   * Двигается вся группа фигур колонки целиком, поэтому относительное положение
-   * внутри колонки не меняется — общий левый край содержимого сохраняется.
-   *
-   * Перекрытие колонок по X разрешено там, где фигуры разнесены по высоте: они
-   * стоят в разных дорожках (или разных рядах) и столкнуться не могут. Пока
-   * колонки раздвигались независимо от дорожки, широкая фигура одной дорожки
-   * (подпроцесс «Забронировать поездку», 540 px) отодвигала колонку целиком,
-   * даже если в соседней дорожке под ней пусто: правая часть схемы не могла
-   * «провалиться» влево, и стрелка от подпроцесса шла по пустому коридору.
-   */
-  resolveColumnOverlaps(repr) {
-    const byCol = new Map();
-
-    for (const [id, elem] of repr) {
-      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
-      if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
-      if (elem.tag === 'boundaryEvent') continue;
-      if (elem.col === undefined) continue;
-
-      const p = this.elemParams.get(id);
-      if (!p || p.x === undefined) continue;
-
-      if (!byCol.has(elem.col)) byCol.set(elem.col, []);
-      byCol.get(elem.col).push(p);
-    }
-
-    const sortedCols = [...byCol.keys()].sort((a, b) => a - b);
-    const placed = [];
-
-    for (const col of sortedCols) {
-      const elems = byCol.get(col);
-
-      let dx = 0;
-      for (const e of elems) {
-        const eBottom = (e.y || 0) + (e.realH || e.h || 0);
-        for (const prev of placed) {
-          const overlapY = Math.min(eBottom, (prev.y || 0) + (prev.realH || prev.h || 0)) -
-            Math.max(e.y || 0, prev.y || 0);
-          // Касание по высоте не в счёт: фигуры соседних рядов делят только
-          // разделитель, а не полосу.
-          if (overlapY <= 1) continue;
-          dx = Math.max(dx, prev.x + (prev.w || 0) + LAYOUT.columnGap - e.x);
-        }
-      }
-      if (dx > 0) {
-        for (const e of elems) e.x += dx;
-      }
-      placed.push(...elems);
-    }
-  }
 
 
   /**

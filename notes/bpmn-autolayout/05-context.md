@@ -90,6 +90,9 @@
 - D63 (восьмой шаг): первый, затем финальный `alignVisualColumns` сняты, метод
   удалён. Площади: 4.txt +0.4 %, 6.txt +0.2 %, 7.txt −0.3 %; инварианты
   4 известных / 0 новых. Эталоны 4/6/7 обновлены.
+- D63 (девятый шаг): второй `resolveColumnOverlaps` снят, метод удалён —
+  геометрия не изменилась (golden 7/7, метрики те же). Инвариант наложений
+  держат `calcElemsCoords` и `compactDeadColumns`.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —

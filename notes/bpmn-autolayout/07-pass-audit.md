@@ -20,7 +20,7 @@
 | `realignByLogicalColumns` | несущий | 3–7 |
 | `alignVisualColumns` | **удалён (D63)**: оба вызова и метод | — (7/7) |
 | `pullNodesLeft` | несущий | 3, 5, 7 |
-| `resolveColumnOverlaps` | первый вызов удалён (D63), второй остаётся | 7 |
+| `resolveColumnOverlaps` | **удалён (D63)**: оба вызова и метод | — (7/7) |
 | `alignEndEventsToRight` | правило переехало в `calcGridStructure` (D63) | — (7/7) |
 | `alignEndEventRight` | несущий | 3, 4, 6, 7 |
 | `clearBoundaryLabelColumns` | несущий | 3, 4, 6, 7 |
@@ -112,12 +112,10 @@ INV-21 `Flow_2` (штырёк 10 < 24).
 удаление — вместе с `clearBoundaryLabelColumns`/`clearBoundaryPinIndent` и
 маршрутизацией, а не отдельным изменением `calcElemsCoords`.
 
-## D63: первый `resolveColumnOverlaps`
+## D63: `resolveColumnOverlaps`
 
-Метод вызывался дважды. Первый вызов (сразу после `realignByLogicalColumns`)
-снят: колонки держат `optimizeLayout` и `compactDeadColumns`.
-
-Изменения только в `7.txt`:
+Первый вызов (сразу после `realignByLogicalColumns`) снят: колонки держат
+`optimizeLayout` и `compactDeadColumns`. Изменения только в `7.txt`:
 
 | Что | Было | Стало | Причина |
 |---|---|---|---|
@@ -126,6 +124,9 @@ INV-21 `Flow_2` (штырёк 10 < 24).
 
 Метрики: 1–6 без изменений, 7.txt +1.5 % (в пределах +5 %). Инварианты:
 4 известных / 0 новых. Эталон `7.txt` обновлён с приёмкой.
+
+Затем снят второй вызов и удалён сам метод: геометрия не изменилась (golden
+7/7, метрики те же).
 
 ## D63: `alignVisualColumns`
 
