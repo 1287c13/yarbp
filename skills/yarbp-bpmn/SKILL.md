@@ -110,7 +110,7 @@ tests/                       браузерные и golden-наборы
 стандартных путях Windows.
 
 ```powershell
-cd C:\_works\d\yarbp-deepseek\yarbp
+cd C:\w\d\yarbp\yarbp
 python src/serve.py                  # редактор: http://127.0.0.1:8000/
 python tests/bpmn_golden.py          # BPMN: XML против эталона, буква в букву
 python tests/bpmn_golden.py 3 --dump # один кейс + полученный XML целиком
