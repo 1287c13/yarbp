@@ -1,0 +1,114 @@
+# 06. Реестр костылей и прогресс
+
+Полный разбор — `01-analysis.md` (те же ID). Здесь — короткая карточка на
+каждый пункт: где живёт, какая фаза его снимает, статус.
+
+Статусы: `открыт` · `в работе` (фаза идёт) · `закрыт (D<n>)` · `принят`
+(осознанное решение, не костыль).
+
+## A. Сетка и резервирование
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-A1 | `c = elem.col` — инвариант «своя клетка» отменён | 2 | открыт |
+| H-A2 | `r` по номеру ветки, а не по X-окнам | 2 | открыт |
+| H-A3 | `branchSlotShift` / `applyBranchSlots` — полоса по детекту | 5 | открыт |
+| H-A4 | `reserveCrossedBands` + 3–4 полных пересчёта раскладки | 5 | открыт |
+| H-A5 | `scanMessageCorridors` — ручной выбор «жертвы» | 7 | открыт |
+| H-A6 | `enforceColumnOrder` — восстановление монотонности | 5 | открыт |
+| H-A7 | `placeDetachedNodes` — спец-ряд для узлов вне потока | 2 | открыт |
+| H-A8 | два пасса «концы вправо» (`col` и `x`) | 2 | открыт |
+| H-A9 | `packLaneRows` — компенсация H-A2 | 2 | открыт |
+| H-A10 | 4 пасса выравнивания колонок с пересекающимися целями | 2 | открыт |
+| H-A11 | два X-компрессора (`compactDeadColumns` + `optimizeLayout`) | 2 | открыт |
+| H-A12 | `cellW`/`contentLeft`/`contentRight`/`free/2` | 2 | открыт |
+
+## B. Подписи
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-B1 | `eventLabelBounds/SizeFor` + `eventLabelMaxShift` | 3 | открыт |
+| H-B2 | `placeEventLabel` с fallback-наложением | 3 | открыт |
+| H-B3 | `spreadForEventLabels` — сдвиг столбца после сетки | 3 | открыт |
+| H-B4 | `spreadEventLabelsFromStrokes` + цикл `labelsSignature` | 3 | открыт |
+| H-B5 | `applyLabelReserves` — резерв только для части потоков | 3 | открыт |
+| H-B6 | `attachNodeLabels`-ветки + `nodeLabel*` + `gatewaySideLabel` | 3 | открыт |
+| H-B7 | `placeFlowLabel` — ordered candidates, fallback = первый | 3 | открыт |
+| H-B8 | 5 мест для подписи граничного события | 3/4 | открыт |
+| H-B9 | три конвенции измерения | 1 | открыт |
+| H-B10 | `updatePool` включает подписи и трассы в габарит | 6 | открыт |
+| H-B11 | `eventLabelMaxWidth = 90` — факт о bpmn.io | 1 | принят |
+
+## C. Подпроцессы
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-C1 | абсолютные координаты детей + `origin*`/`shift*` | 6 | открыт |
+| H-C2 | `fitSubprocessFrame` — рамка только растёт | 6 | открыт |
+| H-C3 | `clearFrameColumns` — двойной порог `x`/`col` | 6 | открыт |
+| H-C4 | `clearFrameOverhang` + защёлка `frameOverhangDone` | 6 | открыт |
+
+## D. Дорожки и Y
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-D1 | `padLaneRows` + `rowIndex = i·B` | 2 | открыт |
+| H-D2 | `compactLaneGaps` — обратный H-D1 | 2 | открыт |
+| H-D3 | 5 копий расчёта полосы дорожки | 1 | открыт |
+| H-D4 | `pullRowsUp` + `regionRowGaps` + `containerWall` + откат по `routeShape` | 2 | открыт |
+| H-D5 | `compactDeadRows` с двумя порогами | 2 | открыт |
+| H-D6 | `updatePool` пересчитывает контент после раскладки | 6 | открыт |
+| H-D7 | `laneLabelWidth`/`poolElemShift` — числа рендерера | 1 | принят |
+
+## E. Артефакты
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-E1 | `collectArtifactReserves`: `+` сверху, `max` снизу | 4 | открыт |
+| H-E2 | `hasVerticalPort`: точная и грубая ветки | 4 | открыт |
+| H-E3 | `placeArtifactGroup` — 130 строк side-specific | 4 | открыт |
+| H-E4 | `placeArtifactLabel` — обход дефолта рендерера | 4 | открыт |
+| H-E5 | `clearArtifactEntryBands` — правка waypoints в DI | 4 | открыт |
+| H-E6 | `raiseFrame` + `artifactLabelSpace` | 4 | открыт |
+| H-E7 | `annotationColumnX` + `axesAbove` | 4 | открыт |
+
+## F. Message flow
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-F1 | `collectMessageCorridors` — догадка о направлении | 7 | открыт |
+| H-F2 | коридор внедрён в 4 пасса | 7 | открыт |
+| H-F3 | `alignMessageFlowTargets` + `syncBlackBoxPools` + `processBottom` | 7 | открыт |
+| H-F4 | `messageFlowRoutes` и 5 помощников, скан Y шагом 3 px | 7 | открыт |
+| H-F5 | `participantFlowWaypoints` — отдельный маршрут | 7 | открыт |
+
+## G. Роутинг
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-G1 | каскад `arrowType` из 10 типов | 5 | открыт |
+| H-G2 | 10 функций маршрута + `orthogonalize` | 5 | открыт |
+| H-G3 | две «первые ветки» (`isUpperBranch…`/`isFirstIncoming…`) | 5 | открыт |
+| H-G4 | `boundaryUpRoute`/`gatewayUpRoute` не обходят подписи | 5 | открыт |
+| H-G5 | `upColumnRoute` — магические кандидаты | 5 | открыт |
+| H-G6 | `bb` и `laneBypassBottom` — дубль формулы | 1 | открыт |
+
+## H. Инфраструктура
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-H1 | `structuralKey` зависит от имён потоков | 6 | открыт |
+| H-H2 | пределы итераций 1000/200/4/3/2 | 5 | открыт |
+| H-H3 | `labelsSignature` — строковое сравнение | 3 | открыт |
+| H-H4 | `routeShape`/`routesLostShape` — proxy-метрика | 5 | открыт |
+| H-H5 | флаг `compactRows` | 5 | открыт |
+| H-H6 | допуски 0.5/1e-6/1.5/2/5/0.51 | 1 | открыт |
+| H-H7 | пары формул, обязанные совпадать вручную | 1–7 | открыт |
+| H-H8 | 33 D-решения как заплатки | — | открыт |
+
+## Правило ведения
+
+Пункт закрывается **только** когда метод удалён из кода и инварианты фазы
+зелёные. Пометка «закрыт» без удаления не ставится: «оставил на всякий
+случай» — это тот же костыль, только с другой стороны.
+
