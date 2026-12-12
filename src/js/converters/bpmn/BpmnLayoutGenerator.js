@@ -1293,55 +1293,9 @@ export class BpmnLayoutGenerator {
 
     // Подписи потоков и шлюзов живут в полосе ряда: без резерва плашка
     // уезжает в соседний ряд или за верхнюю границу пула.
-    this.applyLabelReserves(paramsList);
+    // D63: резерв под подписи ряда считается внутри buildAxes.
   }
 
-
-  /**
-   * Резерв под подписи внутри ряда.
-   *
-   * Подпись потока висит над линией, подпись шлюза — над ромбом; обе лежат
-   * выше фигур, и их место обязано быть в высоте клетки. Резерв добавляется к
-   * высоте ряда, а фигура остаётся прижатой к низу клетки — свободное место
-   * оказывается как раз над ней (см. `calcElemsCoords`).
-   */
-  applyLabelReserves(paramsList) {
-    const reserves = new Map();
-
-    for (const [, elem] of this.repr) {
-      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
-      const source = this.elemParams.get(elem.sourceRef);
-      const target = this.elemParams.get(elem.targetRef);
-      // только «горизонтальные» потоки: подпись садится в промежуток между
-      // столбцами того же ряда
-      if (!source || !target) continue;
-      if (source.r !== target.r || (target.c || 0) <= (source.c || 0)) continue;
-      const need = edgeLabelSize(elem.name).height + LAYOUT.edgeLabelGap;
-      reserves.set(source.r, Math.max(reserves.get(source.r) || 0, need));
-    }
-
-    for (const [id, elem] of this.repr) {
-      if (!elem.name || !this.isGatewayId(id)) continue;
-      const p = this.elemParams.get(id);
-      if (!p) continue;
-      const need = gatewayLabelSize(elem.name).height + LAYOUT.gatewayLabelAbove;
-      reserves.set(p.r, Math.max(reserves.get(p.r) || 0, need));
-    }
-
-    let changed = false;
-    for (const p of paramsList) {
-      const need = reserves.get(p.r) || 0;
-      const labelsH = Math.max(0, need - LAYOUT.visualIndent);
-      if (labelsH <= 0 || (p.labelsH || 0) >= labelsH) continue;
-      p.labelsH = labelsH;
-      p.h = (p.realH || 0) + (p.artifactsH || 0) + (p.labelsBelow || 0) +
-        (p.artifactsBelow || 0) + labelsH;
-      changed = true;
-    }
-
-    if (changed) this.buildAxes(this.grid, paramsList);
-    return changed;
-  }
 
   /**
    * Ширина самой широкой подписи исходящего потока шлюза.
@@ -1579,6 +1533,38 @@ export class BpmnLayoutGenerator {
       grid.contentCols = [];
       grid.rows = [];
       return;
+    }
+
+    // Резерв под подписи ряда: подпись потока и шлюза лежит выше фигуры.
+    // Считается один раз до раскладки полос; для подпроцесса резерв не
+    // добавляется (как и раньше — `applyLabelReserves` вызывался только для
+    // корневой сетки).
+    if (grid === this.grid) {
+      const reserves = new Map();
+      for (const [, elem] of repr) {
+        if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+        const source = this.elemParams.get(elem.sourceRef);
+        const target = this.elemParams.get(elem.targetRef);
+        if (!source || !target) continue;
+        if (source.r !== target.r || (target.c || 0) <= (source.c || 0)) continue;
+        const need = edgeLabelSize(elem.name).height + LAYOUT.edgeLabelGap;
+        reserves.set(source.r, Math.max(reserves.get(source.r) || 0, need));
+      }
+      for (const [id, elem] of repr) {
+        if (!elem.name || !this.isGatewayId(id)) continue;
+        const p = this.elemParams.get(id);
+        if (!p) continue;
+        const need = gatewayLabelSize(elem.name).height + LAYOUT.gatewayLabelAbove;
+        reserves.set(p.r, Math.max(reserves.get(p.r) || 0, need));
+      }
+      for (const p of paramsList) {
+        const need = reserves.get(p.r) || 0;
+        const labelsH = Math.max(0, need - LAYOUT.visualIndent);
+        if (labelsH <= 0 || (p.labelsH || 0) >= labelsH) continue;
+        p.labelsH = labelsH;
+        p.h = (p.realH || 0) + (p.artifactsH || 0) + (p.labelsBelow || 0) +
+          (p.artifactsBelow || 0) + labelsH;
+      }
     }
 
     const maxC = Math.max(...paramsList.map(x => x.c));

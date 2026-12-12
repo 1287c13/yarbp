@@ -25,6 +25,7 @@
 | `alignEndEventRight` | несущий | 3, 4, 6, 7 |
 | `clearBoundaryLabelColumns` | несущий | 3, 4, 6, 7 |
 | `clearBoundaryPinIndent` | несущий | 6 |
+| `applyLabelReserves` | **удалён (D63)**: резерв считается в `buildAxes` | — (7/7) |
 | `spreadForFlowLabels` | несущий | 1, 3, 6, 7 |
 | `spreadForEventLabels` | несущий | 1, 2, 4, 6, 7 |
 | `spreadEventLabelsFromStrokes` | несущий | 7 |

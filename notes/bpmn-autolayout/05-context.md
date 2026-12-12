@@ -77,6 +77,9 @@
   `frameOverhangDone`. Коридор сообщения остаётся в `channel`, рамка — derived,
   подпись boundary — правый вынос footprint'а. Golden 7/7, инварианты
   4 известных / 0 новых, метрики без отличий.
+- D63 (пятый шаг): `applyLabelReserves` переехал в `buildAxes` — резерв высоты
+  ряда под подписи потока/шлюза считается до раскладки полос. Геометрия 1:1,
+  golden 7/7, метрики без отличий.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —

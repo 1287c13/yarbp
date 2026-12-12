@@ -42,7 +42,8 @@ D63 (первый шаг): `updateGrid` → `buildAxes` (Axis/Band), геоме�
 `content` и `channel` разделены, канал резервирует плашку потока; геометрия
 тоже 7/7. Третий шаг: `cellW` заменён на `xFootprint` (фигура + выносы), снова
 7/7. Четвёртый: удалены `keepMessageCorridors`, `clearFrameOverhang`,
-`separateBoundaryLabelTexts` — 7/7, инварианты без новых. Следующий шаг D63 —
+`separateBoundaryLabelTexts` — 7/7, инварианты без новых. Пятый:
+`applyLabelReserves` переехал в `buildAxes` — 7/7. Следующий шаг D63 —
 footprint-компрессор и снятие пост-пассов; геометрия изменится, нужна приёмка
 пересъёмки эталонов.
 

@@ -16,7 +16,8 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 `cellW` заменён на `xFootprint` (фигура + выносы), геометрия 1:1; проба A12
 (без `free/2`) отклонена — 3–7.txt и 4 новых INV-17/21. Удалены
 `keepMessageCorridors`, `clearFrameOverhang`, `separateBoundaryLabelTexts`
-(D63): golden 7/7, метрики без отличий.
+(D63): golden 7/7, метрики без отличий. `applyLabelReserves` переехал в
+`buildAxes` (D63), геометрия 1:1.
 Закрытых пунктов пока нет: пометка «закрыт» ставится только после удаления
 метода.
 
@@ -45,7 +46,7 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 | H-B2 | `placeEventLabel` с fallback-наложением | 3 | открыт |
 | H-B3 | `spreadForEventLabels` — сдвиг столбца после сетки | 3 | открыт |
 | H-B4 | `spreadEventLabelsFromStrokes` + цикл `labelsSignature` | 3 | открыт |
-| H-B5 | `applyLabelReserves` — резерв только для части потоков | 3 | открыт |
+| H-B5 | `applyLabelReserves` — резерв только для части потоков | 3 | закрыт (D63) |
 | H-B6 | `attachNodeLabels`-ветки + `nodeLabel*` + `gatewaySideLabel` | 3 | открыт |
 | H-B7 | `placeFlowLabel` — ordered candidates, fallback = первый | 3 | открыт |
 | H-B8 | 5 мест для подписи граничного события | 3/4 | открыт |
