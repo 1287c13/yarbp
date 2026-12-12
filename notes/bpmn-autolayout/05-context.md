@@ -96,6 +96,9 @@
 - D63 (десятый шаг): `compactDeadRows` и `laneBoundaries` удалены. Меняется
   только 3.txt: высота 954 → 972 (+2.4 %), инварианты 4 известных / 0 новых;
   эталон 3.txt обновлён. Y-сжатие остаётся в `pullRowsUp`.
+- D63 (одиннадцатый шаг): первый `compactDeadColumns` удалён (дубль), финальный
+  остаётся. 4.txt +0.8 %, 3.txt +2.4 % (уже от Y-шага), инварианты 4 известных /
+  0 новых; эталоны 3/4 обновлены.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —
