@@ -1627,27 +1627,99 @@ export class BpmnLayoutGenerator {
   }
 
   /**
-   * Верх контента фигуры: артефакты над ней и её собственная подпись (шлюза или
-   * события). Рамка подписи — такой же контент, как фигура: по ней считаются и
-   * полосы дорожек, и отступы.
+   * D62: единственный ответ «сколько занимает узел».
+   *
+   * `contentRect` собирает всё, что участвует в измерении: фигуру, поставленную
+   * подпись (её кладёт `attachNodeLabels`) и резервы артефактов. Сверху —
+   * `aboveTop` (как в прежнем `contentTop`: у ребёнка подпроцесса резерв не
+   * поднимает верх) и `above` (полный резерв — как в `occupiedRects`).
+   * `window` и `bands` считаются лениво: `contentTop` вызывается в O(n²)-циклах
+   * и не должен верстать текст подписи.
+   *
+   * Фаза 1 не меняет геометрию: формулы повторяют прежние `contentTop`,
+   * `contentBottom`, `occupiedRects`, `windowOf` и `nodeLabelBands` один в один.
+   * `labels` — фактически поставленная подпись (`labelPos`); её замена
+   * кандидатами solver'а — фаза 3.
    */
-  contentTop(params) {
-    // Полоса под подписи потоков (`labelsH`) сюда НЕ входит: она принадлежит ряду
-    // целиком, а не каждой фигуре, и прибавка к каждой фигуре поднимала верх
-    // дорожки на высоту чужой плашки.
-    let top = params.y - (params.p ? 0 : (params.artifactsH || 0));
-    const label = params.node && params.node.labelPos;
-    if (label && label.width) top = Math.min(top, label.y);
-    return top;
+  contentRect(params) {
+    const p = params || {};
+    const layout = this;
+    const figure = {
+      x: p.x,
+      y: p.y,
+      width: p.w || 0,
+      height: p.realH || p.h || 0,
+    };
+    const artifacts = {
+      aboveTop: p.p ? 0 : (p.artifactsH || 0),
+      above: p.artifactsH || 0,
+      below: p.artifactsBelow || 0,
+      left: p.artifactsLeft || 0,
+      right: p.artifactsRight || 0,
+    };
+    const labels = [];
+    const label = p.node && p.node.labelPos;
+    if (label && label.width) labels.push(label);
+
+    // Полоса под подписи потоков (`labelsH`) сюда НЕ входит: она принадлежит
+    // ряду целиком, а не каждой фигуре.
+    let top = figure.y - artifacts.aboveTop;
+    let bottom = figure.y + figure.height + artifacts.below;
+    if (label && label.width) {
+      top = Math.min(top, label.y);
+      bottom = Math.max(bottom, label.y + label.height);
+    } else {
+      bottom += p.labelsBelow || 0;
+    }
+
+    const occupied = [{
+      x: figure.x,
+      y: figure.y - artifacts.above,
+      width: figure.width,
+      height: figure.height + artifacts.above,
+    }].concat(labels);
+
+    return {
+      figure,
+      labels,
+      artifacts,
+      // Кружок граничного события — отдельный параметр; в клетку владельца
+      // он войдёт в фазе 4 вместе со стеком артефактов.
+      pin: null,
+      top,
+      bottom,
+      occupied,
+      // Плашка подписи по тексту — для резерва соседей (`nodeLabelBands`).
+      get bands() {
+        return layout.labelBandsOf(p);
+      },
+      // X-окно фигуры: фигура + артефакты сбоку + текст подписи (`windowOf`).
+      get window() {
+        let left = figure.x - artifacts.left;
+        let right = figure.x + figure.width + artifacts.right;
+        const textW = p.node ? layout.labelWidth(p.node) : 0;
+        if (textW > 0) {
+          const center = figure.x + figure.width / 2;
+          left = Math.min(left, center - textW / 2);
+          right = Math.max(right, center + textW / 2);
+        }
+        for (const item of labels) {
+          left = Math.min(left, item.x);
+          right = Math.max(right, item.x + item.width);
+        }
+        return [left, right];
+      },
+    };
   }
 
-  /** Низ контента фигуры: сама фигура, подпись под ней и артефакт снизу. */
+  /** Верх контента фигуры — из `contentRect`. */
+  contentTop(params) {
+    return this.contentRect(params).top;
+  }
+
+  /** Низ контента фигуры — из `contentRect`. */
   contentBottom(params) {
-    const realH = params.realH || params.h || 0;
-    let bottom = params.y + realH + (params.artifactsBelow || 0);
-    const label = params.node && params.node.labelPos;
-    if (label && label.width) return Math.max(bottom, label.y + label.height);
-    return bottom + (params.labelsBelow || 0);
+    return this.contentRect(params).bottom;
   }
 
   /**
@@ -2062,7 +2134,7 @@ export class BpmnLayoutGenerator {
    * и берутся обе: какую выберет правило трасс — не важно, место нужно резервировать
    * под любую. У события посадка одна — под кружком.
    */
-  nodeLabelBands(p) {
+  labelBandsOf(p) {
     const node = p && p.node;
     if (!node || !node.name) return [];
     const bands = [];
@@ -2081,6 +2153,12 @@ export class BpmnLayoutGenerator {
     }
     return bands;
   }
+
+  /** Возможные посадки подписи фигуры — из `contentRect` (D62). */
+  nodeLabelBands(p) {
+    return this.contentRect(p).bands;
+  }
+
 
 
   /**
@@ -3166,16 +3244,9 @@ export class BpmnLayoutGenerator {
       // рамка считалась препятствием, подпись потока внутри подпроцесса не
       // находила свободного места и падала в последний вариант — поверх ромба.
       if (p.node && isSubProcessTag(p.node.tag)) continue;
-      const above = p.artifactsH || 0;
-      result.push({
-        x: p.x, y: p.y - above,
-        width: p.w || 0,
-        height: (p.realH || p.h || 0) + above,
-      });
-      const label = p.node && p.node.labelPos;
-      if (label && label.width) {
-        result.push({ x: label.x, y: label.y, width: label.width, height: label.height });
-      }
+      // D62: фигура, резерв артефактов над ней и поставленная подпись — одним
+      // ответом `contentRect`, без отдельных чтений `artifactsH`/`labelPos`.
+      result.push(...this.contentRect(p).occupied);
     }
     return result;
   }
@@ -4796,23 +4867,8 @@ export class BpmnLayoutGenerator {
     // X-окно фигуры: сама фигура, резервы под артефакты и подписи. Подписи
     // переставляются после пасса, поэтому рамка подписи берётся по ширине
     // текста, а не по текущему `labelPos`, — та же причина, что в
-    // `compactDeadColumns`.
-    const windowOf = (p) => {
-      let left = p.x - (p.artifactsLeft || 0);
-      let right = p.x + (p.w || 0) + (p.artifactsRight || 0);
-      const textW = p.node ? this.labelWidth(p.node) : 0;
-      if (textW > 0) {
-        const center = p.x + (p.w || 0) / 2;
-        left = Math.min(left, center - textW / 2);
-        right = Math.max(right, center + textW / 2);
-      }
-      const label = p.node && p.node.labelPos;
-      if (label && label.width) {
-        left = Math.min(left, label.x);
-        right = Math.max(right, label.x + label.width);
-      }
-      return [left, right];
-    };
+    // `compactDeadColumns`. D62: всё это — `contentRect.window`.
+    const windowOf = (p) => this.contentRect(p).window;
 
     // Ряды собираются по `r`: шлюз (50×50) и задача (100×80) одной ветки стоят в
     // одном ряду, но их `y` и `contentTop` разные, и по геометрии их не слить.

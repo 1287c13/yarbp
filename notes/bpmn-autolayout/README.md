@@ -33,10 +33,12 @@
 
 ## Статус
 
-Фаза 0 сделана (D61): `tools/bpmn_invariants.py` (INV-1…21),
-`tools/bpmn_metrics.py` (`--diff`) и baseline в `baseline/` — `metrics.json`,
-`invariants.json`, `known_violations.json` (4 принятых нарушения с датой и
-причиной). Код раскладки ещё не менялся; следующий шаг — фаза 1 (D62).
+Фазы 0–1 сделаны (D61–D62): `tools/bpmn_invariants.py` (INV-1…21),
+`tools/bpmn_metrics.py` (`--diff`), baseline в `baseline/` (4 принятых
+нарушения с датой и причиной) и `contentRect` — единая модель измерения.
+Геометрия 1..7 не изменилась: `bpmn_golden.py` 7 из 7, метрики `--diff`
+пустые. Следующий шаг — фаза 2 (D63): смена ядра, геометрия меняется,
+нужна приёмка пересъёмки эталонов.
 
 ## Правила, которые план не отменяет
 

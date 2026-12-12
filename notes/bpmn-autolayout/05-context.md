@@ -55,14 +55,17 @@
 - Фаза 0 (D61): `tools/bpmn_invariants.py` (INV-1…21, известные нарушения —
   с датой и причиной), `tools/bpmn_metrics.py` (`--diff`), baseline в
   `notes/bpmn-autolayout/baseline/`. Код раскладки не менялся.
+- Фаза 1 (D62): `contentRect` — единственная модель измерения;
+  `contentTop`, `contentBottom`, `occupiedRects`, `windowOf`, `nodeLabelBands`
+  переведены на неё. Геометрия не изменилась: 7 из 7, `--diff` метрик пуст.
 
-## С чего начать: фаза 1
+## С чего начать: фаза 2
 
-Фаза 0 выполнена (D61). Следующий шаг — фаза 1 (D62): ввести `contentRect`
-как единственный источник ответа «сколько занимает узел» и перевести на него
-`contentTop`, `contentBottom`, `occupiedRects`, `windowOf`, `nodeLabelBands`.
-Геометрия не должна измениться: `tests/bpmn_golden.py` — 7 из 7,
-`tools/bpmn_metrics.py --diff` — пусто. Порядок — `03-master-plan.md`, §«Фаза 1».
+Фазы 0–1 выполнены (D61–D62). Следующий шаг — фаза 2 (D63): вернуть
+структурный резерв (клетка = footprint, полосы `content`/`channel`/`framePad`,
+`buildAxes` + `compress`) и interval packing рядов. Это смена ядра: геометрия
+меняется, эталоны переснимаются по одному кейсу с таблицей «строка → причина»
+и только с приёмкой человека. Без ответа «продолжай» фазу 2 не начинать.
 
 ## Чего НЕ делать
 
