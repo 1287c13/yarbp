@@ -93,6 +93,9 @@
 - D63 (девятый шаг): второй `resolveColumnOverlaps` снят, метод удалён —
   геометрия не изменилась (golden 7/7, метрики те же). Инвариант наложений
   держат `calcElemsCoords` и `compactDeadColumns`.
+- D63 (десятый шаг): `compactDeadRows` и `laneBoundaries` удалены. Меняется
+  только 3.txt: высота 954 → 972 (+2.4 %), инварианты 4 известных / 0 новых;
+  эталон 3.txt обновлён. Y-сжатие остаётся в `pullRowsUp`.
 - `07-pass-audit.md`: все 22 пост-пасса проверены отключением и прогоном
   golden. Кандидаты (на 1..7 не влияют): `keepMessageCorridors`,
   `clearFrameOverhang`, `separateBoundaryLabelTexts`. `compactLaneGaps` —
