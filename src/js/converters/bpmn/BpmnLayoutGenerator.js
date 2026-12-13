@@ -4226,8 +4226,6 @@ export class BpmnLayoutGenerator {
         let need = target;
         if (flow) {
           if (a.label || b.label) need = LABEL_STROKE_TOUCH;
-          else if (a.gateway || b.gateway) need = 0.5;
-          else if (a.flowLine && b.flowLine) need = 0.5;
           else need = LAYOUT.columnGap;
         }
         limit = Math.min(limit, gap - need);
@@ -4300,10 +4298,10 @@ export class BpmnLayoutGenerator {
         && Math.abs(last[1] - prev[1]) > 0.5;
 
       if (verticalIntoGatewayTarget) {
-        // Поток из правого джойнта шлюза вертикально вниз: разрешаем
-        // второму вэйпойнту дойти до правого джойнта (0.5 px).
+        // Поток из правого джойнта шлюза вертикально вниз: второй вэйпойнт
+        // держит columnGap до правого джойнта, как и до любой фигуры.
         if (last[0] >= first[0] - 0.5) {
-          limit = Math.min(limit, last[0] - first[0] - 0.5);
+          limit = Math.min(limit, last[0] - first[0] - LAYOUT.columnGap);
         }
         continue;
       }
@@ -4402,21 +4400,20 @@ export class BpmnLayoutGenerator {
       if (Math.abs(last[0] - prev[0]) > 0.5) continue;           // последний отрезок не вертикаль
       if (Math.abs(last[1] - prev[1]) <= 0.5) continue;
 
-      let shift = last[0] - (sourceRight + 0.5);
+      let shift = last[0] - (sourceRight + LAYOUT.columnGap);
       if (shift <= 0.5) continue;
 
       const targetBoxes = this.pullBoxes([target])
         .concat(this.pullBoundaryBoxes(new Set([target.id])));
       for (const p of this.elemParams.values()) {
         if (!p.id || p.spec || p.p || p.id === target.id) continue;
-        const needBase = p.id === source.id ? 0.5 : LAYOUT.columnGap;
         const boxes = this.pullBoxes([p]);
         for (const tb of targetBoxes) {
           for (const ob of boxes) {
             const overlapY = Math.min(tb.y2, ob.y2) - Math.max(tb.y1, ob.y1);
             if (overlapY <= 0.5) continue;
             if (ob.x2 > tb.x1 + 0.5) continue;                   // препятствие не слева
-            const need = ob.label ? LABEL_STROKE_TOUCH : needBase;
+            const need = ob.label ? LABEL_STROKE_TOUCH : LAYOUT.columnGap;
             shift = Math.min(shift, tb.x1 - ob.x2 - need);
           }
         }
