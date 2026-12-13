@@ -633,7 +633,7 @@ XML эталонов или `--fresh`); метрики и сравнение «�
 | `calcGridSizes` | размеры клеток: подпроцессы (свои сетки), потом процесс |
 | `calcElementGridParams` | `c=(col−1)·B+branch`, `r=(lane−1)·B+branch`; `contentLeft`/`contentRight`, `h`, `realH`, `artifactsH/Below/Left/Right`, `labelsBelow`; X-размер — `xFootprint` |
 | `xFootprint` | X-размер клетки из одного места: фигура `w` + `contentLeft` + `contentRight` (D63) |
-| `buildAxes` | `grid.cols/contentCols/rows` — content + `channel`: X content по `c` = `max(xFootprint)`, channel = `max(columnGap, плашка потока)`; Y = `max(h)+rowPad`, `rowPad` 18 внутри дорожки / 36 на её первой строке |
+| `buildAxes` | X content по `c` = `max(xFootprint)`; `channel` 24/плашка — только после последней подколонки логической колонки, между подколонками ветвей 0 (X-компакция D68); Y = `max(h)+rowPad`, `rowPad` 18 внутри дорожки / 36 на её первой строке |
 | `footprint` | единственный ответ «сколько занимает узел» (D62/D66): фигура, подпись, резервы артефактов; виды `top`/`bottom`, `occupied`, `window`, `intervalsX`, `poolRect`, `bounds`, `labelBands` |
 | `reserveBoundaryBands` | полоса над задачей с boundary-вверх |
 | `attachBoundaryParams` | посадка кружка на грань владельца |

@@ -166,16 +166,9 @@ export class BpmnLayoutGenerator {
   }
 
   /**
-   * Раскладка процесса — с повтором, пока вертикали не встанут в свободные полосы.
-   *
-   * Гарантия «вверх/вниз/влево/вправо свободно» держится не трассой, а подсеткой:
-   * номер ветки задаёт ряд, номер глубины — колонку. Вертикаль трассы стоит
-   * ВНУТРИ колонки (на оси источника или цели, см. `twoSegmentRoute`), поэтому
-   * колонка на всём протяжении вертикали обязана быть свободной от фигур. Если
-   * её делит соседняя ветка (её фигура попадает в промежуточный ряд), эта ветка
-   * получает следующую полосу глубины (`reserveCrossedBands`) и раскладка
-   * повторяется: линия уже не может перечеркнуть рамку, потому что рамки в её
-   * полосе нет. Сама трасса не переигрывается — обходных звеньев не появляется.
+   * Раскладка процесса. D67: один проход — клетка (col, branch) гарантирует
+   * каждому узлу свою полосу, поэтому обратные связи по трассам и повторные
+   * раскладки не нужны.
    */
   generateForProcess(process) {
     // D67: один проход. Клетка (col, branch) даёт каждой ветке свою полосу,
@@ -250,8 +243,8 @@ export class BpmnLayoutGenerator {
     // нужны — они компенсировали `c = col`.
 
     // Подпись потока должна влезать в промежуток между фигурами: ширина канала
-    // уже резервирует плашку (`buildAxes`), а пасс остаётся страховкой для
-    // нестандартных пролётов и пересчитывает столбцы после `optimizeLayout`.
+    // уже резервирует плашку (`buildAxes`), а пасс — страховка для
+    // нестандартных пролётов.
     this.spreadForFlowLabels(this.repr, null);
     for (const sp of this.subprocesses) this.spreadForFlowLabels(sp.repr, sp.id);
 
@@ -278,11 +271,10 @@ export class BpmnLayoutGenerator {
     // D67: pullNodesLeft удалён — у узла своя клетка, подтягивать некуда.
 
     // D31: подпись события — по центру под кружком, даже если рядом прошла
-    // вертикаль возвратного потока (см. `spreadEventLabelsFromStrokes`). Пасс
-    // идёт после `pullNodesLeft`: подтягивание тянет концы влево по графу и
-    // вернуло бы столбец на место, ничего не зная о коридоре трассы. Трассы
-    // пересчитываются ДО проверки: коридор возврата выбирается по фактическим
-    // координатам, и на устаревшей трассе проверка «свободно» ничего не значит.
+    // вертикаль возвратного потока (см. `spreadEventLabelsFromStrokes`).
+    // Трассы пересчитываются ДО проверки: коридор возврата выбирается по
+    // фактическим координатам, и на устаревшей трассе проверка «свободно»
+    // ничего не значит.
     for (let pass = 0; pass < 3; pass++) {
       this.calcEdges(this.repr);
       if (!this.spreadEventLabelsFromStrokes(this.repr, null)) break;
@@ -318,9 +310,9 @@ export class BpmnLayoutGenerator {
 
     this.compressAxis('x');
 
-    // D67: единственный Y-компрессор. Внутри дорожки ряд собран сеткой;
-    // зазор между дорожками выставляется по фактическому footprint — ровно
-    // 2*contentPadding, без padLaneRows/compactLaneGaps/pullRowsUp.
+    // D68: Y interval packing рядов требует роутера (Ф5): старый `calcEdges`
+    // после слияния рядов ведёт сегменты сквозь фигуры (INV-17). Пока
+    // Y-компакция — только зазор дорожек 36.
     this.compressLaneGaps(process);
 
     // D63: финальный alignVisualColumns снят — колонки держит общий компактор.
@@ -1195,6 +1187,8 @@ export class BpmnLayoutGenerator {
       }
     }
 
+    const B = this.numOfBrunches || 1;
+    const logicalCol = (c) => Math.floor(((c || 1) - 1) / B) + 1;
     const maxC = Math.max(...paramsList.map(x => x.c));
     const maxR = Math.max(...paramsList.map(x => x.r));
 
@@ -1208,7 +1202,18 @@ export class BpmnLayoutGenerator {
       if (!source || !target) continue;
       if (source.r !== target.r || (target.c || 0) <= (source.c || 0)) continue;
       const need = edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX;
-      channelNeed.set(source.c, Math.max(channelNeed.get(source.c) || 0, need));
+      const col = logicalCol(source.c);
+      channelNeed.set(col, Math.max(channelNeed.get(col) || 0, need));
+    }
+
+    // Последняя непустая подколонка каждой логической колонки. Канал нужен
+    // только между ЛОГИЧЕСКИМИ колонками: подколонки ветвей разделяет сама
+    // ширина контента, а их ряды не пересекаются. Это и есть X-компакция:
+    // «лесенка» перестаёт платить по каналу за каждую ветку.
+    const lastC = new Map();
+    for (const p of paramsList) {
+      const col = logicalCol(p.c);
+      lastC.set(col, Math.max(lastC.get(col) || 0, p.c));
     }
 
     grid.cols = new Array(maxC).fill(0);
@@ -1220,7 +1225,11 @@ export class BpmnLayoutGenerator {
       const inCol = paramsList.filter(y => y.c === i + 1);
       if (!inCol.length) continue;
       const width = Math.max(...inCol.map(x => this.xFootprint(x).width));
-      const channel = Math.max(LAYOUT.columnGap, channelNeed.get(i + 1) || 0);
+      const col = logicalCol(i + 1);
+      const isLast = lastC.get(col) === i + 1;
+      const channel = isLast
+        ? Math.max(LAYOUT.columnGap, channelNeed.get(col) || 0)
+        : 0;
       grid.contentCols[i] = width;
       grid.cols[i] = width + channel;
       for (const p of inCol) {
@@ -1239,7 +1248,6 @@ export class BpmnLayoutGenerator {
     // D67: зазор держит сетка. Внутри дорожки — `visualIndent`, на первой
     // непустой строке следующей дорожки — `2*contentPadding`. padLaneRows и
     // compactLaneGaps больше не нужны.
-    const B = this.numOfBrunches || 1;
     let previousLane = null;
     for (let i = 0; i < grid.rows.length; i++) {
       const inRow = paramsList.filter(y => y.r === i + 1);
@@ -1467,7 +1475,7 @@ export class BpmnLayoutGenerator {
       // Низ контента фигуры — `y + realH + artifactsBelow`, и без резерва дорожка
       // считает низом контента саму рамку: полоса границы дорожек встаёт по низу
       // рамки, кружок уходит за неё, а полоса под ним оказывается «мёртвой» —
-      // `pullRowsUp` поднимает туда блок следующей дорожки. В «Закупке по заявке»
+      // следующий проход сжатия поднимает туда блок следующей дорожки. В «Закупке по заявке»
       // это давало отступ −2.2 у двух дорожек сразу (проверка №7): подпись
       // объекта данных «Накладная» из нижней дорожки ложилась на кружок
       // «Заказ отменён» из верхней.
@@ -1564,7 +1572,7 @@ export class BpmnLayoutGenerator {
   /**
    * Отпечаток расстановки подписей: `id:x:y` по всем фигурам с `labelPos`.
    *
-   * Нужен циклу «сходимость подпись ↔ трасса» (`optimizeLayout`): он повторяет
+   * Нужен циклу «сходимость подпись ↔ трасса»: он повторяет
    * `attachNodeLabels` + `calcEdges`, пока подписи не перестанут двигаться.
    * Сравниваются координаты, а не флаг «что-то сдвинулось»: `attachNodeLabels`
    * каждый раз ПЕРЕсчитывает рамки, и флаг пришлось бы поднимать на любое
@@ -2631,8 +2639,8 @@ export class BpmnLayoutGenerator {
   /**
    * Трасса потока и плашка его подписи.
    *
-   * `label` остаётся точкой (её двигает `optimizeLayout`), `labelBox` — полная
-   * рамка для DI: bpmn.io рисует подпись строго по ней.
+   * `label` — точка для DI, `labelBox` — полная рамка: bpmn.io рисует подпись
+   * строго по ней.
    */
   setEdgeParams(id, waypoints, elem) {
     const route = simplifyWaypoints(orthogonalize(waypoints));
@@ -3008,8 +3016,7 @@ export class BpmnLayoutGenerator {
    * D21: убирает вертикальные полосы, в которых нет ни фигур, ни подписей.
    *
    * Работает по фактическим координатам, а не по `grid.cols`: к этому моменту
-   * `realignByLogicalColumns` / `resolveColumnOverlaps` / `spreadFor*` уже
-   * двигали фигуры, и границы сетки могли разойтись с геометрией. Полоса
+   * фигуры уже стоят, и границы сетки могли разойтись с геометрией. Полоса
    * определяется как промежуток между объединёнными интервалами содержимого;
    * если он шире `columnGap`, вся часть схемы справа от полосы едет влево
    * на `ширина - columnGap`. Внутри правой части относительное положение
@@ -3730,7 +3737,7 @@ export class BpmnLayoutGenerator {
         const lower = spans[marked[k + 1]];
         // Разделитель — посередине промежутка: отступ сверху и снизу одинаков
         // (проверка №8 требует симметрии). Сам промежуток выравнивает
-        // `padLaneRows` до `2*contentPadding`.
+        // `compressLaneGaps` до `2*contentPadding`.
         const mid = (upper.bottom + lower.top) / 2;
         for (let i = marked[k] + 1; i <= marked[k + 1]; i++) bounds[i] = mid;
       }
