@@ -393,6 +393,18 @@ export class BpmnLayoutGenerator {
       for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
     }
 
+    // D65: финальная подтяжка логических рядов сверху-вниз. Идёт после
+    // `clearBoundary*` и `packLaneRows`, поэтому меряет фактическую геометрию;
+    // до финальных `attachBoundaryParams`/`syncSubprocessContents`/`calcEdges`,
+    // поэтому рамки, кружки и трассы пересчитываются по новой геометрии.
+    if (this.compactRows) {
+      for (let round = 0; round < 2; round++) {
+        const movedX = this.pullColumnsLeft();
+        const movedY = this.pullRowsTopDown(process);
+        if (!movedX && !movedY) break;
+      }
+    }
+
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
     // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
     // отдельное поле, которое иначе осталось бы на старом месте.
@@ -4048,9 +4060,595 @@ export class BpmnLayoutGenerator {
   }
 
 
+  // ==== B-26/D65: подтяжка логических колонок и рядов ====
+
+  /**
+   * D65: Y-сжатие сверху-вниз.
+   *
+   * Идёт по дорожкам сверху вниз. Внутри дорожки ряды (`p.r`) подтягиваются к
+   * верху своей дорожки: если выше в том же X-окне есть контент — до
+   * `visualIndent`, если нет — до верхней границы контента дорожки. Сама
+   * дорожка подтягивается к нижней границе контента предыдущей дорожки на
+   * `2*contentPadding`.
+   *
+   * Пасс финальный (`compactRows`): до него сетка, полосы и трассы уже
+   * посчитаны, после него — только финальные `attachBoundaryParams`,
+   * `syncSubprocessContents` и `calcEdges`.
+   */
+  pullRowsTopDown(process) {
+    if (!this.compactRows) return false;
+
+    const lanesCount = (process && process.lanes.length) || 1;
+    let movedAny = false;
+
+    for (let round = 0; round < 2; round++) {
+      this.pullRefreshAll();
+      let moved = false;
+      let floorBottom = -Infinity;
+
+      for (let laneNo = 1; laneNo <= lanesCount; laneNo++) {
+        const laneParams = this.pullLaneParams(laneNo);
+        if (!laneParams.length) continue;
+
+        const laneTop = this.pullLaneTop(laneNo);
+        if (floorBottom !== -Infinity) {
+          const dy = laneTop - (floorBottom + 2 * LAYOUT.contentPadding);
+          if (dy > 0.5) {
+            const shape = this.pullRouteShape();
+            const crossings = this.pullCrossings();
+            this.pullShiftParamsY(laneParams, dy);
+            this.pullRefreshAll();
+            if (this.pullRoutesWorse(shape) || this.pullHasNewCrossings(crossings)) {
+              this.pullShiftParamsY(laneParams, -dy);
+              this.pullRefreshAll();
+            } else {
+              moved = true;
+            }
+          }
+        }
+
+        const groups = this.pullRowGroupsOfLane(laneNo);
+        for (let i = 1; i < groups.length; i++) {
+          const laneTopNow = this.pullLaneTop(laneNo);
+          const dy = this.pullShiftForY(groups, i, laneTopNow, process);
+          if (!(dy > 0.5)) continue;
+
+          const shape = this.pullRouteShape();
+          const crossings = this.pullCrossings();
+          this.pullShiftParamsY(groups.slice(i).flatMap(g => g.items), dy);
+          this.pullRefreshAll();
+          if (this.pullRoutesWorse(shape) || this.pullHasNewCrossings(crossings)) {
+            this.pullShiftParamsY(groups.slice(i).flatMap(g => g.items), -dy);
+            this.pullRefreshAll();
+            continue;
+          }
+          moved = true;
+        }
+
+        floorBottom = this.pullLaneBottom(laneNo, process);
+      }
+
+      if (!moved) break;
+      movedAny = true;
+    }
+
+    return movedAny;
+  }
+
+
+  /**
+   * D65: X-сжатие слева-направо по логическим колонкам (`p.c`).
+   *
+   * Подтягивает суффикс `c >= k` к prefix `c < k`. Ограничения — пары коробок
+   * с перекрытием по Y: зазор не меньше `columnGap` (или ширины плашки
+   * пересекающего именованного потока). Если перекрытий по Y нет, колонка не
+   * двигается: визуально подтягивать нечего.
+   */
+  pullColumnsLeft() {
+    if (!this.compactRows) return false;
+
+    let movedAny = false;
+    for (let round = 0; round < 2; round++) {
+      this.pullRefreshAll();
+      const groups = this.pullColumnGroups();
+      if (groups.length < 2) break;
+
+      let moved = false;
+      for (let i = 1; i < groups.length; i++) {
+        const dx = this.pullShiftForX(groups, i);
+        if (!(dx > 0.5)) continue;
+
+        const shape = this.pullRouteShape();
+        const crossings = this.pullCrossings();
+        this.pullShiftParamsX(groups.slice(i).flatMap(g => g.items), dx);
+        this.pullRefreshAll();
+        if (this.pullRoutesWorse(shape) || this.pullHasNewCrossings(crossings)) {
+          this.pullShiftParamsX(groups.slice(i).flatMap(g => g.items), -dx);
+          this.pullRefreshAll();
+          continue;
+        }
+        moved = true;
+      }
+
+      if (!moved) break;
+      movedAny = true;
+    }
+    return movedAny;
+  }
+
+
+  /** Логические колонки корневого контейнера, слева-направо. */
+  pullColumnGroups() {
+    const byCol = new Map();
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.spec || p.p) continue;
+      if (p.x === undefined || p.y === undefined || p.c === undefined) continue;
+      if (p.node && p.node.tag === 'boundaryEvent') continue;
+      if (!byCol.has(p.c)) byCol.set(p.c, { key: p.c, items: [] });
+      byCol.get(p.c).items.push(p);
+    }
+    return [...byCol.values()].sort((a, b) => a.key - b.key);
+  }
+
+
+  pullShiftForX(groups, index) {
+    const prefix = groups.slice(0, index).flatMap(g => g.items);
+    const suffix = groups.slice(index).flatMap(g => g.items);
+    const prefixIds = new Set(prefix.map(p => p.id));
+    const suffixIds = new Set(suffix.map(p => p.id));
+
+    for (const p of this.elemParams.values()) {
+      if (!p.id || !p.node || p.node.tag !== 'boundaryEvent') continue;
+      if (prefixIds.has(p.node.attachedToRef)) prefixIds.add(p.id);
+    }
+
+    const prefixBoxes = this.pullBoxes(prefix)
+      .concat(this.pullBoundaryBoxes(prefixIds))
+      .concat(this.pullFlowBoxes('cols', prefixIds, null));
+    const suffixBoxes = this.pullBoxes(suffix)
+      .concat(this.pullBoundaryBoxes(suffixIds));
+
+    const target = this.pullTargetX(groups[index].key);
+    let limit = Infinity;
+    for (const a of prefixBoxes) {
+      for (const b of suffixBoxes) {
+        const overlapY = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+        if (overlapY <= 0.5) continue;
+        const gap = b.x1 - a.x2;
+        limit = Math.min(limit, gap - target);
+      }
+    }
+    limit = Math.min(limit, this.pullFlowShiftLimitX(groups[index].key));
+    return Number.isFinite(limit) ? Math.max(0, limit) : 0;
+  }
+
+
+  /** Целевой зазор X: `columnGap` или ширина плашки пересекающего потока. */
+  pullTargetX(k) {
+    let target = LAYOUT.columnGap;
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow' || !elem.name) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const targetParams = this.elemParams.get(elem.targetRef);
+      if (!source || !targetParams) continue;
+      if (source.p || targetParams.p) continue;
+      if (source.c === undefined || targetParams.c === undefined) continue;
+      if ((source.c < k) === (targetParams.c < k)) continue;
+      target = Math.max(target,
+        edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX);
+    }
+    return target;
+  }
+
+
+  pullShiftParamsX(params, dx) {
+    for (const p of params) {
+      // Развёрнутая рамка подпроцесса не двигается этим пассом: её содержимое
+      // живёт в абсолютных координатах, а B-26 не сжимает подпроцессы (B-27).
+      if (p.node && isSubProcessTag(p.node.tag) && p.node.isExpanded !== false) continue;
+      this.shiftParamX(p, -dx);
+    }
+  }
+
+
+  /**
+   * Предел X-сдвига по рёбрам, пересекающим границу: правый поток не должен
+   * превратиться в левый. Раньше колонка цели уезжала левее правой грани
+   * источника, и `Flow_35` в 5.txt заканчивался левее начала (INV-22).
+   */
+  pullFlowShiftLimitX(k) {
+    let limit = Infinity;
+    const need = this.pullTargetX(k);
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if (source.p || target.p) continue;
+      if (source.c === undefined || target.c === undefined) continue;
+
+      const sourcePrefix = source.c < k;
+      const targetPrefix = target.c < k;
+      if (sourcePrefix === targetPrefix) continue;
+
+      const sourceRight = source.x + (source.w || 0);
+      const targetRight = target.x + (target.w || 0);
+      if (sourcePrefix && target.x >= sourceRight - 0.5) {
+        limit = Math.min(limit, target.x - sourceRight - need);
+      } else if (!sourcePrefix && source.x >= targetRight - 0.5) {
+        limit = Math.min(limit, source.x - targetRight - need);
+      }
+    }
+    return limit;
+  }
+
+
+  /** Номер дорожки узла по логическому ряду (`r = (lane-1)*B + branch`). */
+  pullLaneNo(p) {
+    const B = Math.max(1, this.numOfBrunches || 1);
+    return Math.floor((((p && p.r) || 1) - 1) / B) + 1;
+  }
+
+
+  /** Верх контента узла с учётом полосы под подписи потока/шлюза. */
+  pullTop(p) {
+    return Math.min(this.contentTop(p), p.y - (p.labelsH || 0));
+  }
+
+
+  /** Низ контента узла. */
+  pullBottom(p) {
+    return this.contentBottom(p);
+  }
+
+
+  /** Узлы дорожки, которые двигаются пассом (без boundary — они едут с владельцем). */
+  pullLaneParams(laneNo) {
+    return [...this.elemParams.values()].filter(p =>
+      p.id && !p.spec && !p.p && p.x !== undefined && p.y !== undefined
+      && !(p.node && p.node.tag === 'boundaryEvent')
+      && this.pullLaneNo(p) === laneNo);
+  }
+
+
+  pullLaneTop(laneNo) {
+    const params = this.pullLaneParams(laneNo);
+    return params.length ? Math.min(...params.map(p => this.pullTop(p))) : Infinity;
+  }
+
+
+  pullLaneBottom(laneNo, process) {
+    const params = this.pullLaneParams(laneNo);
+    let bottom = params.length ? Math.max(...params.map(p => this.pullBottom(p))) : -Infinity;
+    if (process && process.lanes && process.lanes[laneNo - 1]) {
+      const bypass = this.laneBypassBottom(process.lanes[laneNo - 1]);
+      if (bypass > 0) bottom = Math.max(bottom, bypass);
+    }
+    return bottom;
+  }
+
+
+  /** Логические ряды одной дорожки, сверху вниз. */
+  pullRowGroupsOfLane(laneNo) {
+    const byRow = new Map();
+    for (const p of this.pullLaneParams(laneNo)) {
+      const key = p.r === undefined ? 'y' + Math.round(p.y) : p.r;
+      if (!byRow.has(key)) byRow.set(key, { key, items: [] });
+      byRow.get(key).items.push(p);
+    }
+    const groups = [...byRow.values()];
+    for (const group of groups) {
+      group.top = Math.min(...group.items.map(p => this.pullTop(p)));
+    }
+    groups.sort((a, b) => a.top - b.top || a.key - b.key);
+    return groups;
+  }
+
+
+  /** Сдвиг набора узлов по Y вверх на `dy` (положительное — вверх). */
+  pullShiftParamsY(params, dy) {
+    for (const p of params) this.shiftParamY(p, -dy);
+  }
+
+
+  /**
+   * Пары «трасса × фигура», которые сейчас пересекаются.
+   *
+   * Критерий тот же, что в `reserveCrossedBands`: свой контейнер, без источника
+   * и цели, рамка подпроцесса — не препятствие. Нужен, чтобы сжатие не
+   * «сажало» вертикаль возвратного потока на фигуру, не добавляя звеньев.
+   */
+  pullCrossings() {
+    const result = new Set();
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const route = this.edgesParams.get(id);
+      if (!route || !route.waypoints) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      if (!source) continue;
+      const container = source.p || null;
+
+      for (let i = 0; i + 1 < route.waypoints.length; i++) {
+        const from = route.waypoints[i];
+        const to = route.waypoints[i + 1];
+        const thin = {
+          x: Math.min(from[0], to[0]) - 0.5,
+          y: Math.min(from[1], to[1]) - 0.5,
+          width: Math.abs(to[0] - from[0]) + 1,
+          height: Math.abs(to[1] - from[1]) + 1,
+        };
+
+        for (const params of this.elemParams.values()) {
+          if (!params.id || params.x === undefined) continue;
+          if (params.id === elem.sourceRef || params.id === elem.targetRef) continue;
+          if ((params.p || null) !== container) continue;
+          if (isSubProcessTag(params.node && params.node.tag)) continue;
+
+          const rect = {
+            x: params.x + 1,
+            y: params.y + 1,
+            width: (params.w || 0) - 2,
+            height: (params.realH || params.h || 0) - 2,
+          };
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (!overlaps(rect, thin)) continue;
+          result.add(id + '|' + params.id);
+        }
+      }
+    }
+    return result;
+  }
+
+
+  /** Появились ли после сдвига новые пары «трасса × фигура». */
+  pullHasNewCrossings(before) {
+    for (const key of this.pullCrossings()) {
+      if (!before.has(key)) return true;
+    }
+    return false;
+  }
+
+
+  pullRouteShape() {
+    const shape = new Map();
+    for (const [id, edge] of this.edgesParams) {
+      shape.set(id, edge.waypoints.length);
+    }
+    return shape;
+  }
+
+
+  pullRoutesWorse(before) {
+    for (const [id, count] of before) {
+      const edge = this.edgesParams.get(id);
+      if (edge && edge.waypoints.length > count) return true;
+    }
+    return false;
+  }
+
+
+  /**
+   * Фактическая геометрия после сдвига: подписи, boundary-кружки и трассы.
+   * Для нового пасса этого мало — нужен ещё сдвиг детей подпроцесса, его
+   * делает `shiftParamY` вместе с рамкой.
+   */
+  pullRefreshAll() {
+    this.attachBoundaryParams(this.repr);
+    this.attachNodeLabels(this.repr);
+    this.calcEdges(this.repr);
+    for (const sp of this.subprocesses) {
+      this.attachBoundaryParams(sp.repr);
+      this.attachNodeLabels(sp.repr);
+      this.calcEdges(sp.repr);
+    }
+  }
+
+  /**
+   * На сколько можно поднять ряд `groups[index]` вверх.
+   *
+   * Ограничения:
+   * - пары коробок `prefix × suffix` с перекрытием по X: зазор до `visualIndent`;
+   * - верх дорожки: ряд не поднимается выше её верхнего контента (`laneTop`).
+   *
+   * Если X-пересечений с контентом выше нет, ряд поднимается ровно до
+   * `laneTop` — так «Обработать сбой» встаёт вплотную к дорожке «Руководитель»,
+   * хотя в своём X-окне над ним никого нет.
+   */
+  pullShiftForY(groups, index, laneTop, process) {
+    const prefix = groups.slice(0, index).flatMap(g => g.items);
+    const suffix = groups.slice(index).flatMap(g => g.items);
+    const prefixIds = new Set(prefix.map(p => p.id));
+    const suffixIds = new Set(suffix.map(p => p.id));
+
+    for (const p of this.elemParams.values()) {
+      if (!p.id || !p.node || p.node.tag !== 'boundaryEvent') continue;
+      if (prefixIds.has(p.node.attachedToRef)) prefixIds.add(p.id);
+    }
+
+    const prefixBoxes = this.pullBoxes(prefix)
+      .concat(this.pullBoundaryBoxes(prefixIds))
+      .concat(this.pullFlowBoxes('rows', prefixIds, process));
+    const suffixBoxes = this.pullBoxes(suffix)
+      .concat(this.pullBoundaryBoxes(suffixIds));
+
+    let limit = Infinity;
+    for (const a of prefixBoxes) {
+      for (const b of suffixBoxes) {
+        const overlapX = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+        if (overlapX <= 0.5) continue;
+        const gap = b.y1 - a.y2;
+        limit = Math.min(limit, gap - this.pullTargetY(a, b));
+      }
+    }
+
+    const rowTop = Math.min(...groups[index].items.map(p => this.pullTop(p)));
+    limit = Math.min(limit, rowTop - laneTop);
+    if (!Number.isFinite(limit)) limit = rowTop - laneTop;
+    return Math.max(0, limit);
+  }
+
+
+  /**
+   * Коробки контента узла: фигура, подписи, артефакты, полоса подписей ряда.
+   * Набор, а не один общий прямоугольник: широкий вынос подписи не должен
+   * запрещать сжатие там, где его нет.
+   */
+  pullBoxes(params) {
+    const result = [];
+    for (const p of params) {
+      if (p.x === undefined || p.y === undefined) continue;
+      const w = p.w || 0;
+      const h = p.realH || p.h || 0;
+      if (w <= 0 || h <= 0) continue;
+      const laneNo = this.pullLaneNo(p);
+      result.push({ x1: p.x, x2: p.x + w, y1: p.y, y2: p.y + h, laneNo });
+
+      const label = p.node && p.node.labelPos;
+      if (label && label.width) {
+        result.push({
+          x1: label.x, x2: label.x + label.width,
+          y1: label.y, y2: label.y + label.height, laneNo,
+        });
+      }
+      if (p.artifactsH) {
+        result.push({ x1: p.x, x2: p.x + w, y1: p.y - p.artifactsH, y2: p.y, laneNo });
+      }
+      if (p.artifactsBelow) {
+        result.push({
+          x1: p.x, x2: p.x + w,
+          y1: p.y + h, y2: p.y + h + p.artifactsBelow, laneNo,
+        });
+      }
+      if (p.artifactsLeft) {
+        result.push({ x1: p.x - p.artifactsLeft, x2: p.x, y1: p.y, y2: p.y + h, laneNo });
+      }
+      if (p.artifactsRight) {
+        result.push({ x1: p.x + w, x2: p.x + w + p.artifactsRight, y1: p.y, y2: p.y + h, laneNo });
+      }
+      if (p.labelsH) {
+        result.push({ x1: p.x, x2: p.x + w, y1: p.y - p.labelsH, y2: p.y, laneNo });
+      }
+      // Подписи ветвей шлюза стоят справа и в `labelPos` не попадают.
+      const right = p.contentRight || 0;
+      if (this.isGatewayId(p.id) && right > (p.artifactsRight || 0)) {
+        result.push({
+          x1: p.x + w + (p.artifactsRight || 0), x2: p.x + w + right,
+          y1: p.y, y2: p.y + h, laneNo,
+        });
+      }
+    }
+    return result;
+  }
+
+  /** Кружки и подписи граничных событий владельцев из набора. */
+  pullBoundaryBoxes(ownerIds) {
+    const result = [];
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.spec || p.p || !p.node) continue;
+      if (p.node.tag !== 'boundaryEvent') continue;
+      if (!ownerIds.has(p.node.attachedToRef)) continue;
+      const laneNo = this.pullLaneNo(p);
+      const w = p.w || LAYOUT.boundarySize;
+      const h = p.realH || p.h || LAYOUT.boundarySize;
+      result.push({ x1: p.x, x2: p.x + w, y1: p.y, y2: p.y + h, laneNo });
+      const label = p.node.labelPos;
+      if (label && label.width) {
+        result.push({
+          x1: label.x, x2: label.x + label.width,
+          y1: label.y, y2: label.y + label.height, laneNo,
+        });
+      }
+    }
+    return result;
+  }
+
+
+  /**
+   * Неподвижные препятствия от трасс: реальные отрезки и плашки рёбер, у
+   * которых ОБА конца в prefix. Рёбра через границу будут пересчитаны и
+   * сжатие не запрещают (для них резервируется целевой зазор).
+   *
+   * `pullFlowBoxes('cols', ...)` дополнительно отдаёт коридоры message flow;
+   * `pullFlowBoxes('rows', ...)` — обводную трассу дорожки.
+   */
+  pullFlowBoxes(axis, prefixIds, process) {
+    const result = [];
+    const addEdges = (repr) => {
+      for (const [id, elem] of repr) {
+        if (elem.tag !== 'sequenceFlow') continue;
+        if (!prefixIds.has(elem.sourceRef) || !prefixIds.has(elem.targetRef)) continue;
+        const source = this.elemParams.get(elem.sourceRef);
+        const laneNo = source ? this.pullLaneNo(source) : null;
+        const edge = this.edgesParams.get(id);
+        if (!edge) continue;
+        const points = edge.waypoints || [];
+        for (let i = 0; i + 1 < points.length; i++) {
+          const [x1, y1] = points[i];
+          const [x2, y2] = points[i + 1];
+          result.push({
+            x1: Math.min(x1, x2) - 0.5, x2: Math.max(x1, x2) + 0.5,
+            y1: Math.min(y1, y2) - 0.5, y2: Math.max(y1, y2) + 0.5,
+            laneNo,
+          });
+        }
+        const box = edge.labelBox;
+        if (box) {
+          result.push({
+            x1: box.x, x2: box.x + box.width,
+            y1: box.y, y2: box.y + box.height, laneNo,
+          });
+        }
+      }
+    };
+    addEdges(this.repr);
+    for (const sp of this.subprocesses) addEdges(sp.repr);
+
+    if (axis === 'cols') {
+      for (const corridor of this.messageCorridorsFor(null)) {
+        const source = this.elemParams.get(corridor.nodeId);
+        if (!source || !prefixIds.has(source.id)) continue;
+        result.push({
+          x1: corridor.x - 0.5, x2: corridor.x + 0.5,
+          y1: Math.min(corridor.sourceTop, corridor.from),
+          y2: Math.max(corridor.sourceBottom, corridor.from),
+          laneNo: null,
+        });
+      }
+    } else if (process && process.lanes && process.lanes.length) {
+      process.lanes.forEach((lane, index) => {
+        const y = this.laneBypassBottom(lane);
+        if (!(y > 0)) return;
+        const laneNo = index + 1;
+        const params = this.pullLaneParams(laneNo);
+        if (!params.length) return;
+        const minX = Math.min(...params.map(p => p.x));
+        const maxX = Math.max(...params.map(p => p.x + (p.w || 0)));
+        result.push({
+          x1: minX, x2: maxX, y1: y - 0.5, y2: y + 0.5, laneNo,
+        });
+      });
+    }
+
+    return result;
+  }
+
+
+  /** Целевой зазор по Y: внутри дорожки — `visualIndent`, между — `2*contentPadding`. */
+  pullTargetY(a, b) {
+    const same = (a.laneNo || null) === (b.laneNo || null);
+    return same ? LAYOUT.visualIndent : 2 * LAYOUT.contentPadding;
+  }
+
+
   /**
    * D32: вертикальный аналог `compactDeadColumns` — сжатие пустых полос по Y
    * внутри области.
+
+
+
+
+
+
    *
    * `compactDeadRows` ищет мёртвую полосу по ВСЕЙ ширине схемы, и полоса справа
    * от подпроцесса для него не пуста: её перекрывает рамка. Поэтому правый блок

@@ -113,6 +113,56 @@ def lane_gaps(diagram):
     return gaps
 
 
+def axis_gap_max(diagram, axis):
+    """Максимальный зазор до ближайшей фигуры справа (X) или снизу (Y).
+
+    Для каждой фигуры берётся ближайшая фигура с перекрытием по
+    перпендикулярной оси; максимум по контейнерам. Рамки развёрнутых
+    подпроцессов не участвуют: их содержимое живёт внутри.
+    """
+    best = None
+    for container in diagram.container_children:
+        shapes = []
+        for node in diagram.direct_children(container):
+            if node['tag'] == 'boundaryEvent':
+                continue
+            shape = diagram.shape_of(node['id'])
+            if not shape:
+                continue
+            if node['tag'] in invariants.SUBPROCESS_TAGS and shape['is_expanded']:
+                continue
+            shapes.append(shape['bounds'])
+
+        for own in shapes:
+            nearest = None
+            for other in shapes:
+                if own is other:
+                    continue
+                if axis == 'x':
+                    if other['x'] <= own['x'] + 0.5:
+                        continue
+                    overlap = min(
+                        invariants.rect_bottom(own), invariants.rect_bottom(other)) \
+                        - max(own['y'], other['y'])
+                    if overlap <= 0.5:
+                        continue
+                    gap = other['x'] - invariants.rect_right(own)
+                else:
+                    if other['y'] <= own['y'] + 0.5:
+                        continue
+                    overlap = min(
+                        invariants.rect_right(own), invariants.rect_right(other)) \
+                        - max(own['x'], other['x'])
+                    if overlap <= 0.5:
+                        continue
+                    gap = other['y'] - invariants.rect_bottom(own)
+                if nearest is None or gap < nearest:
+                    nearest = gap
+            if nearest is not None and (best is None or nearest > best):
+                best = nearest
+    return best
+
+
 def case_metrics(diagram):
     participants = sorted(
         (shape for shape in diagram.shapes.values()
@@ -143,6 +193,8 @@ def case_metrics(diagram):
     gaps = lane_gaps(diagram)
     hit_pairs = invariants.inv_17_segments_figures(diagram)
     gap = figure_gap(diagram)
+    column_gap = axis_gap_max(diagram, 'x')
+    row_gap = axis_gap_max(diagram, 'y')
 
     return {
         'figures': len(diagram.flow_node_shapes()),
@@ -159,6 +211,8 @@ def case_metrics(diagram):
         'laneGaps': [round(value, 2) for value in gaps],
         'minLaneGap': round(min(gaps), 2) if gaps else None,
         'maxLaneGap': round(max(gaps), 2) if gaps else None,
+        'maxColumnGap': round(column_gap, 2) if column_gap is not None else None,
+        'maxRowGap': round(row_gap, 2) if row_gap is not None else None,
     }
 
 
