@@ -85,6 +85,12 @@ export class BpmnLayoutGenerator {
     this.artifactsAboveTask = new Map();
     this.artifactsBelowTask = new Map();
     this.artifactsSideTask  = new Map();
+    // Контейнер, который сейчас сжимает `optimizeLayout`: null — корень,
+    // иначе id подпроцесса. `compressOrigin*` — абсолютное начало его субгрида.
+    this.compressContainer  = null;
+    this.compressRepr       = null;
+    this.compressOriginX    = 0;
+    this.compressOriginY    = 0;
   }
 
   generate() {
@@ -214,6 +220,9 @@ export class BpmnLayoutGenerator {
     this.calcGridSizes(process);
 
     this.calcElemsCoords(this.repr, this.grid);
+    // Сначала концы — на общую правую границу контейнера: это правый фронт,
+    // от которого потом считаются границы колонок.
+    this.alignEndEventRight(null, this.repr);
     // Подписи фигур ставятся ДО раздвижки дорожек: рамка подписи — часть контента,
     // а дорожки раздвигаются по контенту. После сдвига рядов подписи переставляются.
     this.attachNodeLabels(this.repr);
@@ -227,6 +236,7 @@ export class BpmnLayoutGenerator {
     // на первой строке новой дорожки), поэтому padLaneRows не нужен.
     for (const sp of this.subprocesses) {
       this.calcElemsCoords(sp.repr, sp.grid, sp.id);
+      this.alignEndEventRight(sp.id, sp.repr);
       const parent = this.elemParams.get(sp.id);
       sp.originX = parent ? parent.x : 0;
       sp.originY = parent ? parent.y : 0;
@@ -237,6 +247,10 @@ export class BpmnLayoutGenerator {
 
     this.calcEdges(this.repr);
     for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+
+    // Python-компрессор X: липкий сдвиг суффикса по подорожечным фронтам.
+    // В core он был удалён в D67; возвращаем, чтобы проверить «лесенку».
+    this.optimizeLayout();
 
     // D67: X задаёт клетка (col, branch) и компрессор `compress('x')`;
     // optimizeLayout/realignByLogicalColumns/resolveColumnOverlaps больше не
@@ -404,6 +418,59 @@ export class BpmnLayoutGenerator {
       if (sub) continue;
       if (this.labelsSignature() === before) break;
     }
+
+    // ФИНАЛЬНАЯ X-компрессия — после всех пассов, двигающих X. Раньше её
+    // откатывали `clearFrameColumns`/`compressAxis`/`spreadEventLabelsFromStrokes`.
+    // Дальше только подписи/трассы/пул, X уже не меняется.
+    // Кружки boundary перепривязываются ДО и ПОСЛЕ: иначе их подписи остаются
+    // на старом x и `contentRightOf` раздувает фронт дорожки (3.txt: е5 не ехал).
+    this.attachBoundaryParams(this.repr);
+    for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+    this.packColumnsByY();
+    this.attachBoundaryParams(this.repr);
+    for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+    this.packLanesX(process);
+    this.clearFrameOverlaps();
+    this.keepMessageCorridorsX();
+    this.clearBoundaryPinIndent(this.repr);
+    for (const sp of this.subprocesses) this.clearBoundaryPinIndent(sp.repr);
+    this.growSubprocessFrames();
+    this.alignEndEventRight(null, this.repr);
+    this.attachBoundaryParams(this.repr);
+    for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+    this.attachNodeLabels(this.repr);
+    for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+    this.calcEdges(this.repr);
+    for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+
+    // Доводка подписей ПОСЛЕ сжатия: packing двигает фигуры, и подписи событий
+    // нужно вернуть на ось, а подписи boundary — развести с соседями.
+    for (let pass = 0; pass < 4; pass++) {
+      const before = this.labelsSignature();
+      this.attachNodeLabels(this.repr);
+      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+      this.calcEdges(this.repr);
+      for (const sp of this.subprocesses) this.calcEdges(sp.repr);
+      if (this.spreadEventLabelsFromStrokes(this.repr, null)) continue;
+      let sub = false;
+      for (const sp of this.subprocesses) {
+        if (this.spreadEventLabelsFromStrokes(sp.repr, sp.id)) sub = true;
+      }
+      if (sub) continue;
+      if (this.labelsSignature() === before) break;
+    }
+    this.clearBoundaryLabelColumns(this.repr);
+    for (const sp of this.subprocesses) this.clearBoundaryLabelColumns(sp.repr);
+    // Штырёк ветки boundary — после всех сдвигов подписей.
+    this.clearBoundaryPinIndent(this.repr);
+    for (const sp of this.subprocesses) this.clearBoundaryPinIndent(sp.repr);
+    this.growSubprocessFrames();
+    this.attachBoundaryParams(this.repr);
+    for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+    this.attachNodeLabels(this.repr);
+    for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
+    this.calcEdges(this.repr);
+    for (const sp of this.subprocesses) this.calcEdges(sp.repr);
 
     // D63: рамка подпроцесса — derived-контейнер, подпись граничного события —
     // правый вынос footprint'а владельца. Отдельные пассы для этих двух правил
@@ -2070,11 +2137,40 @@ export class BpmnLayoutGenerator {
         // кружок висит.
         if (sourceParams.boundaryUp) {
           const firstWaypoint = this.getNodeHandleCoords(sourceParams.id, 't');
+          const targetCenter = targetParams.x + (targetParams.w || 0) / 2;
+          const sourceCenter = sourceParams.x + (sourceParams.w || 0) / 2;
+          const targetCenterY = targetParams.y + (targetParams.realH || targetParams.h || 0) / 2;
+          if (targetCenter > sourceCenter + 0.5 && targetParams.x < firstWaypoint[0] - 0.5
+              && targetCenterY < firstWaypoint[1] - 0.5) {
+            // Цель перекрывает кружок по X: левая грань развернула бы поток
+            // назад. Входим в центр правой грани после вертикали вверх.
+            this.setEdgeParams(id, [
+              firstWaypoint,
+              [firstWaypoint[0], targetCenterY],
+              [targetParams.x + (targetParams.w || 0), targetCenterY],
+            ], elem);
+            continue;
+          }
           this.setEdgeParams(id, this.boundaryUpRoute(firstWaypoint, targetParams), elem);
           continue;
         }
 
         const firstWaypoint = this.getNodeHandleCoords(sourceParams.id, 'b');
+        const boundaryTargetCenter = targetParams.x + (targetParams.w || 0) / 2;
+        const boundarySourceCenter = sourceParams.x + (sourceParams.w || 0) / 2;
+        const boundaryTargetCenterY = targetParams.y
+          + (targetParams.realH || targetParams.h || 0) / 2;
+        if (boundaryTargetCenter > boundarySourceCenter + 0.5
+            && targetParams.x < firstWaypoint[0] - 0.5
+            && boundaryTargetCenterY > firstWaypoint[1] + 0.5) {
+          // Цель перекрывает кружок по X: входим в центр правой грани.
+          this.setEdgeParams(id, [
+            firstWaypoint,
+            [firstWaypoint[0], boundaryTargetCenterY],
+            [targetParams.x + (targetParams.w || 0), boundaryTargetCenterY],
+          ], elem);
+          continue;
+        }
         // Вход — в БЛИЖНЮЮ к источнику грань. Граничное событие висит на нижнем
         // краю владельца, то есть правее своей цели, если ветка уходит влево:
         // вход в левую грань тянул горизонталь по ВСЕМУ телу задачи, и
@@ -2114,9 +2210,15 @@ export class BpmnLayoutGenerator {
         continue;
       }
 
-      const isRightShift = sourceParams.c < targetParams.c;
-      const isDownShift  = sourceParams.r < targetParams.r;
-      const isUpShift    = sourceParams.r > targetParams.r;
+      // Направление — по фактическим центрам: после сжатия `c/r` могут
+      // разойтись с геометрией.
+      const scx = sourceParams.x + (sourceParams.w || 0) / 2;
+      const tcx = targetParams.x + (targetParams.w || 0) / 2;
+      const scy = sourceParams.y + (sourceParams.realH || sourceParams.h || 0) / 2;
+      const tcy = targetParams.y + (targetParams.realH || targetParams.h || 0) / 2;
+      const isRightShift = scx < tcx - 0.5;
+      const isDownShift  = scy < tcy - 0.5;
+      const isUpShift    = scy > tcy + 0.5;
 
       let arrowType = 'rl';
       // Вертикаль ВВЕРХ в нижнюю грань цели (`upColumnRoute`): стык цели
@@ -2262,6 +2364,17 @@ export class BpmnLayoutGenerator {
         waypoints = this.upColumnRoute(firstWaypoint, targetParams, routeOwner, routeSkip);
       } else {
         waypoints = [firstWaypoint, lastWaypoint];
+      }
+
+      // INV-22: если цель правее источника, трасса не может закончиться левее
+      // старта. После сжатия старый тип маршрута может развернуть поток — тогда
+      // входим в верхнюю/нижнюю грань цели, а не в левую.
+      const tail = waypoints[waypoints.length - 1];
+      if (tcx > scx + 0.5 && tail[0] < firstWaypoint[0] - 0.5) {
+        const face = tcy >= scy ? 't' : 'b';
+        const entry = this.getNodeHandleCoords(targetParams.id, face);
+        waypoints = this.faceEntryRoute(firstWaypoint, entry, targetParams,
+          routeOwner, routeSkip);
       }
 
       this.setEdgeParams(id, waypoints, elem);
@@ -2435,8 +2548,10 @@ export class BpmnLayoutGenerator {
     const straight = [firstWaypoint, [lastWaypoint[0], firstWaypoint[1]], lastWaypoint];
     if (!this.labelBlocked(straight, owner, skipIds)) return straight;
 
-    const sideEntry = this.getNodeHandleCoords(targetParams.id, 'l');
-    return this.corridorRoute(firstWaypoint, sideEntry, owner, skipIds);
+    // Прямая занята подписью — меняем ФОРМУ трассы, но не анкер: вход остаётся
+    // в центр той же грани. Уход в левую грань разворачивал поток назад
+    // (7.txt: Flow_6, цель ниже и правее источника).
+    return this.corridorRoute(firstWaypoint, lastWaypoint, owner, skipIds);
   }
 
 
@@ -3452,6 +3567,477 @@ export class BpmnLayoutGenerator {
     }
   }
 
+
+  /**
+   * Python-компрессор X: липкий сдвиг суффикса по подорожечным фронтам.
+   *
+   * Это НЕ `compressAxis` (глобальные пустые промежутки). Для каждой колонки
+   * справа налево собирается суффикс — все элементы с `x >= левой границы
+   * колонки`. Для каждой полосы ряда считается зазор между самым правым
+   * статичным и самым левым сдвигаемым элементом; суффикс едет влево на
+   * минимум этих зазоров. Поэтому «лесенка» схлопывается даже там, где
+   * глобального пустого промежутка нет: фигура в другой полосе тоже входит
+   * в суффикс и едет вместе с ним.
+   */
+  /**
+   * Все концы контейнера — на общей правой границе.
+   *
+   * Берётся самый правый из концов; остальные встают по нему. Это задаёт
+   * правый фронт, от которого потом считается сжатие колонок. Один конец
+   * ничего не меняет: его правый край и так граница.
+   */
+  alignEndEventRight(processId, repr) {
+    const owner = processId || null;
+    const ends = [];
+    for (const [id, elem] of repr) {
+      if (elem.tag !== 'endEvent') continue;
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined || p.spec) continue;
+      if ((p.p || null) !== owner) continue;
+      ends.push(p);
+    }
+    if (ends.length < 2) return;
+    let right = -Infinity;
+    for (const p of ends) right = Math.max(right, p.x + (p.w || 0));
+    for (const p of ends) p.x = right - (p.w || 0);
+  }
+
+  /**
+   * Фактический правый край содержимого фигуры: фигура, её подпись и подписи
+   * прикреплённых boundary-событий. В отличие от `contentRight`, это не резерв
+   * «на будущее», а уже занятое место — по нему и меряем фронт дорожки.
+   */
+  contentRightOf(p) {
+    let right = p.x + (p.w || 0) + (p.artifactsRight || 0);
+    const node = p.node;
+    const labelW = node ? this.labelWidth(node) : 0;
+    if (labelW > 0) {
+      // Подпись события/шлюза центрируется по фигуре — её ширина тоже контент.
+      const center = p.x + (p.w || 0) / 2;
+      right = Math.max(right, center + labelW / 2);
+    }
+    if (node && node.labelPos) {
+      right = Math.max(right, node.labelPos.x + node.labelPos.width);
+    }
+    for (const [, elem] of this.repr) {
+      if (elem.tag !== 'boundaryEvent') continue;
+      if (!elem.node || elem.node.attachedToRef !== p.id) continue;
+      const label = elem.node.labelPos;
+      if (label) right = Math.max(right, label.x + label.width);
+    }
+    return right;
+  }
+
+  /**
+   * Правый предел для клетки: если в её дорожке и по её Y стоит развёрнутая
+   * рамка подпроцесса, клетка не имеет права встать левее рамки.
+   */
+  frameRightLimit(p) {
+    let limit = -Infinity;
+    const top = p.y;
+    const bottom = p.y + (p.realH || p.h || 0);
+    const laneId = p.node && p.node.laneId;
+    for (const frame of this.elemParams.values()) {
+      if (!frame.id || frame.p || frame.spec || frame === p) continue;
+      if (!this.isExpandedFrame(frame)) continue;
+      if (!frame.node || frame.node.laneId !== laneId) continue;
+      const frameBottom = frame.y + (frame.realH || frame.h || 0);
+      if (bottom <= frame.y + 0.5 || top >= frameBottom - 0.5) continue;
+      limit = Math.max(limit, frame.x + (frame.w || 0) + LAYOUT.columnGap);
+    }
+    return limit;
+  }
+
+  /**
+   * Выравнивание левого края логической колонки.
+   *
+   * Клетки одной логической колонки, чьи Y-окна не пересекаются, встают на
+   * общий левый край; перекрывающиеся по Y — в следующую полосу. Ширина
+   * полосы — max footprint; следующая полоса — через `columnGap`. Двигаем
+   * только влево: убираем пустой зазор, но не раздвигаем схему.
+   */
+  packColumnsByY() {
+    const B = this.numOfBrunches || 1;
+    const groups = new Map();
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.p || p.spec || p.x === undefined) continue;
+      if (p.node && p.node.tag === 'boundaryEvent') continue;
+      const col = Math.floor(((p.c || 1) - 1) / B) + 1;
+      if (!groups.has(col)) groups.set(col, []);
+      groups.get(col).push(p);
+    }
+
+    const laneFront = new Map();
+    for (const col of [...groups.keys()].sort((a, b) => a - b)) {
+      const cells = groups.get(col);
+      if (cells.length < 2) continue;
+
+      const infos = cells.map((p) => {
+        const fp = this.footprint(p);
+        return {
+          p,
+          left: fp.bounds.x,
+          top: fp.top,
+          bottom: fp.bottom,
+          width: fp.bounds.width,
+          leftOff: p.x - fp.bounds.x,
+        };
+      });
+      infos.sort((a, b) => a.left - b.left);
+
+      const base = Math.min(...infos.map(i => i.left));
+      const bands = [];
+      for (const info of infos) {
+        let band = bands.find(b => info.bottom <= b.top - LAYOUT.visualIndent
+          || info.top >= b.bottom + LAYOUT.visualIndent);
+        if (!band) {
+          band = { top: info.top, bottom: info.bottom, width: 0, items: [] };
+          bands.push(band);
+        }
+        band.top = Math.min(band.top, info.top);
+        band.bottom = Math.max(band.bottom, info.bottom);
+        band.width = Math.max(band.width, info.width);
+        band.items.push(info);
+      }
+
+      let x = base;
+      for (const band of bands) {
+        for (const info of band.items) {
+          const laneId = info.p.node && info.p.node.laneId;
+          const laneMin = laneFront.get(laneId) || -Infinity;
+          const target = Math.min(info.p.x,
+            Math.max(x + info.leftOff, laneMin, this.frameRightLimit(info.p)));
+          const dx = target - info.p.x;
+          if (dx < -0.5) this.shiftParamX(info.p, dx);
+          // Порядок внутри дорожки: следующая фигура не может встать левее.
+          const right = this.contentRightOf(info.p) + LAYOUT.columnGap;
+          laneFront.set(laneId, Math.max(laneFront.get(laneId) || -Infinity, right));
+        }
+        x += band.width + LAYOUT.columnGap;
+      }
+      // Рамка/кружок boundary переезжают вместе с владельцем: иначе подпись
+      // остаётся на старом x и раздувает фронт следующей колонки.
+      this.attachBoundaryParams(this.repr);
+      for (const sp of this.subprocesses) this.attachBoundaryParams(sp.repr);
+    }
+  }
+
+  /**
+   * Per-lane X-упаковка: каждая дорожка сжимает свои фигуры независимо.
+   * Двигаем только влево; коридоры message flow — препятствие.
+   */
+  packLanesX(process) {
+    if (!process || !process.lanes.length) return;
+    const corridors = this.messageCorridorsFor(null);
+    for (const lane of process.lanes) {
+      const items = [...this.elemParams.values()].filter(p => p.id
+        && !p.p && !p.spec && p.x !== undefined
+        && p.node && p.node.laneId === lane.id
+        && p.node.tag !== 'boundaryEvent');
+      items.sort((a, b) => a.x - b.x);
+
+      let front = null;
+      for (let i = 0; i < items.length; i++) {
+        const p = items[i];
+        const w = p.w || 0;
+        let target = p.x;
+        if (front !== null && p.x > front + 0.5) target = front;
+        target = Math.min(p.x, Math.max(target, this.frameRightLimit(p)));
+
+        for (const c of corridors) {
+          if (p.id === c.nodeId) continue;
+          const top = p.y;
+          const bottom = p.y + (p.realH || p.h || 0);
+          const onPath = (c.dir === 'down' && bottom > c.from + 0.5)
+            || (c.dir === 'up' && top < c.from - 0.5);
+          if (!onPath) continue;
+          if (target > c.x || target + w < c.x) continue;
+          const left = c.x - LAYOUT.visualIndent / 2 - w;
+          if (front === null || left >= front) target = Math.min(target, left);
+        }
+
+        if (target < p.x - 0.5) {
+          const dx = p.x - target;
+          for (let j = i; j < items.length; j++) this.shiftParamX(items[j], -dx);
+        }
+        const right = this.contentRightOf(p) + LAYOUT.columnGap;
+        front = front === null ? right : Math.max(front, right);
+      }
+    }
+  }
+
+  /**
+   * Фигура, реально пересекающая развёрнутую рамку подпроцесса по X и Y
+   * в своей дорожке, отодвигается за правый край рамки вместе с суффиксом.
+   */
+  clearFrameOverlaps() {
+    const frames = [...this.elemParams.values()].filter(p => p.id && !p.p && !p.spec
+      && this.isExpandedFrame(p));
+    for (const frame of frames) {
+      const laneId = frame.node && frame.node.laneId;
+      if (!laneId) continue;
+      const frameRight = frame.x + (frame.w || 0);
+      const frameBottom = frame.y + (frame.realH || frame.h || 0);
+      const laneItems = [...this.elemParams.values()].filter(p => p.id && !p.p && !p.spec
+        && p.node && p.node.laneId === laneId && p.node.tag !== 'boundaryEvent')
+        .sort((a, b) => a.x - b.x);
+
+      for (const p of laneItems) {
+        if (p === frame) continue;
+        if (p.y >= frameBottom - 0.5 || p.y + (p.realH || p.h || 0) <= frame.y + 0.5) continue;
+        if (p.x >= frameRight - 0.5 || p.x + (p.w || 0) <= frame.x + 0.5) continue;
+        const need = frameRight + LAYOUT.columnGap - p.x;
+        if (need <= 0.5) continue;
+        for (const q of laneItems) {
+          if (q.x >= p.x - 0.5) this.shiftParamX(q, need);
+        }
+      }
+    }
+  }
+
+  /**
+   * Коридор message flow свободен: фигура, накрывающая его ось, уезжает вправо
+   * вместе с суффиксом своей дорожки. Один сдвиг на дорожку и коридор.
+   */
+  keepMessageCorridorsX() {
+    const corridors = this.messageCorridorsFor(null);
+    if (!corridors.length) return;
+    for (const c of corridors) {
+      const lanes = new Set([...this.elemParams.values()]
+        .filter(p => p.id && !p.p && !p.spec && p.node && p.node.laneId)
+        .map(p => p.node.laneId));
+      for (const laneId of lanes) {
+        const items = [...this.elemParams.values()].filter(p => p.id && !p.p && !p.spec
+          && p.node && p.node.laneId === laneId && p.node.tag !== 'boundaryEvent'
+          && p.id !== c.nodeId && !this.isExpandedFrame(p))
+          .sort((a, b) => a.x - b.x);
+        for (let i = 0; i < items.length; i++) {
+          const p = items[i];
+          const top = p.y;
+          const bottom = p.y + (p.realH || p.h || 0);
+          const onPath = (c.dir === 'down' && bottom > c.from + 0.5)
+            || (c.dir === 'up' && top < c.from - 0.5);
+          if (!onPath) continue;
+          if (p.x > c.x + 0.5 || p.x + (p.w || 0) < c.x - 0.5) continue;
+          const need = (c.x + LAYOUT.visualIndent / 2) - p.x;
+          if (need <= 0.5) continue;
+          for (let j = i; j < items.length; j++) {
+            if (items[j].x >= p.x - 0.5) this.shiftParamX(items[j], need);
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  optimizeLayout() {
+    let col = this.grid.cols.length;
+    let safety = 1000;
+    while (col > 0 && safety-- > 0) {
+      const prev = col;
+      col = this.shiftElements(col, 'cols');
+      if (col === prev) break;
+    }
+  }
+
+  shiftElements(idx, axis) {
+    const otherAxis = axis === 'cols' ? 'rows' : 'cols';
+    const elementsToShift = [...this.filterElements(idx, axis, 'end')];
+    const restEls = [...this.filterElements(idx, axis, 'begin')];
+    const dim = axis === 'cols' ? 'x' : 'y';
+
+    const distances = [];
+    for (let i = 0; i < this.grid[otherAxis].length; i++) {
+      let borderShifting = { x: Infinity, y: Infinity };
+      const filteredShifting = [...this.filterElements(i + 1, otherAxis, 'exact', elementsToShift)];
+      if (filteredShifting.length) {
+        borderShifting = filteredShifting.reduce((acc, e) => (e[dim] < acc[dim] ? e : acc));
+      }
+
+      let borderStatic = { x: 0, y: 0 };
+      const filteredStatic = [...this.filterElements(i + 1, otherAxis, 'exact', restEls)];
+      if (filteredStatic.length) {
+        borderStatic = filteredStatic.reduce((acc, e) => (e[dim] > acc[dim] ? e : acc));
+      }
+
+      let shiftingProj = borderShifting[dim];
+      if (borderShifting.add_gap) shiftingProj -= LAYOUT.gatewayGap;
+      if (dim === 'x') shiftingProj -= (borderShifting.artifactsLeft || 0);
+      // Статичный фронт — ПРАВЫЙ край фигуры/подписи, а не левый `x`:
+      // иначе суффикс сдвигается внутрь широкой фигуры (INV-1) и разворачивает
+      // поток (INV-22). Для waypoint размер нулевой.
+      const staticSize = dim === 'x'
+        ? (borderStatic.w || borderStatic.width || 0)
+        : (borderStatic.realH || borderStatic.h || borderStatic.height || 0);
+      let staticProj = borderStatic[dim] + staticSize;
+      if (borderStatic.add_gap) staticProj += LAYOUT.gatewayGap;
+      if (dim === 'x') staticProj += (borderStatic.artifactsRight || 0);
+
+      distances.push(shiftingProj - staticProj);
+    }
+
+    if (!distances.length) return Math.max(idx - 1, 0);
+    const shiftValue = Math.max(Math.min(...distances) - LAYOUT.columnGap, 0);
+    if (!shiftValue) return Math.max(idx - 1, 0);
+
+    let closestShiftedDot = Infinity;
+    for (const elem of elementsToShift) {
+      if (elem.id) {
+        elem[dim] -= shiftValue;
+        if (this.isExpandedFrame(elem)) {
+          this.shiftSubprocessContent(elem.id, dim === 'x' ? -shiftValue : 0,
+            dim === 'y' ? -shiftValue : 0);
+        }
+        closestShiftedDot = Math.min(elem[dim], closestShiftedDot);
+      } else if (!elem.is_label) {
+        this.shiftSingleWaypoint(elem, shiftValue, dim);
+      }
+    }
+
+    if (closestShiftedDot === Infinity) return Math.max(idx - 1, 0);
+    const affectedLane = this.getLaneForCoord(closestShiftedDot, axis) + 1;
+    return affectedLane >= idx ? Math.max(idx - 1, 0) : Math.max(affectedLane, 0);
+  }
+
+  getLaneForCoord(dot, axis) {
+    const origin = axis === 'cols' ? this.compressOriginX : this.compressOriginY;
+    const rel = dot - origin;
+    let acc = 0;
+    for (let i = 0; i < this.grid[axis].length; i++) {
+      acc += this.grid[axis][i];
+      if (rel < acc) return i;
+    }
+    return this.grid[axis].length - 1;
+  }
+
+  shiftSingleWaypoint(wpData, shiftValue, dim) {
+    const edge = this.edgesParams.get(wpData.parent);
+    if (!edge) return;
+    const wp = edge.waypoints[wpData.idx];
+    if (!wp) return;
+    if (dim === 'x') edge.waypoints[wpData.idx] = [wp[0] - shiftValue, wp[1]];
+    else edge.waypoints[wpData.idx] = [wp[0], wp[1] - shiftValue];
+  }
+
+  getConvertedWaypoints() {
+    const result = [];
+    for (const [flowId, edge] of this.edgesParams) {
+      if (this.compressRepr && !this.compressRepr.has(flowId)) continue;
+      const waypoints = edge.waypoints;
+      for (let i = 0; i < waypoints.length; i++) {
+        const wp = waypoints[i];
+        result.push({
+          x: wp[0], y: wp[1], idx: i, is_label: false,
+          parent: flowId, is_virtual: false, is_intermediate: false, add_gap: false,
+        });
+      }
+      // Подпись потока — контент только когда она есть. У трассы без имени
+      // `label` — служебная точка у старта, и как ограничитель она запрещала
+      // бы сдвигать правую часть ближе `columnGap` к началу своей трассы.
+      if (edge.labelBox) {
+        result.push({
+          x: edge.label[0], y: edge.label[1], is_label: true, idx: -1,
+          parent: flowId, is_virtual: false, is_intermediate: true, add_gap: false,
+        });
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Виртуальные точки трасс — по одной на каждую полосу сетки, которую
+   * отрезок пересекает поперёк оси сжатия.
+   *
+   * Без них сжатие «проезжает» сквозь трассу: вертикаль длинного потока не
+   * держит ни один ряд, и правая часть схемы уезжает влево, пока не упрётся
+   * в первое препятствие, которое оказалось в её ряду. Полоса берётся по
+   * ДРУГОЙ оси (для `cols` — `rows`), диапазон — по координатам отрезка на
+   * этой же оси.
+   */
+  getVirtualWaypoints(axis) {
+    const axisIdx = axis === 'cols' ? 0 : 1;
+    const otherIdx = 1 - axisIdx;
+    const axisXY = axis === 'cols' ? 'x' : 'y';
+    const otherXY = axis === 'cols' ? 'y' : 'x';
+    const otherOrigin = axis === 'cols' ? this.compressOriginY : this.compressOriginX;
+
+    const filteredData = new Map();
+    for (const [key, val] of this.edgesParams) {
+      if (this.compressRepr && !this.compressRepr.has(key)) continue;
+      const wp = val.waypoints;
+      const counts = new Map();
+      for (const [x, y] of wp) {
+        const v = axis === 'cols' ? x : y;
+        counts.set(v, (counts.get(v) || 0) + 1);
+      }
+      const newWp = wp.filter(p => counts.get(axis === 'cols' ? p[0] : p[1]) > 1);
+      if (newWp.length) filteredData.set(key, newWp);
+    }
+
+    const result = [];
+    for (const [key, waypoints] of filteredData) {
+      const coords = waypoints.map(p => p[otherIdx]);
+      const start = Math.min(...coords);
+      const end = Math.max(...coords);
+      const constComp = waypoints[0][axisIdx];
+
+      let acc = 0;
+      for (const bar of this.grid[otherIdx === 0 ? 'cols' : 'rows']) {
+        const lower = acc;
+        acc += bar;
+        if (bar <= 0) continue;
+        if (Math.max(start, lower) >= Math.min(end, acc)) continue;
+        result.push({
+          is_label: false, parent: key, idx: null, add_gap: false,
+          is_virtual: true, [axisXY]: constComp,
+          [otherXY]: otherOrigin + lower + bar / 2,
+        });
+      }
+    }
+
+    // Коридоры сообщений — такие же виртуальные точки: держат вертикаль
+    // свободной при сжатии по X (D28).
+    if (axis === 'cols') {
+      for (const corridor of this.messageCorridorsFor(null)) {
+        result.push({
+          is_label: false, parent: null, idx: null, add_gap: true,
+          is_virtual: true, x: corridor.x, y: corridor.from,
+        });
+      }
+    }
+
+    return result;
+  }
+
+  filterElements(idx, axis, direction, elsToFilter) {
+    if (!this.grid[axis] || !this.grid[axis][idx - 1]) return [];
+    const axisXY = axis === 'cols' ? 'x' : 'y';
+    const origin = axis === 'cols' ? this.compressOriginX : this.compressOriginY;
+    const lower = origin + this.grid[axis].slice(0, idx - 1).reduce((a, b) => a + b, 0);
+    const upper = lower + this.grid[axis][idx - 1];
+
+    const match = (x) => {
+      const v = x[axisXY];
+      if (direction === 'begin') return v < lower;
+      if (direction === 'end') return v >= lower;
+      return lower <= v && v < upper;
+    };
+
+    if (!elsToFilter) {
+      const converted = this.getConvertedWaypoints();
+      const virtual = this.getVirtualWaypoints(axis);
+      const inContainer = (p) => (this.compressContainer
+        ? p.p === this.compressContainer
+        : !p.p);
+      return [
+        ...[...this.elemParams.values()].filter(inContainer).filter(match),
+        ...converted.filter(match),
+        ...virtual.filter(match),
+      ];
+    }
+    return elsToFilter.filter(match);
+  }
+
   /**
    * D32: вертикальный аналог `compactDeadColumns` — сжатие пустых полос по Y
    * внутри области.
@@ -4337,6 +4923,18 @@ export class BpmnLayoutGenerator {
     };
   }
 
+
+  /**
+   * Подтягивает рамки подпроцессов под фактический контент ПОСЛЕ финального
+   * packing. Только рост, дети не двигаются: `syncSubprocessContents` сдвигал
+   * их по устаревшему origin и ломал 3.txt.
+   */
+  growSubprocessFrames() {
+    for (const sp of this.subprocesses) {
+      const parent = this.elemParams.get(sp.id);
+      if (parent) this.fitSubprocessFrame(sp, parent);
+    }
+  }
 
   // Держит содержимое подпроцесса внутри его рамки.
   syncSubprocessContents() {

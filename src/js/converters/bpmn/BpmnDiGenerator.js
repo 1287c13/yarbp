@@ -1006,6 +1006,8 @@ function applyCollaborationArtifacts(model) {
   }
 
   const routes = messageFlowRoutes(model, nodesById);
+  keepMessageFlowsOffFigures(collab, nodesById, routes);
+  alignMessageFlowAxes(collab, nodesById, routes);
   for (const mf of collab.messageFlows) {
     if (routes.has(mf.id)) mf.waypoints = routes.get(mf.id);
   }
@@ -1054,6 +1056,131 @@ const MESSAGE_ANCHOR_CLEARANCE = LAYOUT.columnGap / 4;
  * между пулами (§4.5 п.4). Пара пулов со встречными связями иначе неразрешима:
  * требования к X у них противоречивы (B-14).
  */
+function keepMessageFlowsOffFigures(collab, nodesById, routes) {
+  for (const flow of collab.messageFlows) {
+    const points = routes.get(flow.id);
+    if (!points || points.length !== 2) continue;   // только прямые вертикали
+    const source = nodesById.get(flow.sourceRef);
+    const target = nodesById.get(flow.targetRef);
+    if (!source || !target || !source.bounds || !target.bounds) continue;
+
+    const lo = Math.max(source.bounds.x, target.bounds.x) + 1;
+    const hi = Math.min(source.bounds.x + source.bounds.width,
+      target.bounds.x + target.bounds.width) - 1;
+    if (lo >= hi) continue;
+
+    const y1 = Math.min(points[0][1], points[1][1]);
+    const y2 = Math.max(points[0][1], points[1][1]);
+    const blocked = [];
+    const containers = new Set(['subProcess', 'transaction', 'adHocSubProcess',
+      'eventSubProcess', 'participant']);
+    for (const node of nodesById.values()) {
+      if (node.id === flow.sourceRef || node.id === flow.targetRef) continue;
+      if (!node.bounds) continue;
+      if (containers.has(node.tag)) continue;   // рамки контейнеров
+      if (node.children && node.children.length) continue;
+      if (node.bounds.y >= y2 || node.bounds.y + node.bounds.height <= y1) continue;
+      blocked.push([node.bounds.x - 0.5, node.bounds.x + node.bounds.width + 0.5]);
+    }
+    blocked.sort((one, two) => one[0] - two[0]);
+
+    const free = [];
+    let cursor = lo;
+    for (const [from, to] of blocked) {
+      if (to <= cursor) continue;
+      if (from > cursor) free.push([cursor, Math.min(from, hi)]);
+      cursor = Math.max(cursor, to);
+      if (cursor >= hi) break;
+    }
+    if (cursor < hi) free.push([cursor, hi]);
+    if (!free.length) continue;
+
+    const preferred = points[0][0];
+    let best = null;
+    for (const [from, to] of free) {
+      if (to - from < 1) continue;
+      const middle = (from + to) / 2;
+      const value = Math.min(Math.max(preferred, from + 1), to - 1);
+      const delta = Math.abs(value - preferred);
+      if (best === null || delta < best.delta) best = { value, delta, middle };
+    }
+    if (!best) continue;
+    const axis = Math.abs(preferred - best.value) < 0.5 ? preferred : best.middle;
+    points[0][0] = axis;
+    points[1][0] = axis;
+  }
+}
+
+function alignMessageFlowAxes(collab, nodesById, routes) {
+  const groups = new Map();
+  for (const flow of collab.messageFlows) {
+    if (!groups.has(flow.targetRef)) groups.set(flow.targetRef, []);
+    groups.get(flow.targetRef).push(flow);
+  }
+
+  for (const [targetId, flows] of groups) {
+    if (flows.length !== 2) continue;
+    const target = nodesById.get(targetId);
+    if (!target || !target.bounds) continue;
+
+    const items = [];
+    for (const flow of flows) {
+      const points = routes.get(flow.id);
+      const source = nodesById.get(flow.sourceRef);
+      if (!points || points.length < 2 || !source || !source.bounds) break;
+      items.push({ flow, points, source });
+    }
+    if (items.length !== 2) continue;
+    items.sort((one, two) => one.source.bounds.x - two.source.bounds.x);
+
+    const sourceGap = Math.abs(items[1].points[0][0] - items[0].points[0][0]);
+    const targetGap = Math.abs(items[1].points[items[1].points.length - 1][0]
+      - items[0].points[items[0].points.length - 1][0]);
+    if (Math.abs(sourceGap - targetGap) <= 1) continue;
+
+    const t = target.bounds;
+    const gap = Math.min(LAYOUT.columnGap, t.width - 2);
+    if (gap <= 0) continue;
+
+    const one = items[0].source.bounds;
+    const two = items[1].source.bounds;
+    const low = Math.max(one.x + 1, two.x + 1 - gap);
+    const high = Math.min(one.x + one.width - 1, two.x + two.width - 1 - gap);
+    if (low > high) continue;
+
+    const sourceAxis1 = Math.min(Math.max(items[0].points[0][0], low), high);
+    const sourceAxis2 = sourceAxis1 + gap;
+
+    const targetLow = t.x + 1;
+    const targetHigh = t.x + t.width - 1 - gap;
+    if (targetLow > targetHigh) continue;
+    const targetAxis1 = Math.min(Math.max(
+      Math.min(items[0].points[items[0].points.length - 1][0],
+        items[1].points[items[1].points.length - 1][0]), targetLow), targetHigh);
+    const targetAxis2 = targetAxis1 + gap;
+
+    const targetBelow = target.bounds.y > items[0].source.bounds.y;
+    const horizontalY = targetBelow
+      ? target.bounds.y - LAYOUT.columnGap
+      : target.bounds.y + target.bounds.height + LAYOUT.columnGap;
+
+    const axes = [sourceAxis1, sourceAxis2];
+    const targets = [targetAxis1, targetAxis2];
+    items.forEach((item, index) => {
+      const s = item.source.bounds;
+      const sourceY = targetBelow ? s.y + s.height : s.y;
+      const targetY = targetBelow ? target.bounds.y
+        : target.bounds.y + target.bounds.height;
+      routes.set(item.flow.id, [
+        [axes[index], sourceY],
+        [axes[index], horizontalY],
+        [targets[index], horizontalY],
+        [targets[index], targetY],
+      ]);
+    });
+  }
+}
+
 function messageFlowRoutes(model, nodesById) {
   const routes = new Map();
   const collab = model.collaboration;
@@ -1729,10 +1856,18 @@ function keepArtifactLabelsOffStrokes(process) {
   const intersects = (box, rect) => box.x < rect.x + rect.width && rect.x < box.x + box.width
     && box.y < rect.y + rect.height && rect.y < box.y + box.height;
 
-  // Отрезки, перечёркивающие подпись в позиции `x`.
+  // Фигуры — такие же препятствия, как трассы: подпись объекта данных не
+  // должна уезжать от своей линии на соседнюю задачу (7.txt: DataObjectReference_1
+  // над Activity_2). Рамки контейнеров не считаем — артефакт может лежать внутри.
+  const figureBoxes = collectAllNodes(process.flowNodes)
+    .filter(node => node.bounds && !(node.children && node.children.length))
+    .map(node => node.bounds);
+  const blockers = segments.map(segmentBox).concat(figureBoxes);
+
+  // Отрезки/фигуры, перечёркивающие подпись в позиции `x`.
   const blockingAt = (label, x) => {
     const box = labelBox(label, x);
-    return segments.filter(segment => intersects(box, segmentBox(segment)));
+    return blockers.filter(rect => intersects(box, rect));
   };
 
   for (const ref of [...process.dataObjectRefs, ...process.dataStores]) {
@@ -1751,8 +1886,8 @@ function keepArtifactLabelsOffStrokes(process) {
         const blocking = blockingAt(label, x);
         if (!blocking.length) break;
         x = direction > 0
-          ? Math.max(...blocking.map(segment => segmentBox(segment).x + segmentBox(segment).width + GAP))
-          : Math.min(...blocking.map(segment => segmentBox(segment).x - GAP - label.width));
+          ? Math.max(...blocking.map(rect => rect.x + rect.width + GAP))
+          : Math.min(...blocking.map(rect => rect.x - GAP - label.width));
         if (step === 3) placed = false;   // места нет — сторона не годится
       }
       if (!placed) continue;
@@ -1801,6 +1936,8 @@ function refreshCollaborationWaypoints(model) {
   }
 
   const routes = messageFlowRoutes(model, nodesById);
+  keepMessageFlowsOffFigures(collab, nodesById, routes);
+  alignMessageFlowAxes(collab, nodesById, routes);
   for (const mf of collab.messageFlows) {
     if (routes.has(mf.id)) mf.waypoints = routes.get(mf.id);
   }

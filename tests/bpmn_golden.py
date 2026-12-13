@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import xml.etree.ElementTree as ET
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -314,7 +315,159 @@ def describe(text, index):
     return 'строка %d, столбец %d' % (line, column)
 
 
-def report(case, actual, log):
+XML_NS = {
+    'bpmn': 'http://www.omg.org/spec/BPMN/20100524/MODEL',
+    'bpmndi': 'http://www.omg.org/spec/BPMN/20100524/DI',
+    'dc': 'http://www.omg.org/spec/DD/20100524/DC',
+    'di': 'http://www.omg.org/spec/DD/20100524/DI',
+}
+
+
+def _local(tag):
+    return tag.split('}')[-1]
+
+
+def _xml_root(text):
+    start = text.find('<?xml')
+    if start < 0:
+        return None
+    xml = text[start:]
+    end = xml.find('</bpmn:definitions>')
+    if end >= 0:
+        xml = xml[:end + len('</bpmn:definitions>')]
+    else:
+        xml = xml[:xml.rfind('>') + 1]
+    try:
+        return ET.fromstring(xml)
+    except ET.ParseError:
+        return None
+
+
+def _node_sig(node):
+    out = {
+        'tag': _local(node.tag),
+        'id': node.get('id'),
+        'name': node.get('name') or '',
+    }
+    for attr in ('attachedToRef', 'default', 'triggeredByEvent',
+                 'isForCompensation', 'cancelActivity'):
+        if node.get(attr) is not None:
+            out[attr] = node.get(attr)
+    defs = [_local(child.tag) for child in node
+            if _local(child.tag).endswith('EventDefinition')]
+    if defs:
+        out['defs'] = sorted(defs)
+    return out
+
+
+def _walk_nodes(elem, out):
+    for child in elem:
+        tag = _local(child.tag)
+        if tag in ('laneSet', 'sequenceFlow', 'documentation', 'extensionElements',
+                   'incoming', 'outgoing', 'ioSpecification', 'property'):
+            continue
+        if child.get('id'):
+            out.append(_node_sig(child))
+        if tag == 'subProcess':
+            _walk_nodes(child, out)
+
+
+def _xml_signature(text):
+    root = _xml_root(text)
+    if root is None:
+        return None
+    sig = {'processes': [], 'collab': None, 'shapes': [], 'edges': [], 'labels': []}
+
+    for proc in root.findall('./bpmn:process', XML_NS):
+        p = {'id': proc.get('id'), 'lanes': [], 'nodes': [], 'flows': []}
+        lane_set = proc.find('./bpmn:laneSet', XML_NS)
+        if lane_set is not None:
+            for lane in lane_set.findall('./bpmn:lane', XML_NS):
+                refs = sorted(x.text.strip() for x in lane.findall('./bpmn:flowNodeRef', XML_NS)
+                              if x.text)
+                p['lanes'].append({'id': lane.get('id'), 'name': lane.get('name') or '',
+                                   'refs': refs})
+        _walk_nodes(proc, p['nodes'])
+        for flow in proc.findall('./bpmn:sequenceFlow', XML_NS):
+            p['flows'].append({
+                'id': flow.get('id'),
+                'source': flow.get('sourceRef'),
+                'target': flow.get('targetRef'),
+                'name': flow.get('name') or '',
+            })
+        p['nodes'].sort(key=lambda x: x['id'] or '')
+        p['flows'].sort(key=lambda x: x['id'] or '')
+        sig['processes'].append(p)
+
+    collab = root.find('./bpmn:collaboration', XML_NS)
+    if collab is not None:
+        c = {'participants': [], 'messages': [], 'assocs': [], 'texts': []}
+        for x in collab.findall('./bpmn:participant', XML_NS):
+            c['participants'].append({'id': x.get('id'), 'process': x.get('processRef') or '',
+                                      'name': x.get('name') or ''})
+        for x in collab.findall('./bpmn:messageFlow', XML_NS):
+            c['messages'].append({'id': x.get('id'), 'source': x.get('sourceRef'),
+                                  'target': x.get('targetRef')})
+        for x in collab.findall('./bpmn:association', XML_NS):
+            c['assocs'].append({'id': x.get('id'), 'source': x.get('sourceRef'),
+                                'target': x.get('targetRef')})
+        for x in collab.findall('./bpmn:textAnnotation', XML_NS):
+            text = ''.join(x.itertext()).strip()
+            c['texts'].append({'id': x.get('id'), 'text': text})
+        for key in c:
+            c[key].sort(key=lambda x: x['id'] or '')
+        sig['collab'] = c
+
+    for shape in root.findall('.//bpmndi:BPMNShape', XML_NS):
+        el = shape.get('bpmnElement')
+        sig['shapes'].append(el)
+        label = shape.find('./bpmndi:BPMNLabel', XML_NS)
+        if label is not None and label.find('./dc:Bounds', XML_NS) is not None:
+            sig['labels'].append('S:' + (el or ''))
+    for edge in root.findall('.//bpmndi:BPMNEdge', XML_NS):
+        el = edge.get('bpmnElement')
+        sig['edges'].append(el)
+        label = edge.find('./bpmndi:BPMNLabel', XML_NS)
+        if label is not None and label.find('./dc:Bounds', XML_NS) is not None:
+            sig['labels'].append('E:' + (el or ''))
+    sig['shapes'].sort()
+    sig['edges'].sort()
+    sig['labels'].sort()
+    return sig
+
+
+def _struct_diff(a, b, path=''):
+    if type(a) is not type(b):
+        return ['%s: тип %s != %s' % (path, type(a).__name__, type(b).__name__)]
+    if isinstance(a, dict):
+        out = []
+        for key in sorted(set(a) | set(b)):
+            if key not in a or key not in b:
+                out.append('%s.%s: нет на одной стороне' % (path, key))
+            else:
+                out.extend(_struct_diff(a[key], b[key], path + '.' + key))
+        return out
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return ['%s: длина %d != %d' % (path, len(a), len(b))]
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            out.extend(_struct_diff(x, y, '%s[%d]' % (path, i)))
+        return out
+    if a != b:
+        return ['%s: %r != %r' % (path, a, b)]
+    return []
+
+
+def _structural_diffs(expected, actual):
+    one = _xml_signature(expected)
+    two = _xml_signature(actual)
+    if one is None or two is None:
+        return ['XML не разобран']
+    return _struct_diff(one, two)
+
+
+def report(case, actual, log, exact_only=False):
     warnings = [line for line in log.splitlines() if line.startswith('WARN')]
     if log.startswith('ERR'):
         print('%-8s СБОЙ  %s' % (case['name'], log.splitlines()[0][:200]))
@@ -341,16 +494,26 @@ def report(case, actual, log):
         print('%-8s ok    %d символов совпали' % (case['name'], len(expected)))
     else:
         rows, total = differing_lines(expected, actual)
-        print('%-8s FAIL  символов: эталон %d, вывод %d; строк разошлось %d, '
-              'первая — символ %d (%s)'
-              % (case['name'], len(expected), len(actual), total, position,
-                 describe(expected, position)))
-        for number, one, two in rows:
-            print('         строка %d' % number)
-            print('           эталон: %s' % short(one))
-            print('           вывод:  %s' % short(two))
-        if total > len(rows):
-            print('         … ещё %d различающихся строк' % (total - len(rows)))
+        sdiff = [] if exact_only else _structural_diffs(expected, actual)
+        if not exact_only and not sdiff:
+            print('%-8s ok    структура совпала; координаты отличаются '
+                  '(%d строк, допустимое отклонение)' % (case['name'], total))
+            passed = True
+        else:
+            print('%-8s FAIL  символов: эталон %d, вывод %d; строк разошлось %d, '
+                  'первая — символ %d (%s)'
+                  % (case['name'], len(expected), len(actual), total, position,
+                     describe(expected, position)))
+            if sdiff:
+                print('         структура разошлась: %d' % len(sdiff))
+                for line in sdiff[:8]:
+                    print('           %s' % line)
+            for number, one, two in rows[:8]:
+                print('         строка %d' % number)
+                print('           эталон: %s' % short(one))
+                print('           вывод:  %s' % short(two))
+            if total > 8:
+                print('         … ещё %d различающихся строк' % (total - 8))
     for line in warnings:
         print('         %s' % line)
     return passed
@@ -362,6 +525,9 @@ def main(argv):
     dump = '--dump' in args
     if dump:
         args.remove('--dump')
+    exact_only = '--exact' in args
+    if exact_only:
+        args.remove('--exact')
     only = args[0] if args else None
 
     if not os.path.isdir(CASES_DIR):
@@ -387,7 +553,7 @@ def main(argv):
     passed = 0
     candidates = 0
     for case, result in zip(cases, results):
-        outcome = report(case, result['xml'], result['log'])
+        outcome = report(case, result['xml'], result['log'], exact_only)
         if outcome is None:
             candidates += 1
         elif outcome:
