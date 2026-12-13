@@ -4162,7 +4162,12 @@ export class BpmnLayoutGenerator {
         const crossings = this.pullCrossings();
         this.pullShiftParamsX(groups.slice(i).flatMap(g => g.items), dx);
         this.pullRefreshAll();
-        if (this.pullRoutesWorse(shape) || this.pullHasNewCrossings(crossings)) {
+        // X-пасс допускает +1 звено: подтяжка колонки может добавить один
+        // поворот соседнему возвратному потоку. Критично не пересечь фигуру —
+        // это проверяет `pullCrossings`.
+        const worse = this.pullRoutesWorse(shape, 1);
+        const crossed = this.pullHasNewCrossings(crossings);
+        if (worse || crossed) {
           this.pullShiftParamsX(groups.slice(i).flatMap(g => g.items), -dx);
           this.pullRefreshAll();
           continue;
@@ -4206,7 +4211,8 @@ export class BpmnLayoutGenerator {
       .concat(this.pullBoundaryBoxes(prefixIds))
       .concat(this.pullFlowBoxes('cols', prefixIds, null));
     const suffixBoxes = this.pullBoxes(suffix)
-      .concat(this.pullBoundaryBoxes(suffixIds));
+      .concat(this.pullBoundaryBoxes(suffixIds))
+      .concat(this.pullCrossingAnchorBoxesX(prefixIds));
 
     const target = this.pullTargetX(groups[index].key);
     let limit = Infinity;
@@ -4215,7 +4221,8 @@ export class BpmnLayoutGenerator {
         const overlapY = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
         if (overlapY <= 0.5) continue;
         const gap = b.x1 - a.x2;
-        limit = Math.min(limit, gap - target);
+        const need = (a.flowLine || b.flowLine) ? LABEL_STROKE_TOUCH : target;
+        limit = Math.min(limit, gap - need);
       }
     }
     limit = Math.min(limit, this.pullFlowShiftLimitX(groups[index].key));
@@ -4283,7 +4290,57 @@ export class BpmnLayoutGenerator {
   }
 
 
-  /** Номер дорожки узла по логическому ряду (`r = (lane-1)*B + branch`). */
+  /**
+   * Якоря пересекающих потоков, которые едут вместе с suffix.
+   *
+   * Ребро «prefix → suffix» входит в цель вертикалью (или выходит из источника
+   * вертикалью для обратного ребра). Эта вертикаль стоит на оси грани и едет
+   * вместе с фигурой; её нужно учитывать как препятствие X-сжатию, иначе
+   * колонка останавливается раньше, чем стрелка коснётся подписи соседа.
+   * Допуск касания — `LABEL_STROKE_TOUCH` (линия вплотную к тексту не
+   * перечёркивает его).
+   */
+  pullCrossingAnchorBoxesX(prefixIds) {
+    const result = [];
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const route = this.edgesParams.get(id);
+      if (!route || !route.waypoints || route.waypoints.length < 2) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if (source.p || target.p) continue;
+
+      const sourcePrefix = prefixIds.has(source.id);
+      const targetPrefix = prefixIds.has(target.id);
+      if (!sourcePrefix && targetPrefix) {
+        // Обратное ребро: источник в suffix, первый отрезок — вертикаль.
+        const first = route.waypoints[0];
+        const next = route.waypoints[1];
+        if (Math.abs(first[0] - next[0]) <= 0.5) {
+          result.push({
+            x1: first[0] - 0.5, x2: first[0] + 0.5,
+            y1: Math.min(first[1], next[1]), y2: Math.max(first[1], next[1]),
+            flowLine: true,
+          });
+        }
+      } else if (sourcePrefix && !targetPrefix) {
+        // Прямое ребро: цель в suffix, последний отрезок — вертикаль в грань.
+        const last = route.waypoints[route.waypoints.length - 1];
+        const prev = route.waypoints[route.waypoints.length - 2];
+        if (Math.abs(last[0] - prev[0]) <= 0.5) {
+          result.push({
+            x1: last[0] - 0.5, x2: last[0] + 0.5,
+            y1: Math.min(prev[1], last[1]), y2: Math.max(prev[1], last[1]),
+            flowLine: true,
+          });
+        }
+      }
+    }
+    return result;
+  }
+
+
   pullLaneNo(p) {
     const B = Math.max(1, this.numOfBrunches || 1);
     return Math.floor((((p && p.r) || 1) - 1) / B) + 1;
@@ -4418,10 +4475,10 @@ export class BpmnLayoutGenerator {
   }
 
 
-  pullRoutesWorse(before) {
+  pullRoutesWorse(before, tolerance = 0) {
     for (const [id, count] of before) {
       const edge = this.edgesParams.get(id);
-      if (edge && edge.waypoints.length > count) return true;
+      if (edge && edge.waypoints.length > count + tolerance) return true;
     }
     return false;
   }
