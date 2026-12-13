@@ -4212,7 +4212,7 @@ export class BpmnLayoutGenerator {
       .concat(this.pullFlowBoxes('cols', prefixIds, null));
     const suffixBoxes = this.pullBoxes(suffix)
       .concat(this.pullBoundaryBoxes(suffixIds))
-      .concat(this.pullCrossingAnchorBoxesX(prefixIds));
+      .concat(this.pullCrossingFlowBoxesX(prefixIds));
 
     const target = this.pullTargetX(groups[index].key);
     let limit = Infinity;
@@ -4221,7 +4221,13 @@ export class BpmnLayoutGenerator {
         const overlapY = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
         if (overlapY <= 0.5) continue;
         const gap = b.x1 - a.x2;
-        const need = (a.flowLine || b.flowLine) ? LABEL_STROKE_TOUCH : target;
+        const flow = a.flowLine || b.flowLine;
+        let need = target;
+        if (flow) {
+          if (a.label || b.label) need = LABEL_STROKE_TOUCH;
+          else if (a.flowLine && b.flowLine) need = 0.5;
+          else need = LAYOUT.columnGap;
+        }
         limit = Math.min(limit, gap - need);
       }
     }
@@ -4291,16 +4297,16 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Якоря пересекающих потоков, которые едут вместе с suffix.
+   * Вертикальные сегменты пересекающих потоков, которые едут с suffix.
    *
-   * Ребро «prefix → suffix» входит в цель вертикалью (или выходит из источника
-   * вертикалью для обратного ребра). Эта вертикаль стоит на оси грани и едет
-   * вместе с фигурой; её нужно учитывать как препятствие X-сжатию, иначе
-   * колонка останавливается раньше, чем стрелка коснётся подписи соседа.
-   * Допуск касания — `LABEL_STROKE_TOUCH` (линия вплотную к тексту не
-   * перечёркивает его).
+   * Ребро «prefix → suffix» может иметь несколько вертикалей: у цели, в
+   * коридоре, у источника. С suffix едут те, что стоят правее левой грани
+   * цели (для обратного ребра — левее правой грани источника). Их и учитываем
+   * как виртуальные вэйпойнты: с фигурой/рамкой зазор `columnGap`, с подписью —
+   * касание `LABEL_STROKE_TOUCH`. Иначе вертикаль возврата прилипает к задаче
+   * (`Flow_5` в 2.txt, `Flow_28` в 5.txt).
    */
-  pullCrossingAnchorBoxesX(prefixIds) {
+  pullCrossingFlowBoxesX(prefixIds) {
     const result = [];
     for (const [id, elem] of this.repr) {
       if (elem.tag !== 'sequenceFlow') continue;
@@ -4313,28 +4319,26 @@ export class BpmnLayoutGenerator {
 
       const sourcePrefix = prefixIds.has(source.id);
       const targetPrefix = prefixIds.has(target.id);
-      if (!sourcePrefix && targetPrefix) {
-        // Обратное ребро: источник в suffix, первый отрезок — вертикаль.
-        const first = route.waypoints[0];
-        const next = route.waypoints[1];
-        if (Math.abs(first[0] - next[0]) <= 0.5) {
-          result.push({
-            x1: first[0] - 0.5, x2: first[0] + 0.5,
-            y1: Math.min(first[1], next[1]), y2: Math.max(first[1], next[1]),
-            flowLine: true,
-          });
+      if (sourcePrefix === targetPrefix) continue;
+
+      const targetLeft = target.x;
+      const sourceRight = source.x + (source.w || 0);
+      const points = route.waypoints;
+      for (let i = 0; i + 1 < points.length; i++) {
+        const [x1, y1] = points[i];
+        const [x2, y2] = points[i + 1];
+        if (Math.abs(x1 - x2) > 0.5 || Math.abs(y1 - y2) <= 0.5) continue;
+        const x = x1;
+        if (sourcePrefix && !targetPrefix) {
+          if (x < targetLeft - 0.5) continue;
+        } else {
+          if (x > sourceRight + 0.5) continue;
         }
-      } else if (sourcePrefix && !targetPrefix) {
-        // Прямое ребро: цель в suffix, последний отрезок — вертикаль в грань.
-        const last = route.waypoints[route.waypoints.length - 1];
-        const prev = route.waypoints[route.waypoints.length - 2];
-        if (Math.abs(last[0] - prev[0]) <= 0.5) {
-          result.push({
-            x1: last[0] - 0.5, x2: last[0] + 0.5,
-            y1: Math.min(prev[1], last[1]), y2: Math.max(prev[1], last[1]),
-            flowLine: true,
-          });
-        }
+        result.push({
+          x1: x - 0.5, x2: x + 0.5,
+          y1: Math.min(y1, y2), y2: Math.max(y1, y2),
+          flowLine: true,
+        });
       }
     }
     return result;
@@ -4564,7 +4568,7 @@ export class BpmnLayoutGenerator {
       if (label && label.width) {
         result.push({
           x1: label.x, x2: label.x + label.width,
-          y1: label.y, y2: label.y + label.height, laneNo,
+          y1: label.y, y2: label.y + label.height, laneNo, label: true,
         });
       }
       if (p.artifactsH) {
@@ -4583,14 +4587,14 @@ export class BpmnLayoutGenerator {
         result.push({ x1: p.x + w, x2: p.x + w + p.artifactsRight, y1: p.y, y2: p.y + h, laneNo });
       }
       if (p.labelsH) {
-        result.push({ x1: p.x, x2: p.x + w, y1: p.y - p.labelsH, y2: p.y, laneNo });
+        result.push({ x1: p.x, x2: p.x + w, y1: p.y - p.labelsH, y2: p.y, laneNo, label: true });
       }
       // Подписи ветвей шлюза стоят справа и в `labelPos` не попадают.
       const right = p.contentRight || 0;
       if (this.isGatewayId(p.id) && right > (p.artifactsRight || 0)) {
         result.push({
           x1: p.x + w + (p.artifactsRight || 0), x2: p.x + w + right,
-          y1: p.y, y2: p.y + h, laneNo,
+          y1: p.y, y2: p.y + h, laneNo, label: true,
         });
       }
     }
@@ -4612,7 +4616,7 @@ export class BpmnLayoutGenerator {
       if (label && label.width) {
         result.push({
           x1: label.x, x2: label.x + label.width,
-          y1: label.y, y2: label.y + label.height, laneNo,
+          y1: label.y, y2: label.y + label.height, laneNo, label: true,
         });
       }
     }
@@ -4645,14 +4649,14 @@ export class BpmnLayoutGenerator {
           result.push({
             x1: Math.min(x1, x2) - 0.5, x2: Math.max(x1, x2) + 0.5,
             y1: Math.min(y1, y2) - 0.5, y2: Math.max(y1, y2) + 0.5,
-            laneNo,
+            laneNo, flowLine: true,
           });
         }
         const box = edge.labelBox;
         if (box) {
           result.push({
             x1: box.x, x2: box.x + box.width,
-            y1: box.y, y2: box.y + box.height, laneNo,
+            y1: box.y, y2: box.y + box.height, laneNo, label: true,
           });
         }
       }
@@ -4668,7 +4672,7 @@ export class BpmnLayoutGenerator {
           x1: corridor.x - 0.5, x2: corridor.x + 0.5,
           y1: Math.min(corridor.sourceTop, corridor.from),
           y2: Math.max(corridor.sourceBottom, corridor.from),
-          laneNo: null,
+          laneNo: null, flowLine: true,
         });
       }
     } else if (process && process.lanes && process.lanes.length) {
