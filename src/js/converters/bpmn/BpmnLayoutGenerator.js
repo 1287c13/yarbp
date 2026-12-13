@@ -404,6 +404,13 @@ export class BpmnLayoutGenerator {
         const movedJoints = this.pullGatewayFlowTargetsX();
         if (!movedX && !movedJoints && !movedY) break;
       }
+      // Финальное выравнивание зазоров дорожек: `pullRowsUp` вызывает его
+      // только при ведущем сдвиге, поэтому 6.txt держал 54 px вместо 36.
+      // Сначала сжимаем ряды внутри подпроцессов (дети и рамка ещё в одной
+      // системе координат), затем двигаем дорожки — `syncSubprocessContents`
+      // перенесёт детей вместе с рамкой.
+      for (const sp of this.subprocesses) this.compactSubprocessRows(sp);
+      this.compactLaneGaps(process);
     }
 
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
@@ -1743,8 +1750,12 @@ export class BpmnLayoutGenerator {
         // `bpmn_travel_booking` («Напомнить руководителю») круг стоял на 54 px ниже
         // верха своей клетки, а между ним и комментарием выше оставалось 36 px
         // пустоты. Высота подписи в верхнюю полосу не входит — она справа.
+        // Резервы над задачей перекрываются: объект данных и полоса кружка
+        // делят один верх. Складывать их нельзя — на «Принять товар» (6.txt)
+        // объект (112) + кружок (18) давали 130 и 18 px пустоты над подписью.
+        // Верх полосы — самый высокий из резервов, а не их сумма.
         const cur = this.artifactsAboveTask.get(ownerId) || 0;
-        this.artifactsAboveTask.set(ownerId, cur + need);
+        this.artifactsAboveTask.set(ownerId, Math.max(cur, need));
         continue;
       }
 
@@ -4018,12 +4029,21 @@ export class BpmnLayoutGenerator {
     const index = new Map();
     process.lanes.forEach((lane, i) => index.set(lane.id, i));
 
+    // Дорожка узла: явная ссылка главнее ряда. У событий/шлюзов `laneId` нет,
+    // и только `p.r` относит их к полосе; у рамки подпроцесса наоборот —
+    // `p.r` может быть внутренним рядом, а `laneId` задаёт дорожку.
+    const laneIndexOf = (p) => {
+      const explicit = p.node && p.node.laneId;
+      if (explicit && index.has(explicit)) return index.get(explicit);
+      const B = Math.max(1, this.numOfBrunches || 1);
+      return Math.floor((((p && p.r) || 1) - 1) / B);
+    };
+
     const spans = process.lanes.map(() => ({ top: null, bottom: null }));
     for (const p of this.elemParams.values()) {
       if (!p.id || p.spec || p.p || p.y === undefined) continue;
-      const node = p.node;
-      if (!node || !node.laneId || !index.has(node.laneId)) continue;
-      const i = index.get(node.laneId);
+      const i = laneIndexOf(p);
+      if (i < 0 || i >= process.lanes.length) continue;
       const top = this.contentTop(p);
       const bottom = this.contentBottom(p);
       spans[i].top = spans[i].top === null ? top : Math.min(spans[i].top, top);
@@ -4048,9 +4068,8 @@ export class BpmnLayoutGenerator {
 
       for (const p of this.elemParams.values()) {
         if (!p.id || p.spec || p.p || p.y === undefined) continue;
-        const node = p.node;
-        if (!node || !node.laneId || !index.has(node.laneId)) continue;
-        if (index.get(node.laneId) < i) continue;
+        const laneIndex = laneIndexOf(p);
+        if (laneIndex < i) continue;
         p.y -= need;
       }
       for (let k = i; k < spans.length; k++) {
@@ -4095,16 +4114,8 @@ export class BpmnLayoutGenerator {
         if (floorBottom !== -Infinity) {
           const dy = laneTop - (floorBottom + 2 * LAYOUT.contentPadding);
           if (dy > 0.5) {
-            const shape = this.pullRouteShape();
-            const crossings = this.pullCrossings();
-            this.pullShiftParamsY(laneParams, dy);
-            this.pullRefreshAll();
-            if (this.pullRoutesWorse(shape) || this.pullHasNewCrossings(crossings)) {
-              this.pullShiftParamsY(laneParams, -dy);
-              this.pullRefreshAll();
-            } else {
-              moved = true;
-            }
+            const applied = this.pullApplyYShift(laneParams, dy);
+            if (applied > 0.5) moved = true;
           }
         }
 
@@ -4114,16 +4125,8 @@ export class BpmnLayoutGenerator {
           const dy = this.pullShiftForY(groups, i, laneTopNow, process);
           if (!(dy > 0.5)) continue;
 
-          const shape = this.pullRouteShape();
-          const crossings = this.pullCrossings();
-          this.pullShiftParamsY(groups.slice(i).flatMap(g => g.items), dy);
-          this.pullRefreshAll();
-          if (this.pullRoutesWorse(shape) || this.pullHasNewCrossings(crossings)) {
-            this.pullShiftParamsY(groups.slice(i).flatMap(g => g.items), -dy);
-            this.pullRefreshAll();
-            continue;
-          }
-          moved = true;
+          const applied = this.pullApplyYShift(groups.slice(i).flatMap(g => g.items), dy);
+          if (applied > 0.5) moved = true;
         }
 
         floorBottom = this.pullLaneBottom(laneNo, process);
@@ -4180,6 +4183,64 @@ export class BpmnLayoutGenerator {
       movedAny = true;
     }
     return movedAny;
+  }
+
+
+  /**
+   * Y-сжатие рядов внутри подпроцесса.
+   *
+   * Корневой `pullRowsTopDown` не видит детей: у них `p.p = sp.id`, а рамка
+   * подпроцесса живёт в абсолютных координатах. В 7.txt из-за этого событие
+   * «Отменить резерв» оставалось на 36 px ниже boundary-события «Резерв
+   * отменён», хотя соседний ряд выше. Сжимаем ряды по фактическим коробкам
+   * детей; горизонтальное соседство до `columnGap` считаем перекрытием, иначе
+   * boundary-кружок, стоящий в 24 px левее, не ограничивал бы подъём.
+   */
+  compactSubprocessRows(sp) {
+    const params = [...this.elemParams.values()].filter(p =>
+      p.id && !p.spec && p.p === sp.id && p.y !== undefined);
+    if (params.length < 2) return;
+
+    const byRow = new Map();
+    for (const p of params) {
+      const key = p.r === undefined ? 'y' + Math.round(p.y) : p.r;
+      if (!byRow.has(key)) byRow.set(key, { key, items: [] });
+      byRow.get(key).items.push(p);
+    }
+    const groups = [...byRow.values()];
+    for (const group of groups) {
+      group.top = Math.min(...group.items.map(p => this.pullTop(p)));
+    }
+    groups.sort((a, b) => a.top - b.top || a.key - b.key);
+
+    const parent = this.elemParams.get(sp.id);
+    for (let i = 1; i < groups.length; i++) {
+      const prefix = groups.slice(0, i).flatMap(g => g.items);
+      const suffix = groups.slice(i).flatMap(g => g.items);
+      const prefixIds = new Set(prefix.map(p => p.id));
+      const prefixBoxes = this.pullBoxes(prefix)
+        .concat(this.pullBoundaryBoxes(prefixIds));
+      const suffixBoxes = this.pullBoxes(suffix);
+
+      let limit = Infinity;
+      for (const a of prefixBoxes) {
+        for (const b of suffixBoxes) {
+          // Соседство по X считаем перекрытием с допуском `columnGap`:
+          // boundary-кружок стоит сбоку от события, но его низ — ближайшее
+          // препятствие для подъёма.
+          const overlapX = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+          if (overlapX < -LAYOUT.columnGap) continue;
+          limit = Math.min(limit, b.y1 - a.y2 - LAYOUT.visualIndent);
+        }
+      }
+      if (parent) {
+        const rowTop = Math.min(...groups[i].items.map(p => this.pullTop(p)));
+        limit = Math.min(limit, rowTop - (parent.y + LAYOUT.contentPadding));
+      }
+      if (!(limit > 0.5)) continue;
+      this.pullShiftParamsY(suffix, limit);
+      for (let k = i; k < groups.length; k++) groups[k].top -= limit;
+    }
   }
 
 
@@ -4507,6 +4568,64 @@ export class BpmnLayoutGenerator {
 
 
   /**
+   * Применить максимально возможный безопасный подъём набора по Y.
+   *
+   * Полный сдвиг часто упирается в исходящую трассу: у задачи «1» в 5.txt
+   * `Flow_33` идёт горизонталью ниже задач «2»/«3», и при подъёме на всю
+   * свободную полосу линия проходит сквозь них. Раньше пасс откатывал сдвиг
+   * целиком, хотя задача могла подняться до момента, когда линия встаёт в
+   * `visualIndent` под задачами. Здесь ищется граница бинарным поиском:
+   * проверяем сдвиг, откатываем, сужаем интервал. Так «виртуальные» точки
+   * маршрута подходят к препятствию на минимальный допустимый зазор, а не
+   * запрещают движение вовсе.
+   *
+   * Возвращает фактически применённый сдвиг (0 — места нет).
+   */
+  pullApplyYShift(params, dy) {
+    const shape = this.pullRouteShape();
+    const crossings = this.pullCrossings();
+    const clearances = this.pullFlowClearances();
+    const moving = new Set(params.map(p => p.id));
+
+    const tryShift = (amount) => {
+      this.pullShiftParamsY(params, amount);
+      this.pullRefreshAll();
+      const ok = !this.pullRoutesWorse(shape)
+        && !this.pullHasNewCrossings(crossings)
+        && !this.pullHasNewClearances(clearances)
+        && !this.pullBoundaryJointTooClose(moving);
+      this.pullShiftParamsY(params, -amount);
+      this.pullRefreshAll();
+      return ok;
+    };
+
+    if (tryShift(dy)) {
+      this.pullShiftParamsY(params, dy);
+      this.pullRefreshAll();
+      return dy;
+    }
+
+    let low = 0;
+    let high = dy;
+    let best = 0;
+    for (let i = 0; i < 10; i++) {
+      const mid = (low + high) / 2;
+      if (tryShift(mid)) {
+        best = mid;
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+
+    if (best <= 0.5) return 0;
+    this.pullShiftParamsY(params, best);
+    this.pullRefreshAll();
+    return best;
+  }
+
+
+  /**
    * Пары «трасса × фигура», которые сейчас пересекаются.
    *
    * Критерий тот же, что в `reserveCrossedBands`: свой контейнер, без источника
@@ -4559,6 +4678,100 @@ export class BpmnLayoutGenerator {
   pullHasNewCrossings(before) {
     for (const key of this.pullCrossings()) {
       if (!before.has(key)) return true;
+    }
+    return false;
+  }
+
+
+  /**
+   * Пары «трасса × чужая фигура», где зазор меньше `visualIndent`.
+   *
+   * `pullCrossings` ловит только фактическое перечёркивание. Для Y-подтяжки
+   * этого мало: линия, идущая в 1 px от задачи, формально не пересекает её,
+   * но читается как прилипшая. Здесь фигура расширяется на `visualIndent`,
+   * и попадание отрезка в расширенный прямоугольник считается новым
+   * препятствием. Базовая геометрия уже может иметь такие пары (узкие
+   * коридоры) — сравниваем только с ней и запрещаем НОВЫЕ.
+   */
+  pullFlowClearances() {
+    const result = new Set();
+    const gap = LAYOUT.visualIndent;
+
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const route = this.edgesParams.get(id);
+      if (!route || !route.waypoints) continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      if (!source) continue;
+      const container = source.p || null;
+
+      for (let i = 0; i + 1 < route.waypoints.length; i++) {
+        const from = route.waypoints[i];
+        const to = route.waypoints[i + 1];
+        const thin = {
+          x: Math.min(from[0], to[0]) - 0.5,
+          y: Math.min(from[1], to[1]) - 0.5,
+          width: Math.abs(to[0] - from[0]) + 1,
+          height: Math.abs(to[1] - from[1]) + 1,
+        };
+
+        for (const params of this.elemParams.values()) {
+          if (!params.id || params.spec || params.x === undefined) continue;
+          if (params.id === elem.sourceRef || params.id === elem.targetRef) continue;
+          if ((params.p || null) !== container) continue;
+
+          const rect = {
+            x: params.x - gap,
+            y: params.y - gap,
+            width: (params.w || 0) + 2 * gap,
+            height: (params.realH || params.h || 0) + 2 * gap,
+          };
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (!overlaps(rect, thin)) continue;
+          result.add(id + '|' + params.id);
+        }
+      }
+    }
+    return result;
+  }
+
+
+  pullHasNewClearances(before) {
+    for (const key of this.pullFlowClearances()) {
+      if (!before.has(key)) return true;
+    }
+    return false;
+  }
+
+
+  /**
+   * Второй вэйпойнт ветки граничного события не должен прилипать к стыку.
+   *
+   * Ветка выходит из нижнего/верхнего стыка кружка и только вторым вэйпойнтом
+   * поворачивает к цели. Если компакция подтянет цель к кружку, вертикальный
+   * вылет схлопывается до 0–2 px и линия читается как горизонтальная,
+   * выходящая из середины кружка (7.txt: `Flow_2`, `Flow_10`). Держим тот же
+   * `columnGap`, что и для всех вэйпойнтов у фигур/джойнтов.
+   */
+  pullBoundaryJointTooClose(movingIds) {
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if (!source.node || source.node.tag !== 'boundaryEvent') continue;
+      if (!movingIds.has(target.id)) continue;
+
+      const route = this.edgesParams.get(id);
+      if (!route || !route.waypoints || route.waypoints.length < 2) continue;
+      const first = route.waypoints[0];
+      const second = route.waypoints[1];
+
+      // Ветка вверх выходит из верхнего стыка, вниз — из нижнего.
+      const up = !!source.boundaryUp;
+      const gap = up ? first[1] - second[1] : second[1] - first[1];
+      if (gap >= LAYOUT.columnGap - 0.5) continue;
+      return true;
     }
     return false;
   }
