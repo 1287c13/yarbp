@@ -12,13 +12,16 @@
   `1794 → 1654`. Задача «Согласовать заявку» (`Activity_3`) подтянута
   `x 563 → 485`: вертикаль входящей стрелки `Flow_6` прошла `x 613 → 535`
   и встала к правому джойнту подписи «Заявка не заполнена» (правый край 533).
+* `5.txt`: задача «4» (`Activity_7`) подтянута `x 1202 → 1128.5`; второй
+  вэйпойнт `Flow_17` прошёл `x 1252 → 1178.5` и встал к правому джойнту
+  закрывающего шлюза `Gateway_7` (`x 1178`).
 * Площади пулов (по свежему выводу, не в эталонах): `3.txt` −9.1 %,
   `4.txt` −1.9 %, `5.txt` −5.8 %, `6.txt` −2.3 %, `7.txt` −7.6 %;
   `1.txt`, `2.txt` без изменений.
 * **Эталоны возвращены к `afa310b` по требованию.** `python tests/bpmn_golden.py`
-  сейчас **1 из 7 — красный ожидаемо**: пересъёмка только по команде человека.
-  Свежий вывод (`--dump`) даёт геометрию выше; `bpmn_invariants.py --fresh` —
-  4 известных / 0 новых; `python tests/run_all.py` — зелёный.
+  сейчас **2 из 7 (1 и 2) — красный ожидаемо**: пересъёмка только по команде
+  человека. Свежий вывод (`--dump`) даёт геометрию выше; `bpmn_invariants.py
+  --fresh` — 4 известных / 0 новых; `python tests/run_all.py` — зелёный.
 * `6.txt`: `minFigureGap` 24 → 11.5 — между фигурами стоят подпись/кружок;
   INV-1 (наложения фигур) не нарушен.
 
@@ -96,6 +99,7 @@ python tools/bpmn_invariants.py    # 4 известных, 0 новых
 | D65.12 | Новых кейсов не добавляли: поведение закреплено обновлённым `7.txt`. Номера 8–10 оставлены плану рефактора (B-19, подпроцесс, message flow) |
 | D65.13 | Номер решения — `D65` (следующий свободный на `afa310b`). Номера Ф0–Ф8 в `08-refactor-plan.md` плановые и при старте рефактора сдвигаются |
 | D65.14 | Вертикали пересекающих потоков, едущие с suffix (все, а не только последний якорь), — препятствие X-сжатию. С фигурой/рамкой зазор `columnGap` (24), с подписью — касание `LABEL_STROKE_TOUCH`; иначе вертикаль возврата прилипает к задаче (`Flow_5` в 2.txt, `Flow_28` в 5.txt). X-пасс допускает +1 звено у соседней трассы (например, `Flow_29` 3→4), если нет новых пар «отрезок × фигура» |
+| D65.15 | Если общий X-пасс заблокирован посторонней парой в другой дорожке, цель потока из **правого джойнта шлюза** подтягивается точечно (`pullGatewayFlowTargetsX`): вертикаль входит в цель сверху, второй вэйпойнт доводится до правого джойнта (0.5 px). Проход идёт после Y, проверяет столкновения в своём X-окне, новые пары «трасса × фигура» и «трасса × подпись»; при нарушении — откат. 5.txt: задача «4» `x 1202 → 1128.5`, `Flow_17` `x 1252 → 1178.5` при джойнте `1178` |
 
 ---
 
@@ -256,6 +260,11 @@ D50). Членство — по индексу групп, а не по срав
 * `pullShiftForX` возвращает `max(0, limit)`; X-пасс принимает сдвиг при росте
   трассы не более чем на одно звено (`pullRoutesWorse(shape, 1)`), если нет
   новых пар «отрезок × фигура».
+* Если общий сдвиг заблокирован парой в другой дорожке, `pullGatewayFlowTargetsX`
+  точечно тянет цель потока из правого джойнта шлюза: вертикаль входит в цель
+  сверху, второй вэйпойнт доводится до правого джойнта (0.5 px). Проход идёт
+  **после Y**, проверяет столкновения в своём X-окне, новые пары
+  «трасса × фигура» и «трасса × подпись».
 
 ### 4.3. Y-пасс (`pullRowsTopDown`)
 
@@ -322,7 +331,8 @@ if (this.compactRows) {
   for (let round = 0; round < 2; round++) {
     const movedX = this.pullColumnsLeft();
     const movedY = this.pullRowsTopDown(process);
-    if (!movedX && !movedY) break;
+    const movedJoints = this.pullGatewayFlowTargetsX();
+    if (!movedX && !movedJoints && !movedY) break;
   }
 }
 ```
@@ -357,7 +367,7 @@ B-27 (отдельно): распространить пасс на подпро
 
 | Файл | Что |
 |---|---|
-| `src/js/converters/bpmn/BpmnLayoutGenerator.js` | Новые методы: `pullColumnsLeft`, `pullRowsTopDown`, `pullToPrevious`, `pullGroups`, `pullContentBoxes`, `pullArtifactBoxes`, `pullBoundaryBoxes`, `pullFlowObstacles`, `pullShiftFor`, `pullTargetX`, `pullTargetY`, `pullShiftSuffix`, `pullRefreshAll`, `pullCrossings`, `routesWorse`. Вставка в `layoutProcess` после 394. Выделить read-only `crossedFigurePairs(repr)` из `reserveCrossedBands` |
+| `src/js/converters/bpmn/BpmnLayoutGenerator.js` | Новые методы: `pullColumnsLeft`, `pullRowsTopDown`, `pullToPrevious`, `pullGroups`, `pullContentBoxes`, `pullArtifactBoxes`, `pullBoundaryBoxes`, `pullFlowObstacles`, `pullShiftFor`, `pullTargetX`, `pullTargetY`, `pullShiftSuffix`, `pullRefreshAll`, `pullCrossings`, `pullLabelCrossings`, `pullGatewayFlowTargetsX`, `routesWorse`. Вставка в `layoutProcess` после 394. Выделить read-only `crossedFigurePairs(repr)` из `reserveCrossedBands` |
 | `src/js/converters/bpmn/layoutConfig.js` | Новых чисел нет. Комментарии к `columnGap`/`visualIndent`/`contentPadding`: они же целевые зазоры пасса |
 | `tools/bpmn_metrics.py` | `maxColumnGap`, `maxRowGap`: для каждой фигуры ближайшая справа/снизу фигура с перекрытием по перпендикулярной оси; максимум по контейнеру. Жёсткий INV не вводим |
 | `notes/cases/bpmn-golden/7.txt` | Регрессия пасса: «Обработать сбой» `y 1185 → 558`; **эталон возвращён к `afa310b`**, пересъёмка — только после команды |

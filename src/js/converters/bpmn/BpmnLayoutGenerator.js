@@ -401,7 +401,8 @@ export class BpmnLayoutGenerator {
       for (let round = 0; round < 2; round++) {
         const movedX = this.pullColumnsLeft();
         const movedY = this.pullRowsTopDown(process);
-        if (!movedX && !movedY) break;
+        const movedJoints = this.pullGatewayFlowTargetsX();
+        if (!movedX && !movedJoints && !movedY) break;
       }
     }
 
@@ -4225,6 +4226,7 @@ export class BpmnLayoutGenerator {
         let need = target;
         if (flow) {
           if (a.label || b.label) need = LABEL_STROKE_TOUCH;
+          else if (a.gateway || b.gateway) need = 0.5;
           else if (a.flowLine && b.flowLine) need = 0.5;
           else need = LAYOUT.columnGap;
         }
@@ -4266,24 +4268,47 @@ export class BpmnLayoutGenerator {
 
   /**
    * Предел X-сдвига по рёбрам, пересекающим границу: правый поток не должен
-   * превратиться в левый. Раньше колонка цели уезжала левее правой грани
-   * источника, и `Flow_35` в 5.txt заканчивался левее начала (INV-22).
+   * стать левым. Сравниваются ФАКТИЧЕСКИЕ концы трассы, а не левый край
+   * фигуры цели: стрелка из правого джойнта шлюза может идти вертикально вниз,
+   * когда фигура цели уже левее источника.
    */
   pullFlowShiftLimitX(k) {
     let limit = Infinity;
-    const need = this.pullTargetX(k);
-    for (const [, elem] of this.repr) {
+    for (const [id, elem] of this.repr) {
       if (elem.tag !== 'sequenceFlow') continue;
       const source = this.elemParams.get(elem.sourceRef);
       const target = this.elemParams.get(elem.targetRef);
       if (!source || !target) continue;
       if (source.p || target.p) continue;
       if (source.c === undefined || target.c === undefined) continue;
+      if ((source.c < k) === (target.c < k)) continue;
+
+      const route = this.edgesParams.get(id);
+      if (!route || !route.waypoints || route.waypoints.length < 2) continue;
+      const points = route.waypoints;
+      const first = points[0];
+      const last = points[points.length - 1];
+      const prev = points[points.length - 2];
 
       const sourcePrefix = source.c < k;
       const targetPrefix = target.c < k;
       if (sourcePrefix === targetPrefix) continue;
 
+      const verticalIntoGatewayTarget = this.isGatewayId(source.id)
+        && !targetPrefix && sourcePrefix
+        && Math.abs(last[0] - prev[0]) <= 0.5
+        && Math.abs(last[1] - prev[1]) > 0.5;
+
+      if (verticalIntoGatewayTarget) {
+        // Поток из правого джойнта шлюза вертикально вниз: разрешаем
+        // второму вэйпойнту дойти до правого джойнта (0.5 px).
+        if (last[0] >= first[0] - 0.5) {
+          limit = Math.min(limit, last[0] - first[0] - 0.5);
+        }
+        continue;
+      }
+
+      const need = this.pullTargetX(k);
       const sourceRight = source.x + (source.w || 0);
       const targetRight = target.x + (target.w || 0);
       if (sourcePrefix && target.x >= sourceRight - 0.5) {
@@ -4342,6 +4367,78 @@ export class BpmnLayoutGenerator {
       }
     }
     return result;
+  }
+
+
+  /**
+   * Точечная подтяжка цели к правому джойнту шлюза-источника.
+   *
+   * Общий X-пасс двигает суффикс целиком и останавливается, если хоть одна
+   * пара в другой дорожке уже стоит на `columnGap` (в 5.txt это блокировало
+   * задачу «4»). Здесь цель одного правого потока едет сама: вертикаль входит
+   * в неё сверху, а второй вэйпойнт доводится до правого джойнта шлюза.
+   * Столкновения с контентом в своём X-окне проверяются как в общем пассе.
+   */
+  pullGatewayFlowTargetsX() {
+    let moved = false;
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const source = this.elemParams.get(elem.sourceRef);
+      const target = this.elemParams.get(elem.targetRef);
+      if (!source || !target) continue;
+      if (source.p || target.p) continue;
+      if (!this.isGatewayId(source.id)) continue;
+      if (source.c === undefined || target.c === undefined) continue;
+      if ((target.c || 0) <= (source.c || 0)) continue;
+
+      const route = this.edgesParams.get(id);
+      if (!route || !route.waypoints || route.waypoints.length < 3) continue;
+      const points = route.waypoints;
+      const first = points[0];
+      const last = points[points.length - 1];
+      const prev = points[points.length - 2];
+      const sourceRight = source.x + (source.w || 0);
+      if (Math.abs(first[0] - sourceRight) > 0.5) continue;      // выход не из правой грани
+      if (Math.abs(last[0] - prev[0]) > 0.5) continue;           // последний отрезок не вертикаль
+      if (Math.abs(last[1] - prev[1]) <= 0.5) continue;
+
+      let shift = last[0] - (sourceRight + 0.5);
+      if (shift <= 0.5) continue;
+
+      const targetBoxes = this.pullBoxes([target])
+        .concat(this.pullBoundaryBoxes(new Set([target.id])));
+      for (const p of this.elemParams.values()) {
+        if (!p.id || p.spec || p.p || p.id === target.id) continue;
+        const needBase = p.id === source.id ? 0.5 : LAYOUT.columnGap;
+        const boxes = this.pullBoxes([p]);
+        for (const tb of targetBoxes) {
+          for (const ob of boxes) {
+            const overlapY = Math.min(tb.y2, ob.y2) - Math.max(tb.y1, ob.y1);
+            if (overlapY <= 0.5) continue;
+            if (ob.x2 > tb.x1 + 0.5) continue;                   // препятствие не слева
+            const need = ob.label ? LABEL_STROKE_TOUCH : needBase;
+            shift = Math.min(shift, tb.x1 - ob.x2 - need);
+          }
+        }
+      }
+      if (shift <= 0.5) continue;
+
+      const shape = this.pullRouteShape();
+      const crossings = this.pullCrossings();
+      const labels = this.pullLabelCrossings();
+      this.shiftParamX(target, -shift);
+      this.pullRefreshAll();
+      const worse = this.pullRoutesWorse(shape, 1);
+      const crossed = this.pullHasNewCrossings(crossings);
+      const labelCrossed = this.pullHasNewLabelCrossings(labels);
+      if (worse || crossed || labelCrossed) {
+        this.shiftParamX(target, shift);
+        this.pullRefreshAll();
+        continue;
+      }
+      moved = true;
+    }
+    return moved;
   }
 
 
@@ -4470,6 +4567,42 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /** Новые пары «трасса × подпись фигуры» (INV-9) — для точечных сдвигов. */
+  pullLabelCrossings() {
+    const result = new Set();
+    for (const [id, elem] of this.repr) {
+      if (elem.tag !== 'sequenceFlow') continue;
+      const route = this.edgesParams.get(id);
+      if (!route || !route.waypoints) continue;
+      for (let i = 0; i + 1 < route.waypoints.length; i++) {
+        const from = route.waypoints[i];
+        const to = route.waypoints[i + 1];
+        const thin = {
+          x: Math.min(from[0], to[0]) - 0.5,
+          y: Math.min(from[1], to[1]) - 0.5,
+          width: Math.abs(to[0] - from[0]) + 1,
+          height: Math.abs(to[1] - from[1]) + 1,
+        };
+        for (const p of this.elemParams.values()) {
+          if (!p.id || p.spec || p.p || !p.node) continue;
+          const label = p.node.labelPos;
+          if (!label || !label.width) continue;
+          if (overlaps(label, thin)) result.add(id + '|' + p.id);
+        }
+      }
+    }
+    return result;
+  }
+
+
+  pullHasNewLabelCrossings(before) {
+    for (const key of this.pullLabelCrossings()) {
+      if (!before.has(key)) return true;
+    }
+    return false;
+  }
+
+
   pullRouteShape() {
     const shape = new Map();
     for (const [id, edge] of this.edgesParams) {
@@ -4562,7 +4695,10 @@ export class BpmnLayoutGenerator {
       const h = p.realH || p.h || 0;
       if (w <= 0 || h <= 0) continue;
       const laneNo = this.pullLaneNo(p);
-      result.push({ x1: p.x, x2: p.x + w, y1: p.y, y2: p.y + h, laneNo });
+      result.push({
+        x1: p.x, x2: p.x + w, y1: p.y, y2: p.y + h,
+        laneNo, gateway: this.isGatewayId(p.id),
+      });
 
       const label = p.node && p.node.labelPos;
       if (label && label.width) {
