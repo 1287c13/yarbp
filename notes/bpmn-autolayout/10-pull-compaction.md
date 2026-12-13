@@ -12,11 +12,13 @@
   `1794 → 1654`. Задача «Согласовать заявку» (`Activity_3`) подтянута
   `x 563 → 485`: вертикаль входящей стрелки `Flow_6` прошла `x 613 → 535`
   и встала к правому джойнту подписи «Заявка не заполнена» (правый край 533).
-* Площади пулов: `2.txt` −3.7 %, `3.txt` −9.1 %, `4.txt` −1.9 %,
-  `5.txt` −8.5 %, `6.txt` −2.3 %, `7.txt` −7.6 %; `1.txt` без изменений.
-* `python tests/bpmn_golden.py` — 7/7 (эталоны 2–7 пересняты);
-  `python tools/bpmn_invariants.py` — 4 известных / 0 новых;
-  `python tests/run_all.py` — зелёный.
+* Площади пулов (по свежему выводу, не в эталонах): `2.txt` −3.7 %,
+  `3.txt` −9.1 %, `4.txt` −1.9 %, `5.txt` −8.5 %, `6.txt` −2.3 %, `7.txt` −7.6 %;
+  `1.txt` без изменений.
+* **Эталоны возвращены к `afa310b` по требованию.** `python tests/bpmn_golden.py`
+  сейчас **1 из 7 — красный ожидаемо**: пересъёмка только по команде человека.
+  Свежий вывод (`--dump`) даёт геометрию выше; `bpmn_invariants.py --fresh` —
+  4 известных / 0 новых; `python tests/run_all.py` — зелёный.
 * `6.txt`: `minFigureGap` 24 → 11.5 — между фигурами стоят подпись/кружок;
   INV-1 (наложения фигур) не нарушен.
 
@@ -358,7 +360,7 @@ B-27 (отдельно): распространить пасс на подпро
 | `src/js/converters/bpmn/BpmnLayoutGenerator.js` | Новые методы: `pullColumnsLeft`, `pullRowsTopDown`, `pullToPrevious`, `pullGroups`, `pullContentBoxes`, `pullArtifactBoxes`, `pullBoundaryBoxes`, `pullFlowObstacles`, `pullShiftFor`, `pullTargetX`, `pullTargetY`, `pullShiftSuffix`, `pullRefreshAll`, `pullCrossings`, `routesWorse`. Вставка в `layoutProcess` после 394. Выделить read-only `crossedFigurePairs(repr)` из `reserveCrossedBands` |
 | `src/js/converters/bpmn/layoutConfig.js` | Новых чисел нет. Комментарии к `columnGap`/`visualIndent`/`contentPadding`: они же целевые зазоры пасса |
 | `tools/bpmn_metrics.py` | `maxColumnGap`, `maxRowGap`: для каждой фигуры ближайшая справа/снизу фигура с перекрытием по перпендикулярной оси; максимум по контейнеру. Жёсткий INV не вводим |
-| `notes/cases/bpmn-golden/7.txt` | Регрессия пасса: «Обработать сбой» `y 1185 → 558`; XML переснят по приёмке |
+| `notes/cases/bpmn-golden/7.txt` | Регрессия пасса: «Обработать сбой» `y 1185 → 558`; **эталон возвращён к `afa310b`**, пересъёмка — только после команды |
 | `notes/backlog.md` | Пункт `B-26` (см. ниже) и `B-27` (подпроцессы) |
 | `notes/bpmn-autolayout/10-pull-compaction.md` | Этот план |
 | `notes/bpmn-autolayout/README.md` | Строка в таблице состава, статус D65, последний занятый D-номер |
@@ -376,8 +378,8 @@ B-27 (отдельно): распространить пасс на подпро
 > **Критерий:** `pullColumnsLeft`/`pullRowsTopDown` в финальном проходе; X-зазор
 > между соседними логическими колонками ≤ `columnGap` (где есть перекрытие по
 > Y), Y-зазор в дорожке ≤ `visualIndent`, между дорожками ≤ `2*contentPadding`;
-> golden 7/7 (эталоны 3–7 пересняты), инварианты без новых; метрики объяснены,
-> есть `maxColumnGap`/`maxRowGap`.
+> инварианты без новых; метрики объяснены, есть `maxColumnGap`/`maxRowGap`;
+> эталоны не переснимаются без отдельной команды.
 
 Пункт `B-27` (follow-up):
 
@@ -392,7 +394,7 @@ B-27 (отдельно): распространить пасс на подпро
 ### 6.1. Шаг 0 — базовая линия и кандидат
 
 ```powershell
-python tests/bpmn_golden.py                 # 7 из 7
+python tests/bpmn_golden.py                 # базовая линия: 7 из 7
 python tools/bpmn_metrics.py --fresh --out _probe/before.json
 python tools/bpmn_invariants.py --fresh --json --out _probe/inv-before.json
 ```
@@ -411,7 +413,7 @@ python tools/bpmn_invariants.py --fresh --json --out _probe/inv-before.json
 ### 6.2. После реализации
 
 ```powershell
-python tests/bpmn_golden.py 11 --dump > _probe/11.after.xml
+python tests/bpmn_golden.py 7 --dump > _probe/7.after.xml
 python tools/bpmn_invariants.py --fresh
 python tools/bpmn_metrics.py --fresh --out _probe/after.json
 python tools/bpmn_metrics.py --diff _probe/before.json _probe/after.json
@@ -424,8 +426,9 @@ python tests/run_all.py
   препятствия;
 * площадь пула не растёт (ожидаемо уменьшается);
 * INV-1, 4, 6, 8, 9, 11, 13, 17, 21, 22 без новых нарушений;
-* каждое изменение эталона объяснено таблицей «строка → причина: какая
-  колонка/ряд, какой зазор, почему остаток»;
+* каждое изменение геометрии объяснено таблицей «строка → причина: какая
+  колонка/ряд, какой зазор, почему остаток»; эталоны не переснимаются до
+  отдельной команды «переснять»;
 * CRLF: `git --no-pager diff --stat` без «N insertions / N deletions» на весь
   файл.
 
@@ -481,13 +484,13 @@ python tests/run_all.py
    меняется.
 2. **Шаг 1 (D65):** `pullColumnsLeft` + инфраструктура (`pullToPrevious`,
    коробки, проверка трасс) + `maxColumnGap`. Прогон, таблица изменений
-   эталонов, **стоп на приёмку**. После «принято» — обновить XML 1..7, прогнать
-   7/7, коммит и push.
+   геометрии, **стоп на приёмку**. Эталоны не обновляются; после команды
+   «переснять» — XML 1..7, прогон 7/7, коммит и push.
 3. **Шаг 2 (D65):** `pullRowsTopDown` + `maxRowGap`. Снова таблица, стоп,
-   приёмка, обновление эталонов, коммит и push.
-4. **Шаг 3 (D65):** принять обновлённые XML 3–7 (7.txt закрепляет
-   «Обработать сбой»), обновить `SKILL.md`, `README.md`, `backlog.md`,
-   финальные прогоны.
+   приёмка, пересъёмка только после команды, коммит и push.
+4. **Шаг 3 (D65):** принять геометрию `7.txt` («Обработать сбой»,
+   «Согласовать заявку»), обновить `SKILL.md`, `README.md`, `backlog.md`,
+   финальные прогоны. Эталоны — только по команде «переснять».
 5. **B-27:** подпроцессы + сжатие рамки до bbox — отдельный пункт и коммит.
 
 Один пункт бэклога — один коммит: здесь B-26 с двумя шагами (X и Y), как D63
@@ -502,8 +505,8 @@ python tests/run_all.py
       перекрытие по Y (остаток объяснён);
 - [ ] Y-зазор в дорожке ≤ `visualIndent`, между дорожками ≤ `2*contentPadding`
       (остаток объяснён);
-- [x] `python tests/bpmn_golden.py` — 7/7 (эталоны 3–7 пересняты; 7.txt
-      закрепляет «Обработать сбой»);
+- [ ] `python tests/bpmn_golden.py` — **сейчас красный ожидаемо**: эталоны
+      возвращены к `afa310b`; пересъёмка только по команде «переснять»;
 - [ ] `python tools/bpmn_invariants.py --fresh` — 4 известных / 0 новых;
 - [ ] `python tools/bpmn_metrics.py --diff` — каждое изменение объяснено,
       `maxColumnGap`/`maxRowGap` присутствуют;
