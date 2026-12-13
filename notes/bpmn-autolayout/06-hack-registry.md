@@ -48,6 +48,13 @@ D68: X-компакция — канал 24/плашка только после
 4 −120, 5 −216, 6 −120, 7 −226). Y interval packing `packRows` проверен,
 но в код не включён до Ф5: текущий `calcEdges` после слияния рядов даёт 9
 INV-17. H-A2 остаётся открытым до роутера.
+D69: Y-компакция — `pullRowsUp` + `regionRowGaps`/`containerWall`/
+`regionLinkedToOutside` с откатом `routeShape`/`routesLostShape`
+(`contentTop/Bottom` → `footprint`). Высоты вернулись к baseline:
+4 857 → 637, 5 957 → 855; 6/7 без изменений. Страховка роутера
+`avoidFigureCrossings` после `updatePool` убрала 7.txt INV-9. Инварианты:
+2 известных / 0 новых (6 INV-8 — Ф4, 7 INV-4 — Ф7). H-D4 и H-H4 снова
+открыты: Y-компрессор и откат по форме трасс остаются до нового роутера.
 
 ## A. Сетка и резервирование
 
@@ -98,7 +105,7 @@ INV-17. H-A2 остаётся открытым до роутера.
 | H-D1 | `padLaneRows` + `rowIndex = i·B`; удалён (D67), зазор дорожки — в сетке | 2 | закрыт (D67) |
 | H-D2 | `compactLaneGaps` — обратный H-D1; удалён (D67), заменён `compressLaneGaps` | 2 | закрыт (D67) |
 | H-D3 | 5 копий расчёта полосы дорожки; полоса — `footprint`, `laneBypassBottom` — только обводная трасса (D66) | 1 | закрыт (D66) |
-| H-D4 | `pullRowsUp` + `regionRowGaps` + `containerWall` + откат по `routeShape`; удалены (D67) | 2 | закрыт (D67) |
+| H-D4 | `pullRowsUp` + `regionRowGaps` + `containerWall` + откат по `routeShape`; возвращены как Y-компрессор (D69) до роутера/interval packing | 2 | открыт |
 | H-D5 | `compactDeadRows` с двумя порогами | 2 | закрыт (D63) |
 | H-D6 | `updatePool` пересчитывает контент после раскладки | 6 | открыт |
 | H-D7 | `laneLabelWidth`/`poolElemShift` — числа рендерера | 1 | принят |
@@ -143,7 +150,7 @@ INV-17. H-A2 остаётся открытым до роутера.
 | H-H1 | `structuralKey` зависит от имён потоков | 6 | открыт |
 | H-H2 | пределы итераций 1000/200/4/3/2 | 5 | открыт |
 | H-H3 | `labelsSignature` — строковое сравнение | 3 | открыт |
-| H-H4 | `routeShape`/`routesLostShape` — proxy-метрика; удалены (D67) | 5 | закрыт (D67) |
+| H-H4 | `routeShape`/`routesLostShape` — proxy-метрика отката Y-компрессора; возвращены (D69) | 5 | открыт |
 | H-H5 | флаг `compactRows`; удалён (D67) | 5 | закрыт (D67) |
 | H-H6 | допуски 0.5/1e-6/1.5/2/5/0.51 | 1 | открыт |
 | H-H7 | пары формул, обязанные совпадать вручную | 1–7 | открыт |

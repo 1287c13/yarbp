@@ -380,14 +380,15 @@ XML (bpmn:, bpmndi:, dc:, di:)
 
 ### 4.1. Конвейер
 
-> **D67:** X/Y-пассы-компенсации удалены. Актуальный порядок:
+> **D67–D69:** X/Y-пассы-компенсации удалены, затем X-компакция (D68) и
+> Y-компрессор `pullRowsUp` с откатом `routeShape` (D69). Актуальный порядок:
 > `calcGridStructure` (ветки/колонки) → `calcGridSizes`/`buildAxes`
 > (content+channel) → `calcElemsCoords` (фигура на оси footprint) →
-> подписи/boundary → `calcEdges` → `compressAxis('x')` → `compressLaneGaps` →
-> `clearBoundaryLabelColumns`/`clearBoundaryPinIndent` →
+> подписи/boundary → `calcEdges` → `compressAxis('x')` → `pullRowsUp` →
+> `compressLaneGaps` → `clearBoundaryLabelColumns`/`clearBoundaryPinIndent` →
 > `syncSubprocessContents`/`fitSubprocessFrame` → `clearFrameColumns` →
-> финальные `calcEdges` → `updatePool`/`applyToModel`. Таблица ниже —
-> исторический конвейер до D67.
+> финальные `calcEdges` → `updatePool` → `avoidFigureCrossings` →
+> `applyToModel`. Таблица ниже — исторический конвейер до D67.
 
 | # | Пасс | Ось |
 |---|---|---|
@@ -641,7 +642,10 @@ XML эталонов или `--fresh`); метрики и сравнение «�
 | `calcElemsCoords` | фигура на оси content-полосы (`footprint.left`, без `free/2`); `rowCenter` и `visualIndent` |
 | `calcEdges` | трассы (прямая, уголок, обход, коридор, `upShiftRoute`…) |
 | `compressAxis('x')` | единственный X-компрессор (D67): пустая полоса → 0, непустая ≥ `columnGap`; интервалы — `footprint.intervalsX` + плашки + коридоры |
-| `compressLaneGaps` | единственный Y-компрессор дорожек (D67): зазор 36 по `footprint`; сдвиг нижних дорожек |
+| `compressLaneGaps` | зазор между дорожками 36 по `footprint`; сдвиг нижних дорожек |
+| `pullRowsUp` / `regionRowGaps` | Y-компрессор мёртвых полос с откатом `routeShape` (D69) |
+| `routeShape` / `routesLostShape` | proxy-метрика формы трасс для отката Y-компрессора (D69) |
+| `avoidFigureCrossings` / `routeClear` | страховка роутера: сегмент сквозь фигуру → свободный коридор (D69) |
 | `clearFrameColumns` | восстановлен (fix D63): без него Flow_12 в 4 уходит влево |
 | `laneBypassBottom` | низ обводной трассы дорожки (контент по Y) |
 | `updatePool` | пул и полосы дорожек по факту |

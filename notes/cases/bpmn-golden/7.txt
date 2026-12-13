@@ -834,7 +834,8 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_29_di" bpmnElement="Flow_29">
         <di:waypoint x="3004.5" y="813.5" />
-        <di:waypoint x="3350" y="813.5" />
+        <di:waypoint x="3231" y="813.5" />
+        <di:waypoint x="3231" y="1484" />
         <di:waypoint x="3350" y="1484" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_30_di" bpmnElement="Flow_30">

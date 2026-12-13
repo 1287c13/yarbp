@@ -371,6 +371,18 @@ Y interval packing проверен в пробе (`packRows`, ограниче�
 36 (`compressLaneGaps`). Эталоны 1–7 пересняты на X-компакцию, 7/7; инварианты
 3 известных / 0 новых (INV-4 `Flow_34` 100 → 24 — известное, Ф7).
 
+**Статус (D69).** Y-компакция: вернули проверенный `pullRowsUp` +
+`regionRowGaps`/`containerWall`/`regionLinkedToOutside` с откатом
+`routeShape`/`routesLostShape`; `contentTop/Bottom` заменены на `footprint`.
+Высоты: 4.txt 857 → 637 (baseline), 5.txt 957 → 855 (baseline 859), 6/7 без
+изменений. Страховка роутера `avoidFigureCrossings` после `updatePool`
+(порты/свободные коридоры, B-21) убрала 7.txt INV-9. Инварианты: 2 известных /
+0 новых — 6.txt INV-8 (Ф4), 7.txt INV-4 (Ф7). Эталоны 1–7 пересняты, 7/7.
+Ширина/площадь пула остаются больше baseline из-за уникальной клетки:
+1 +6.6 %, 2 +34 %, 3 +88 %, 4 +63 %, 5 +75 %, 6 +65 %, 7 +63 %.
+H-D4/H-H4 снова открыты: `pullRowsUp`/`routeShape` — Y-компрессор до нового
+роутера и interval packing.
+
 ### Ф3. Подписи через footprint и channel (D68)
 
 **Цель.** Подпись — элемент стека своей стороны; место под неё есть до
