@@ -603,100 +603,138 @@ a:hover { text-decoration: underline; }
     стили = (( css-1c-form ))
   тело .класс desktop-1c
     форма#realizaciya .класс form-1c
-      блок .класс toolbar
-        кнопка = Провести и закрыть
-          .тип кнопка
-          .класс accent
-        кнопка = Провести
-          .тип кнопка
-          .onclick (( обработчик-проведения ))
-        кнопка = Записать
-          .тип кнопка
-        кнопка = Ещё
-          .тип кнопка
-          .класс with-arrow
-        блок .класс toolbar-right
-          строчный = 14.12.2026, 09:41
-            .класс hint
-          ссылка = История изменений
-            .адрес "#"
-      блок
-        заголовок1 = Реализация товаров и услуг № 000123
+      блок .класс form-caption
+        строчный .класс caption-btn home
+          .заголовок На главную
+        строчный .класс caption-btn back
+          .заголовок Назад
+        строчный .класс caption-btn forward
+          .заголовок Вперёд
+        строчный .класс caption-star
+          .заголовок В избранное
+        заголовок1 = Реализация товаров и услуг № 000123 от 14.12.2026
           .класс form-title
-        абзац = ООО «Ромашка» · склад «Основной» · НДС включён в стоимость
-          .класс form-subtitle
-      блок .класс fields
-        блок .класс field
-          подпись-поля = Контрагент: .для organization
-          список-выбора#organization .имя organization
-            вариант = ООО «Василёк — опт» .выбрано да
-            вариант = ИП Петров
-            вариант = ООО «Стройторг»
-        блок .класс field
-          подпись-поля = Дата: .для dated
-          поле-ввода#dated .тип дата .значение 2026-12-14
-        блок .класс field
-          подпись-поля = Склад: .для warehouse
-          список-выбора#warehouse .имя warehouse
-            вариант = Основной склад .выбрано да
-            вариант = Резервный склад
-        блок .класс field
-          подпись-поля = Соглашение: .для agreement
-          поле-ввода#agreement .тип текст .значение Основное соглашение
-        блок .класс field wide
-          подпись-поля = Комментарий: .для comment
-          многострочное-поле#comment = Отгрузка по заказу № 000087
-            .строки 2
-        блок .класс field checkbox-field
-          поле-ввода#vat .тип флажок .отмечено да
-          подпись-поля = НДС включён в стоимость .для vat
-      подробности .класс group .открыто да
-        краткое = Товары и услуги
-          .класс group-title
-        блок .класс table-scroll
-          таблица
-            шапка-таблицы
-              строка
-                заголовок-ячейки = N .класс num
-                заголовок-ячейки = Номенклатура
-                заголовок-ячейки = Количество .класс num
-                заголовок-ячейки = Цена .класс num
-                заголовок-ячейки = Сумма .класс num
-            тело-таблицы
-              строка .класс selected
-                ячейка = 1
-                ячейка = Кресло офисное «Комфорт»
-                ячейка = 2 .класс num
-                ячейка = 5 400,00 .класс num
-                ячейка = 10 800,00 .класс num
-              строка
-                ячейка = 2
-                ячейка = Стол письменный 1400×700
-                ячейка = 1 .класс num
-                ячейка = 12 400,00 .класс num
-                ячейка = 12 400,00 .класс num
-              строка
-                ячейка = 3
-                ячейка = Доставка и сборка
-                ячейка = 1 .класс num
-                ячейка = 11 000,00 .класс num
-                ячейка = 11 000,00 .класс num
-      блок .класс totals
-        строчный = Итого:
-        важное = 34 200,00 ₽
-      блок .класс form-footer
-        кнопка = Провести и закрыть
-          .тип кнопка
-          .класс accent
-        кнопка = Отмена
-          .тип кнопка
-        строчный#status = Черновик
-          .класс status
+        строчный .класс caption-close
+          .заголовок Закрыть
+      блок .класс form-nav
+        строчный = Главное
+          .класс active
+        строчный = Карточка расчетов
+        строчный = Отгрузка
+        строчный = Состояние расчетов
+      блок .класс workspace
+        блок .класс toolbar
+          кнопка = Провести и закрыть
+            .тип кнопка
+            .класс accent
+          кнопка = Записать
+            .тип кнопка
+          кнопка = Провести
+            .тип кнопка
+            .onclick (( обработчик-проведения ))
+          строчный .класс sep
+          кнопка = Создать на основании
+            .тип кнопка
+            .класс with-arrow
+          блок .класс toolbar-right
+            кнопка = Ещё
+              .тип кнопка
+              .класс with-arrow
+            кнопка = ?
+              .тип кнопка
+              .класс help
+        блок .класс fields
+          блок .класс field
+            подпись-поля = Номер: .для number
+            поле-ввода#number .тип текст .значение ТДЦУ-000123
+          блок .класс field
+            подпись-поля = Дата: .для dated
+            блок .класс input-1c
+              поле-ввода#dated .тип дата .значение 2026-12-14
+              строчный .класс picker calendar
+                .заголовок Открыть календарь
+                .onclick "document.getElementById('dated').showPicker()"
+          блок .класс field
+            подпись-поля = Контрагент: .для counterparty
+            блок .класс input-1c
+              поле-ввода#counterparty .тип текст .значение ООО «Василёк — опт»
+              строчный .класс picker ref
+                .заголовок Выбрать контрагента
+          блок .класс field
+            подпись-поля = Организация: .для organization
+            блок .класс input-1c
+              поле-ввода#organization .тип текст .значение ООО «Ромашка»
+              строчный .класс picker ref
+                .заголовок Выбрать организацию
+          блок .класс field
+            подпись-поля = Склад: .для warehouse
+            список-выбора#warehouse .имя warehouse
+              вариант = Основной склад .выбрано да
+              вариант = Резервный склад
+          блок .класс field
+            подпись-поля = Соглашение: .для agreement
+            блок .класс input-1c
+              поле-ввода#agreement .тип текст .значение Основное соглашение
+              строчный .класс picker ref
+                .заголовок Выбрать соглашение
+          блок .класс field wide
+            подпись-поля = Комментарий: .для comment
+            многострочное-поле#comment = Отгрузка по заказу № 000087
+              .строки 2
+          блок .класс field checkbox-field
+            поле-ввода#vat .тип флажок .отмечено да
+            подпись-поля = НДС включён в стоимость .для vat
+        подробности .класс group .открыто да
+          краткое = "Товары (3)"
+          блок .класс table-toolbar
+            кнопка = Добавить
+              .тип кнопка
+            кнопка = Подбор
+              .тип кнопка
+            кнопка = Ещё
+              .тип кнопка
+              .класс with-arrow
+          блок .класс table-scroll
+            таблица
+              шапка-таблицы
+                строка
+                  заголовок-ячейки = N .класс num
+                  заголовок-ячейки = Номенклатура
+                  заголовок-ячейки = Количество .класс num
+                  заголовок-ячейки = Цена .класс num
+                  заголовок-ячейки = Сумма .класс num
+              тело-таблицы
+                строка .класс selected
+                  ячейка = 1
+                  ячейка = Кресло офисное «Комфорт»
+                  ячейка = 2 .класс num
+                  ячейка = 5 400,00 .класс num
+                  ячейка = 10 800,00 .класс num
+                строка
+                  ячейка = 2
+                  ячейка = Стол письменный 1400×700
+                  ячейка = 1 .класс num
+                  ячейка = 12 400,00 .класс num
+                  ячейка = 12 400,00 .класс num
+                строка
+                  ячейка = 3
+                  ячейка = Доставка и сборка
+                  ячейка = 1 .класс num
+                  ячейка = 11 000,00 .класс num
+                  ячейка = 11 000,00 .класс num
+          блок .класс table-totals
+            строчный = "Количество (итог): 4"
+            важное = "Сумма (итог): 34 200,00 ₽"
+        блок .класс statusbar
+          строчный#status = Черновик
+            .класс status
+          строчный = Строк: 3
+            .класс statusbar-right
 
 .обработчик-проведения
-\`js
+\`\`\`js
 document.getElementById('status').textContent = 'Проведён'; document.getElementById('status').classList.add('done');
-\`
+\`\`\`
 `,
           isBuiltin: true,
           lastModified: Date.now()
@@ -709,14 +747,18 @@ document.getElementById('status').textContent = 'Проведён'; document.get
 \`css
 /* 1С:Предприятие 8.3, тема «Такси».
 
-   Библиотека повторяет палитру и геометрию UI-элементов
-   fpml-editor (yellowButton1c, uncoloredButton1c, select1c,
-   checkbox1c, table1c, tab1c, wrapperForm1c): рамка #9B9B9B,
-   радиус 4px, Arial 13px, жёлтая кнопка #FEE832 → #F9DA04,
-   зелёная отметка #009646.
+   Библиотека собрана по официальным снимкам 8.3.5/8.3.6 (v8.1c.ru)
+   и HTML-прототипу md_design. Ссылки и токены —
+   notes/design/1c-form-references.md:
+   - панель заголовка: Назад/Вперёд, звезда, заголовок, закрыть;
+   - панель команд: жёлтая кнопка по умолчанию и светлые кнопки;
+   - подписи полей справа, поля 22px с сегментами выбора;
+   - жёлтая рамка фокуса #FACC1F;
+   - таблица: шапка #F2F2F2, текущая строка #FEF8D2, рамка #A6A6A6;
+   - группа — рамка с легендой на линии.
 
-   Разметку оборачивайте в контейнер .form-1c; на странице
-   можно включить «рабочий стол» классом body.desktop-1c. */
+   Разметка: .form-1c — окно формы, .workspace — рабочая область,
+   .input-1c — поле с сегментом выбора (.picker.ref / .picker.calendar). */
 
 .form-1c,
 .form-1c *,
@@ -728,89 +770,176 @@ document.getElementById('status').textContent = 'Проведён'; document.get
 body.desktop-1c {
   margin: 0;
   min-height: 100vh;
-  padding: 28px 16px;
+  padding: 24px 16px;
   background: #e6e9ed;
-  color: #4a4a4a;
+  color: #1f1f1f;
   font: 13px/1.35 Arial, 'Segoe UI', sans-serif;
 }
 
 .form-1c {
-  max-width: 760px;
+  max-width: 840px;
   margin: 0 auto;
-  padding: 10px 12px 12px;
   background: #fff;
-  border: 1px solid #9b9b9b;
-  border-radius: 4px;
-  box-shadow: 0 1px 0 rgba(74, 74, 74, .196), 0 12px 30px -20px rgba(0, 0, 0, .45);
-  color: #4a4a4a;
+  border: 1px solid #8f8f8f;
+  box-shadow: 0 3px 14px -6px rgba(0, 0, 0, .35);
+  color: #1f1f1f;
   font: 13px/1.35 Arial, 'Segoe UI', sans-serif;
 }
 
+/* Панель заголовка */
+.form-1c .form-caption {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 6px 8px 4px;
+}
+
 .form-1c .form-title {
-  margin: 0 0 3px;
-  color: #2a4a4a;
-  font-size: 19px;
-  font-weight: 500;
+  flex: 1 1 auto;
+  margin: 0 4px 0 6px;
+  overflow: hidden;
+  color: #1f1f1f;
+  font-size: 20px;
+  font-weight: 400;
   line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.form-1c .form-subtitle {
-  margin: 0 0 12px;
-  color: #7a7a7a;
-  font-size: 12px;
+.form-1c .caption-btn,
+.form-1c .caption-star,
+.form-1c .caption-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
 }
 
-/* Панель команд */
+.form-1c .caption-btn {
+  display: grid;
+  place-items: center;
+  border: 1px solid #a0a0a0;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #fff 62.5%, #ececec 100%);
+}
+
+.form-1c .caption-btn::before,
+.form-1c .caption-star::before,
+.form-1c .caption-close::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+.form-1c .caption-btn.home::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M3 8.5 9 3l6 5.5V15H3z' fill='none' stroke='%23555555' stroke-width='1.4'/><path d='M7 15v-4h4v4' fill='none' stroke='%23555555' stroke-width='1.4'/></svg>");
+}
+
+.form-1c .caption-btn.back::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M11 4 6 9l5 5' fill='none' stroke='%23555555' stroke-width='1.6'/></svg>");
+}
+
+.form-1c .caption-btn.forward::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M7 4l5 5-5 5' fill='none' stroke='%23555555' stroke-width='1.6'/></svg>");
+}
+
+.form-1c .caption-star {
+  display: grid;
+  place-items: center;
+  margin: 0 1px;
+}
+
+.form-1c .caption-star::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M9 2.7l2 4.1 4.5.6-3.3 3.2.8 4.6L9 13l-4 2.2.8-4.6L2.5 7.4l4.5-.6z' fill='none' stroke='%23777777' stroke-width='1.2'/></svg>");
+}
+
+.form-1c .caption-close {
+  display: grid;
+  place-items: center;
+  margin-left: 2px;
+}
+
+.form-1c .caption-close::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M5 5l8 8M13 5l-8 8' fill='none' stroke='%23555555' stroke-width='1.3'/></svg>");
+}
+
+/* Панель навигации формы */
+.form-1c .form-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding: 0 10px 7px;
+  border-bottom: 1px solid #e6e6e6;
+}
+
+.form-1c .form-nav > * {
+  color: #4a4a4a;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.form-1c .form-nav .active {
+  color: #1f1f1f;
+  font-weight: 700;
+}
+
+/* Рабочая область и панель команд */
+.form-1c .workspace {
+  padding: 8px 10px 8px;
+}
+
 .form-1c .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   margin: 0 0 10px;
+}
+
+.form-1c .toolbar .sep {
+  width: 1px;
+  align-self: stretch;
+  min-height: 18px;
+  margin: 1px 3px;
+  background: #d0d0d0;
 }
 
 .form-1c .toolbar-right {
   display: flex;
-  gap: 8px;
+  gap: 5px;
   align-items: center;
   margin-left: auto;
 }
 
-.form-1c .hint {
-  color: #8a8a8a;
-  font-size: 12px;
-}
-
-/* Кнопки: обычная и с акцентом */
+/* Кнопки: светлая и жёлтая «по умолчанию» */
 .form-1c button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
   min-height: 23px;
-  padding: 2px 12px 3px;
-  border: 1px solid #9b9b9b;
+  padding: 2px 10px 3px;
+  border: 1px solid #a0a0a0;
   border-radius: 4px;
-  background: linear-gradient(180deg, #fff 62.5%, #e9e9e9 100%);
-  box-shadow: 0 1px 0 rgba(74, 74, 74, .196);
-  color: #4a4a4a;
-  font: 12px/16px Arial, 'Segoe UI', sans-serif;
+  background: linear-gradient(180deg, #fff 0%, #f2f2f2 55%, #ececec 100%);
+  color: #333;
+  font: 13px/16px Arial, 'Segoe UI', sans-serif;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .form-1c button:hover {
-  background: linear-gradient(180deg, #fff 40%, #f2f2f2 100%);
+  background: linear-gradient(180deg, #fff, #e9e9e9);
 }
 
 .form-1c button:active {
-  background: linear-gradient(180deg, #e9e9e9, #f7f7f7);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .16);
+  background: linear-gradient(180deg, #e6e6e6, #f2f2f2);
 }
 
 .form-1c button:focus-visible {
-  outline: 2px solid #8fc4f0;
-  outline-offset: 1px;
+  outline: 2px solid #f0c000;
+  outline-offset: 0;
 }
 
 .form-1c button:disabled {
@@ -820,38 +949,45 @@ body.desktop-1c {
 }
 
 .form-1c button.accent {
-  background: linear-gradient(180deg, #fee832 0%, #f9da04 100%);
+  border-color: #d9a900;
+  background: linear-gradient(180deg, #fcea63 0%, #fbd636 55%, #f7bf1e 100%);
   font-weight: 700;
 }
 
 .form-1c button.accent:hover {
-  background: linear-gradient(180deg, #f5dc16 0%, #f3cf02 100%);
+  background: linear-gradient(180deg, #f9e15a, #f8c81e);
 }
 
 .form-1c button.accent:active {
-  background: linear-gradient(180deg, #ecd000, #f7dc20);
+  background: linear-gradient(180deg, #f2cf3a, #f0b900);
 }
 
 .form-1c button.with-arrow::after {
   content: '▾';
-  margin-top: 1px;
-  color: #4a4a4a;
-  font-size: 10px;
+  margin-left: 2px;
+  color: #555;
+  font-size: 9px;
 }
 
-/* Поля: подпись слева, контрол справа */
+.form-1c button.help {
+  width: 24px;
+  padding: 0;
+  font-weight: 700;
+}
+
+/* Поля: подпись справа, контрол слева от неё */
 .form-1c .fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px 20px;
-  margin: 0 0 12px;
+  gap: 5px 24px;
+  margin: 0 0 6px;
 }
 
 .form-1c .field {
   display: grid;
-  grid-template-columns: minmax(72px, 34%) minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .form-1c .field.wide {
@@ -860,8 +996,9 @@ body.desktop-1c {
 }
 
 .form-1c .field > label {
-  color: #4a4a4a;
+  color: #333;
   font-size: 13px;
+  text-align: right;
 }
 
 .form-1c .checkbox-field {
@@ -873,30 +1010,30 @@ body.desktop-1c {
 
 .form-1c .checkbox-field label {
   font-size: 13px;
+  text-align: left;
 }
 
 .form-1c input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
 .form-1c select,
 .form-1c textarea {
   width: 100%;
-  min-height: 23px;
-  padding: 1px 6px 2px;
-  border: 1px solid #9b9b9b;
-  border-radius: 4px;
+  min-height: 22px;
+  padding: 1px 5px 2px;
+  border: 1px solid #d9d9d9;
+  border-radius: 2px;
   background: #fff;
-  box-shadow: 0 1px 0 rgba(74, 74, 74, .196);
   color: #1f1f1f;
   font: 13px/18px Arial, 'Segoe UI', sans-serif;
 }
 
 .form-1c input:not([type="checkbox"]):not([type="radio"]),
 .form-1c select {
-  height: 23px;
+  height: 22px;
 }
 
 .form-1c textarea {
-  min-height: 46px;
-  resize: vertical;
+  min-height: 44px;
+  resize: none;
 }
 
 .form-1c input[type="number"] {
@@ -908,34 +1045,98 @@ body.desktop-1c {
   -webkit-appearance: none;
   padding-right: 26px;
   background-color: #fff;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6'><path d='M0 0h9L4.5 6z' fill='%234a4a4a'/></svg>");
-  background-repeat: no-repeat;
-  background-position: right 7px center;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6'><path d='M0 0h9L4.5 6z' fill='%234a4a4a'/></svg>"), linear-gradient(#d9d9d9, #d9d9d9);
+  background-repeat: no-repeat, no-repeat;
+  background-position: right 7px center, right 21px top;
+  background-size: 9px 6px, 1px 100%;
 }
 
 .form-1c input:focus,
 .form-1c select:focus,
 .form-1c textarea:focus {
   outline: none;
-  border-color: #7fb2e5;
-  box-shadow: 0 0 0 2px rgba(127, 178, 229, .35);
+  border-color: #f0c000;
+  box-shadow: 0 0 0 1px #f0c000;
 }
 
-.form-1c input::-webkit-calendar-picker-indicator {
+.form-1c input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: .55;
+}
+
+/* Поле с прикреплённым сегментом выбора */
+.form-1c .input-1c {
+  display: flex;
+  align-items: stretch;
+  min-height: 22px;
+  border: 1px solid #d9d9d9;
+  border-radius: 2px;
+  background: #fff;
+}
+
+.form-1c .input-1c:focus-within {
+  border-color: #f0c000;
+  box-shadow: 0 0 0 1px #f0c000;
+}
+
+.form-1c .input-1c > input:not([type="checkbox"]):not([type="radio"]),
+.form-1c .input-1c > select {
+  height: 20px;
+  min-height: 20px;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.form-1c .input-1c > input:focus,
+.form-1c .input-1c > select:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.form-1c .input-1c > input[type="date"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+.form-1c .input-1c .picker {
+  display: grid;
+  flex: 0 0 22px;
+  place-items: center;
+  margin-left: -1px;
+  border-left: 1px solid #d9d9d9;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(180deg, #fff 62.5%, #f2f2f2 100%);
+  cursor: pointer;
+}
+
+.form-1c .input-1c .picker::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+.form-1c .input-1c .picker.ref::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'><rect x='2.5' y='5.5' width='6' height='6' fill='none' stroke='%23555555'/><path d='M5 3.5h6.5V10' fill='none' stroke='%23555555'/></svg>");
+}
+
+.form-1c .input-1c .picker.calendar::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'><rect x='1.5' y='3.5' width='11' height='9' fill='none' stroke='%23555555'/><path d='M1.5 6.5h11M4 1.5v4M10 1.5v4' fill='none' stroke='%23555555'/></svg>");
 }
 
 /* Флажки и переключатели */
 .form-1c input[type="checkbox"],
 .form-1c input[type="radio"] {
-  flex: 0 0 15px;
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
-  min-height: 15px;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 14px;
   margin: 0;
   padding: 0;
-  border: 1px solid #9b9b9b;
+  border: 1px solid #b5b5b5;
   border-radius: 2px;
   background: #fff;
   box-shadow: none;
@@ -951,24 +1152,24 @@ body.desktop-1c {
 
 .form-1c input[type="checkbox"]:checked {
   border-color: #009646;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><path d='M4 10.5 8.2 14.5 16 5.5' fill='none' stroke='%23009646' stroke-width='2.2'/></svg>");
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><path d='M4 10.5 8.2 14.5 16 5.5' fill='none' stroke='%23009646' stroke-width='2.4'/></svg>");
   background-repeat: no-repeat;
   background-position: center;
-  background-size: 13px 13px;
+  background-size: 12px 12px;
 }
 
 .form-1c input[type="radio"]:checked {
   border-color: #009646;
-  background: radial-gradient(circle at center, #009646 0 3.5px, #fff 3.6px);
+  background: radial-gradient(circle at center, #009646 0 3px, #fff 3.1px);
 }
 
 .form-1c input[type="checkbox"]:focus-visible,
 .form-1c input[type="radio"]:focus-visible {
-  outline: 2px solid #8fc4f0;
+  outline: 2px solid #f0c000;
   outline-offset: 1px;
 }
 
-/* Вкладки */
+/* Вкладки формы */
 .form-1c .tabs {
   display: flex;
   align-items: flex-end;
@@ -978,11 +1179,11 @@ body.desktop-1c {
 
 .form-1c .tab {
   padding: 4px 12px 3px;
-  border: 1px solid #9b9b9b;
+  border: 1px solid #a6a6a6;
   border-bottom: 0;
   border-radius: 3px 3px 0 0;
   background: linear-gradient(180deg, #f4f4f4, #ececec);
-  color: #4a4a4a;
+  color: #333;
   font-size: 13px;
   cursor: pointer;
 }
@@ -990,27 +1191,37 @@ body.desktop-1c {
 .form-1c .tab.active {
   background: #fff;
   padding-bottom: 4px;
+  font-weight: 700;
 }
 
 .form-1c .tab-body {
   padding: 8px;
-  border: 1px solid #9b9b9b;
+  border: 1px solid #a6a6a6;
   background: #fff;
 }
 
-/* Группы формы (details/summary) */
+/* Группа формы: рамка с легендой на линии */
 .form-1c details.group {
-  margin: 6px 0 0;
+  position: relative;
+  margin: 14px 0 0;
+  padding: 12px 8px 8px;
+  border: 1px solid #a6a6a6;
+  border-radius: 2px;
+  background: #fff;
 }
 
 .form-1c details.group > summary {
+  position: absolute;
+  top: -8px;
+  left: 8px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 0;
-  color: #4a4a4a;
-  font-size: 13px;
-  font-weight: 700;
+  gap: 3px;
+  padding: 0 4px;
+  background: #fff;
+  color: #333;
+  font-size: 12px;
+  font-weight: 400;
   list-style: none;
   cursor: pointer;
 }
@@ -1020,25 +1231,47 @@ body.desktop-1c {
 }
 
 .form-1c details.group > summary::before {
-  content: '▸';
-  color: #7a7a7a;
-  font-size: 10px;
-  line-height: 1;
-  transition: transform .12s;
+  content: '';
+  width: 0;
+  height: 0;
+  margin-top: 2px;
+  border-top: 5px solid #555;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
 }
 
-.form-1c details.group[open] > summary::before {
-  transform: rotate(90deg);
+.form-1c details.group:not([open]) > summary::before {
+  content: '';
+  width: 0;
+  height: 0;
+  margin-top: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid #555;
 }
 
 /* Таблица */
+.form-1c .table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+
+.form-1c .table-toolbar button {
+  min-height: 22px;
+  padding: 1px 9px 2px;
+  font-size: 12px;
+}
+
 .form-1c .table-scroll {
   overflow-x: auto;
 }
 
 .form-1c table {
   width: 100%;
-  border: 1px solid #9b9b9b;
+  border: 1px solid #a6a6a6;
   border-collapse: collapse;
   background: #fff;
   font-size: 13px;
@@ -1046,25 +1279,24 @@ body.desktop-1c {
 
 .form-1c thead th {
   padding: 3px 6px 4px;
-  border: 1px solid #9b9b9b;
-  background: linear-gradient(180deg, #f2f2f2 0%, #e6e6e6 100%);
-  color: #4a4a4a;
+  border: 1px solid #d9d9d9;
+  border-top: 0;
+  background: #f2f2f2;
+  color: #555;
+  font-size: 12px;
   font-weight: 400;
   text-align: left;
 }
 
 .form-1c tbody td {
-  padding: 3px 6px 4px;
-  border: 1px solid #d3d3d3;
-  color: #4a4a4a;
-}
-
-.form-1c tbody tr:nth-child(even) td {
-  background: #f8f8f8;
+  height: 22px;
+  padding: 2px 6px 3px;
+  border: 1px solid #dedede;
+  color: #333;
 }
 
 .form-1c tbody tr.selected td {
-  background: #dbe7f5;
+  background: #fef8d2;
 }
 
 .form-1c .num {
@@ -1072,39 +1304,49 @@ body.desktop-1c {
   white-space: nowrap;
 }
 
-/* Итоги, подвал, ссылки */
-.form-1c .totals {
+.form-1c .table-totals {
   display: flex;
-  align-items: baseline;
-  justify-content: flex-end;
-  gap: 24px;
-  padding: 6px 6px 2px;
-}
-
-.form-1c .totals strong {
-  color: #1f1f1f;
-  font-size: 15px;
-}
-
-.form-1c .form-footer {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid #e3e3e3;
-}
-
-.form-1c .status {
-  margin-left: auto;
-  color: #7a7a7a;
+  justify-content: space-between;
+  gap: 26px;
+  padding: 5px 4px 0;
+  color: #4a4a4a;
   font-size: 12px;
 }
 
-.form-1c .status.done {
+.form-1c .table-totals strong {
+  color: #1f1f1f;
+  font-weight: 700;
+}
+
+/* Строка состояния */
+.form-1c .statusbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px -10px -8px;
+  padding: 3px 10px;
+  border-top: 1px solid #e0e0e0;
+  background: #f7f7f7;
+  color: #666;
+  font-size: 12px;
+}
+
+.form-1c .statusbar .status {
+  margin-left: 0;
+  color: #666;
+  font-size: 12px;
+}
+
+.form-1c .statusbar .status.done {
   color: #2e7d32;
 }
 
+.form-1c .statusbar-right {
+  margin-left: auto;
+  color: #777;
+}
+
+/* Ссылки */
 .form-1c a {
   color: #2f6fb0;
   text-decoration: none;
@@ -1114,17 +1356,21 @@ body.desktop-1c {
   text-decoration: underline;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .form-1c .fields {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .form-1c .form-footer {
-    flex-wrap: wrap;
+  .form-1c .field {
+    grid-template-columns: 100px minmax(0, 1fr);
   }
 
-  .form-1c .status {
-    margin-left: 0;
+  .form-1c .form-title {
+    font-size: 17px;
+  }
+
+  .form-1c .form-nav {
+    gap: 4px 14px;
   }
 }
 \`

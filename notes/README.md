@@ -9,6 +9,7 @@
 | `design/target.html` | эталон UI-формы для `tests/ui-parity` |
 | `design/render_examples/` | картинки для README и `converters.md` |
 | `design/markup.txt` | справочная разметка для UI-конвертера |
+| `design/1c-form-references.md` | референсы и токены темы 1С «Такси» для `css-1c-form` |
 | `backlog.md` | единственный текущий бэклог проекта |
 
 Рантайм приложения — в `src/`, тесты — в `tests/`, утилиты командной строки —
