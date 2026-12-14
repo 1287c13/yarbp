@@ -3543,6 +3543,20 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     JSON.stringify({ style: allImportedStyle?.value,
       diagnostics: allImported.parser.lastDiagnostics }));
 
+  const ruAllImported = buildWithImport(join(
+    '! as html',
+    '! импорт css-default-styles',
+    'html',
+    '  style = (( css-default-form ))'
+  ), { 'css-default-styles': cssFileSource });
+  const ruAllImportedStyle = child(child(ruAllImported.ast, 'html'), 'style');
+  check('L-1: ! импорт <файл> импортирует объекты и питает подстановку',
+    !!ruAllImportedStyle && ruAllImportedStyle.value === 'h1 { color: red; }' &&
+    !child(ruAllImported.ast, 'css-default-form') &&
+    (ruAllImported.parser.lastDiagnostics || []).length === 0,
+    JSON.stringify({ style: ruAllImportedStyle?.value,
+      diagnostics: ruAllImported.parser.lastDiagnostics }));
+
   const importHighlightLexer = new YarbpLexer();
   importHighlightLexer.setInitialState(join(
     '! as html',

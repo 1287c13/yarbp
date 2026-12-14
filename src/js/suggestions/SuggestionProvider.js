@@ -186,7 +186,7 @@ export class SuggestionProvider {
 
     const directiveName = parts[0];
     const directiveKey = directiveName.toLowerCase();
-    if (directiveKey === 'импорт') {
+    if (directiveKey === 'импорт' || directiveKey === 'import') {
       return this.resolveImportDirectiveContext(token, cursorOffset, text);
     }
 
@@ -212,14 +212,21 @@ export class SuggestionProvider {
     };
   }
 
-  // `! импорт <объект> из <файл>`: после `из ` подсказываем имена файлов проекта.
+  // `! импорт <файл>` / `! import <файл>` и
+  // `! импорт <объект> из <файл>` / `! import <object> from <file>`:
+  // подсказываем имена файлов проекта после имени директивы или после «из/from».
   resolveImportDirectiveContext(token, cursorOffset, text) {
     const valueStart = this.directiveValueStart(token, text);
     const valueUpToCursor = text.slice(valueStart, cursorOffset);
-    const match = valueUpToCursor.match(/\sиз\s+([\s\S]*)$/iu);
-    if (!match) return null;
+    const named = valueUpToCursor.match(/^\s*(?:импорт|import)(?=\s|$)([\s\S]*)$/iu);
+    if (!named) return null;
 
-    const after = match[1];
+    const rest = named[1];
+    const fromMatch = rest.match(/^\s*\S+\s+(?:из|from)\s+([\s\S]*)$/iu);
+    // После имени директивы нужен пробел: иначе файл приклеится к слову.
+    if (!fromMatch && !/^\s/.test(rest)) return null;
+
+    const after = fromMatch ? fromMatch[1] : rest.replace(/^\s+/, '');
     const prefix = after.trim().replace(/^"/, '').replace(/"$/, '');
     const fileStartInValue = valueUpToCursor.length - after.length;
     const replaceFrom = valueStart + fileStartInValue;
@@ -232,6 +239,8 @@ export class SuggestionProvider {
       return {
         label: file.name,
         insert: needsQuotes ? '"' + file.name + '"' : file.name,
+        // Имена файлов не делятся на языки: показываем их при любом «как/as».
+        language: 'both',
         doc: (file.slug ? 'slug: ' + file.slug : 'файл проекта') +
           (file.isActive ? ' · текущий' : ''),
       };

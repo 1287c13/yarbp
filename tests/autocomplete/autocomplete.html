@@ -949,11 +949,47 @@ check('Alt открывает меню в пустом документе', open
 check('Alt: список раскрыт, а не пустая рамка', listVisible(),
   'popup height=' + Math.round(popup.getBoundingClientRect().height));
 check('в пустом документе предлагаются директивы',
-  items.includes('! как') && items.includes('! импорт') &&
+  items.includes('! как') && items.includes('! импорт') && items.includes('! import') &&
   items.includes('! разбор-сахара') &&
   items.includes('! отключить идентификаторы') && items.includes('! disable ids') &&
   items[0] === '! как' && items[1] === '! as',
   items.join(' | '));
+
+/* Импорт: обе формы и оба написания подсказывают файлы проекта. */
+const importProvider = new SuggestionProvider();
+importProvider.setFileCatalog(() => ([
+  { id: 'f1', name: 'css-1c-form', slug: 'css-1c-form', isActive: false },
+  { id: 'f2', name: 'css-default-styles', slug: 'css-default-styles', isActive: false },
+]));
+function importLabels(text) {
+  const importLexer = new YarbpLexer();
+  importLexer.setInitialState(text);
+  importLexer.tokenize();
+  const importAst = new YarbpParser(importLexer).getAST();
+  const result = importProvider.update({
+    tokens: importLexer.tokens,
+    ast: importAst,
+    cursorOffset: text.length,
+    text,
+    flavor: new YarbpFlavor('как веб-страница'),
+    force: true,
+  });
+  return (result?.suggestions || []).map(item => item.label);
+}
+const ruFileImport = importLabels('! импорт ');
+const enFileImport = importLabels('! import ');
+const ruFromImport = importLabels('! импорт форма из ');
+const enFromImport = importLabels('! import форма from ');
+check('импорт: ! импорт <файл> подсказывает файлы',
+  ruFileImport.includes('css-1c-form') && ruFileImport.includes('css-default-styles'),
+  ruFileImport.join(' | '));
+check('импорт: ! import <файл> подсказывает файлы',
+  enFileImport.includes('css-1c-form') && enFileImport.includes('css-default-styles'),
+  enFileImport.join(' | '));
+check('импорт: ! импорт <объект> из подсказывает файлы',
+  ruFromImport.includes('css-1c-form'), ruFromImport.join(' | '));
+check('импорт: ! import <object> from подсказывает файлы',
+  enFromImport.includes('css-1c-form'), enFromImport.join(' | '));
 
 await press('Escape', {}, 160);
 check('Escape скрывает меню', !menuOpen(), menuState());
@@ -1178,7 +1214,7 @@ check('после «!» показан чип «▼ Alt», а не список'
 opened = await revealMenu();
 items = labels();
 check('после «!» список директив обновлён', opened, menuState());
-check('в списке после «!» шесть директив', items.length === 6,
+check('в списке после «!» семь директив', items.length === 7,
   items.join(' | '));
 
 await type('к');
@@ -1252,7 +1288,8 @@ await waitLabels('! as');
 items = labels();
 const latinDirectives = items.map(item => item.replace(/^!\s*/, ''));
 check('латинский префикс фильтрует русские директивы',
-  latinDirectives.includes('as') && latinDirectives.includes('disable ids') &&
+  latinDirectives.includes('as') && latinDirectives.includes('import') &&
+  latinDirectives.includes('disable ids') &&
   !latinDirectives.includes('как') && !latinDirectives.includes('импорт'),
   menuState() + ': ' + items.join(' | '));
 
@@ -1292,8 +1329,8 @@ await type('! ');
 opened = await revealMenu();
 items = labels();
 check('после «! » открыт список директив', opened, menuState());
-check('после «! » шесть директив, «как» первая',
-  items.length === 6 && items[0].replace(/^!\s*/, '') === 'как',
+check('после «! » семь директив, «как» первая',
+  items.length === 7 && items[0].replace(/^!\s*/, '') === 'как',
   items.join(' | '));
 
 await press('Tab', {}, 250);
