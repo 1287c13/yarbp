@@ -531,6 +531,41 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
   check('xml: конвертер не падает на фрагменте кода',
     !codeXmlError && codeXml.includes('Процедура Тест()'), codeXmlError);
 
+  /* Значение непримитивного узла (`ключ = значение`) — содержимое тега.
+     Многострочный литерал после `=` остаётся одним узлом, а не тремя. */
+  const containerValue = build(join(
+    '! as xml',
+    'a = "это',
+    'многострочный',
+    'контент"'
+  ));
+  let containerValueXml = '';
+  let containerValueError = '';
+  try { containerValueXml = new YarbpXMLConverter(containerValue.ast).convert(); }
+  catch (error) { containerValueError = String(error && error.message || error); }
+
+  check('xml: значение непримитивного узла пишется в тег',
+    !containerValueError &&
+    containerValueXml === '<a>это\nмногострочный\nконтент</a>',
+    containerValueError || JSON.stringify(containerValueXml));
+  check('xml: многострочный сахар остаётся одним узлом',
+    child(containerValue.ast, 'a')?.value === '"это\nмногострочный\nконтент"',
+    JSON.stringify(children(containerValue.ast).map(node => node.key || node.value)));
+
+  const quotedContainer = new YarbpXMLConverter({
+    nodeType: 'ROOT',
+    children: [{ nodeType: 'MEANING', key: 'a', valueType: valueTypes.OBJECT, value: '"значение"' }]
+  }).convert();
+  check('xml: кавычки литерала не попадают в тег',
+    quotedContainer === '<a>значение</a>', JSON.stringify(quotedContainer));
+
+  const escapedContainer = new YarbpXMLConverter({
+    nodeType: 'ROOT',
+    children: [{ nodeType: 'MEANING', key: 'a', valueType: valueTypes.OBJECT, value: '"<b>"' }]
+  }).convert();
+  check('xml: значение контейнера экранируется',
+    escapedContainer === '<a>&lt;b&gt;</a>', JSON.stringify(escapedContainer));
+
   const PROTO_CODE = join('! as proto', 'order', '  .code ```bsl', 'Процедура Тест()', '```');
   let codeProto = '';
   let codeProtoError = '';

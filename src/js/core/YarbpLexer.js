@@ -182,6 +182,9 @@ export class YarbpLexer {
     this.lastPrimitive = null;
     this.valueStartedOnNextLine = false;
     this.nextPos = undefined;
+    // Открытая кавычка внутри сахара (`ключ = "..."`): переводы строк внутри
+    // литерала принадлежат значению, как у значения с новой строки.
+    this.shorthandQuote = null;
 
     this.rendererObserver = undefined;
     this.isObserved = false;
@@ -215,6 +218,7 @@ export class YarbpLexer {
     this.lastPrimitive = null;
     this.valueStartedOnNextLine = false;
     this.nextPos = undefined;
+    this.shorthandQuote = null;
 
     this.addControlToken(TokenTypes.START,0);
   }
@@ -238,6 +242,12 @@ export class YarbpLexer {
     }
 
     if (this.state === YarbpLexer.states.IN_QUOTED_VALUE && this.currentToken.trim()) {
+      this.error = 'unterminated quoted value';
+      this.addToken(TokenTypes.UNPARSED);
+    }
+
+    if (this.state === YarbpLexer.states.IN_SHORTHAND && this.shorthandQuote
+        && this.currentToken.trim()) {
       this.error = 'unterminated quoted value';
       this.addToken(TokenTypes.UNPARSED);
     }
@@ -506,6 +516,7 @@ export class YarbpLexer {
 
     // Комментарий вида `--!` должен проверяться до префикса `!`, иначе IMPORTANT превращается в директиву.
     if (this.state !== YarbpLexer.states.IN_QUOTED_VALUE
+         && !(this.state === YarbpLexer.states.IN_SHORTHAND && this.shorthandQuote)
          && (char === '-' || char === '!' || char === '/' || char === '?')
          && this.currentToken.slice(-2) === '--')
       return YarbpLexer.states.COMMENT_ENCOUNTERED;
@@ -519,11 +530,13 @@ export class YarbpLexer {
     if (this.state === YarbpLexer.states.WAITING && char === '=')
       return YarbpLexer.states.IN_SHORTHAND;
 
-    if (this.state === YarbpLexer.states.IN_SHORTHAND && char === '\n')
+    if (this.state === YarbpLexer.states.IN_SHORTHAND && char === '\n'
+        && !this.shorthandQuote)
       return YarbpLexer.states.SHORTHAND_ENDED;
 
     if ((this.state === YarbpLexer.states.IN_VALUE
         || this.state === YarbpLexer.states.IN_SHORTHAND)
+        && !this.shorthandQuote
         && !YarbpLexer.isSpaceChar(char) && this.currentToken.slice(-2) === ' .')
       return YarbpLexer.states.NEXT_KEY_ENCOUNTERED;
 
@@ -701,8 +714,20 @@ export class YarbpLexer {
       case S.IN_COMMENT:
       case S.IN_ARRAY:
       case S.IN_VALUE:
+        this.addCharToToken(char);
+        return;
+
       case S.IN_SHORTHAND:
         this.addCharToToken(char);
+        // Кавычка после `=` делает литерал многострочным: пока она не закрыта,
+        // перевод строки — часть значения, а не конец сахара.
+        if (!this.shorthandQuote) {
+          if (char === '"' || char === "'" || char === '(') {
+            this.shorthandQuote = char === '(' ? ')' : char;
+          }
+        } else if (char === this.shorthandQuote) {
+          this.shorthandQuote = null;
+        }
         return;
 
       case S.IN_QUOTED_VALUE:
@@ -936,6 +961,7 @@ export class YarbpLexer {
     this.addToken(
       TokenTypes.ANY_VALUE, pos - value.length + 1, value);
 
+    this.shorthandQuote = null;
     this.state = YarbpLexer.states.WAITING_AFTER_NEWLINE;
     this.currentMatchPosition = pos + 1;
   }

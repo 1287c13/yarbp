@@ -46,6 +46,7 @@
     "44a_bsl_markup.txt",
     "44b_expected.txt",
     "45_language_directives.txt",
-    "47_empty_containers_in_array.txt"
+    "47_empty_containers_in_array.txt",
+    "48_xml_container_value.txt"
   ]
 }

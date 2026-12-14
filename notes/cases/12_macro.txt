@@ -30,7 +30,7 @@ render
   <r>
     <xx>
       <b c="#k.e">
-        <ab></ab>
+        <ab>ac ae</ab>
         <f>
           <l m="n"></l>
           <o p="q"></o>
@@ -45,7 +45,7 @@ render
   <t>
     <yy>
       <b c="#u.e">
-        <ab></ab>
+        <ab>ac af</ab>
         <f>
           <v w="x"></v>
           <y z="aa"></y>

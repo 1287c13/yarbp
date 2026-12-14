@@ -1047,6 +1047,6 @@
   },
   "render": {
     "kind": "xml",
-    "text": "<k>\n  <r>\n    <xx>\n      <b c=\"#k.e\">\n        <ab></ab>\n        <f>\n          <l m=\"n\"></l>\n          <o p=\"q\"></o>\n          <h i=\"j\"></h>\n          <string>ag</string>\n        </f>\n      </b>\n    </xx>\n  </r>\n</k>\n<s>\n  <t>\n    <yy>\n      <b c=\"#u.e\">\n        <ab></ab>\n        <f>\n          <v w=\"x\"></v>\n          <y z=\"aa\"></y>\n          <h i=\"j\"></h>\n          <string>ag</string>\n        </f>\n      </b>\n    </yy>\n  </t>\n</s>"
+    "text": "<k>\n  <r>\n    <xx>\n      <b c=\"#k.e\">\n        <ab>ac ae</ab>\n        <f>\n          <l m=\"n\"></l>\n          <o p=\"q\"></o>\n          <h i=\"j\"></h>\n          <string>ag</string>\n        </f>\n      </b>\n    </xx>\n  </r>\n</k>\n<s>\n  <t>\n    <yy>\n      <b c=\"#u.e\">\n        <ab>ac af</ab>\n        <f>\n          <v w=\"x\"></v>\n          <y z=\"aa\"></y>\n          <h i=\"j\"></h>\n          <string>ag</string>\n        </f>\n      </b>\n    </yy>\n  </t>\n</s>"
   }
 }

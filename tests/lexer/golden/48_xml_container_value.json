@@ -1,0 +1,281 @@
+{
+  "file": "48_xml_container_value.txt",
+  "flavor": "xml",
+  "tokenizeError": null,
+  "tokens": [
+    {
+      "type": "START",
+      "value": "",
+      "start": 0,
+      "end": 0,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": "!",
+      "start": 0,
+      "end": 1,
+      "error": ""
+    },
+    {
+      "type": "DIRECTIVE",
+      "value": "as xml",
+      "prefix": "!",
+      "start": 0,
+      "end": 8,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 9,
+      "end": 9,
+      "error": ""
+    },
+    {
+      "type": "KEY(OBJ)",
+      "value": "a",
+      "start": 9,
+      "end": 10,
+      "error": ""
+    },
+    {
+      "type": "VALUE",
+      "value": "= \"это\nмногострочный\nконтент\"",
+      "start": 12,
+      "end": 41,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 41,
+      "end": 41,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 41,
+      "end": 41,
+      "error": ""
+    },
+    {
+      "type": "KEY(OBJ)",
+      "value": "b",
+      "start": 41,
+      "end": 42,
+      "error": ""
+    },
+    {
+      "type": "VALUE",
+      "value": "= значение",
+      "start": 44,
+      "end": 54,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 54,
+      "end": 54,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 54,
+      "end": 54,
+      "error": ""
+    },
+    {
+      "type": "KEY(OBJ)",
+      "value": "c",
+      "start": 54,
+      "end": 55,
+      "error": ""
+    },
+    {
+      "type": "VALUE",
+      "value": "= значение",
+      "start": 57,
+      "end": 67,
+      "error": ""
+    },
+    {
+      "type": "PREFIX",
+      "value": ".",
+      "start": 69,
+      "end": 70,
+      "error": ""
+    },
+    {
+      "type": "KEY",
+      "value": "d",
+      "prefix": ".",
+      "start": 69,
+      "end": 71,
+      "error": ""
+    },
+    {
+      "type": "VALUE",
+      "value": "атрибут",
+      "start": 72,
+      "end": 79,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 80,
+      "end": 80,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 80,
+      "end": 80,
+      "error": ""
+    },
+    {
+      "type": "KEY(OBJ)",
+      "value": "e",
+      "start": 80,
+      "end": 81,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_IN",
+      "value": "",
+      "start": 84,
+      "end": 84,
+      "error": ""
+    },
+    {
+      "type": "KEY(OBJ)",
+      "value": "f",
+      "start": 84,
+      "end": 85,
+      "error": ""
+    },
+    {
+      "type": "VALUE",
+      "value": "= вложенное",
+      "start": 87,
+      "end": 98,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 97,
+      "end": 97,
+      "error": ""
+    },
+    {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 97,
+      "end": 97,
+      "error": ""
+    },
+    {
+      "type": "END",
+      "value": "",
+      "start": 97,
+      "end": 97,
+      "error": ""
+    }
+  ],
+  "astError": null,
+  "ast": {
+    "nodeType": "ROOT",
+    "directives": [
+      {
+        "nodeType": "DIRECTIVE",
+        "value": "as xml",
+        "prefix": "!",
+        "position": {
+          "start": 0,
+          "end": 8
+        }
+      }
+    ],
+    "children": [
+      {
+        "nodeType": "MEANING",
+        "key": "a",
+        "valueType": "OBJECT",
+        "prefix": "",
+        "position": {
+          "start": 9,
+          "end": 10
+        },
+        "value": "\"это\nмногострочный\nконтент\""
+      },
+      {
+        "nodeType": "MEANING",
+        "key": "b",
+        "valueType": "OBJECT",
+        "prefix": "",
+        "position": {
+          "start": 41,
+          "end": 42
+        },
+        "value": "значение"
+      },
+      {
+        "nodeType": "MEANING",
+        "key": "c",
+        "valueType": "OBJECT",
+        "prefix": "",
+        "position": {
+          "start": 54,
+          "end": 55
+        },
+        "value": "значение",
+        "children": [
+          {
+            "nodeType": "MEANING",
+            "key": "d",
+            "prefix": ".",
+            "position": {
+              "start": 69,
+              "end": 71
+            },
+            "valueType": "STRING",
+            "value": "атрибут"
+          }
+        ]
+      },
+      {
+        "nodeType": "MEANING",
+        "key": "e",
+        "valueType": "OBJECT",
+        "prefix": "",
+        "position": {
+          "start": 80,
+          "end": 81
+        },
+        "children": [
+          {
+            "nodeType": "MEANING",
+            "key": "f",
+            "valueType": "OBJECT",
+            "prefix": "",
+            "position": {
+              "start": 84,
+              "end": 85
+            },
+            "value": "вложенное"
+          }
+        ]
+      }
+    ]
+  },
+  "render": {
+    "kind": "xml",
+    "text": "<a>это\nмногострочный\nконтент</a>\n<b>значение</b>\n<c d=\"атрибут\">значение</c>\n<e>\n  <f>вложенное</f>\n</e>"
+  }
+}
