@@ -109,4 +109,4 @@ python tests/run_all.py --suite structure
 ссылкой `(( css-default-form ))`; JS подставляется ссылкой
 `(( button-handler ))` из код-блока. Поля формы описаны макросом `@field`:
 `! sugar-parsing(div) id, name, type` разбирает `div(field) = login, Логин, text`
-в аргументы макроса, а `..` даёт массив одинаковых `div`.
+в аргументы макроса.

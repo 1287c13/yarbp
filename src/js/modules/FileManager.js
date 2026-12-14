@@ -484,9 +484,8 @@ html
         h1 = Вход в систему
         p = Введите логин и пароль
 
-        ..
-          div(field) = login, Логин,  text
-          div(field) = pass,  Пароль, password
+        div(field) = login, Логин,  text
+        div(field) = pass,  Пароль, password
 
         label
           input .type checkbox
