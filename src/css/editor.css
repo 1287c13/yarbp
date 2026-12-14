@@ -222,6 +222,17 @@ pointer-events: none; z-index: 1; margin: 0; border: none; }
    обычного текста, но правятся независимо и в тёмной теме не наследуют
    чёрный цвет полотна. */
 .ide-code-body .code-punct { color: var(--js-punct); }
+/* CSS — контекстная схема «селектор / блок объявлений». Цвета берутся только
+   из карточки «Код» (js/sql/json/css): правка темы «Код» меняет и CSS. */
+.ide-code-body .code-css-selector { color: var(--js-kw); }
+.ide-code-body .code-css-atrule { color: var(--js-kw); font-weight: 600; }
+.ide-code-body .code-css-prop { color: var(--js-kw); }
+.ide-code-body .code-css-value { color: var(--js-num); }
+.ide-code-body .code-css-str { color: var(--js-str); }
+.ide-code-body .code-css-num { color: var(--js-num); }
+.ide-code-body .code-css-color { color: var(--js-num); }
+.ide-code-body .code-css-com { color: var(--js-com); }
+.ide-code-body .code-css-punct { color: var(--js-punct); }
 /* Схема 1С — своя у каждого языка: «светофор» конфигуратора и палитра
    VS-редактора для кода. Роли независимы: правка 1С не меняет js и наоборот.
    Вес ключевых слов — роль палитры (`--bsl-kw-weight`): в «Конфигураторе»
@@ -330,6 +341,11 @@ body.dark .editor-lint::-webkit-scrollbar-thumb:hover { background: #4d4d4d; }
 #render-pane > .editor-container,
 #render-pane > .ui-render-container { flex: 1 1 auto; min-height: 0; }
 #render-pane > .editor-container { height: auto; }
+/* Перетаскивание разделителя: iframe предпросмотра (веб-страница, форма ТСД)
+   не должен перехватывать мышь. Иначе mousemove/mouseup уходят внутрь iframe,
+   document их не видит, и ресайзер «залипает» до перезагрузки. Класс ставит
+   createResizer в app.js на время drag. */
+body.is-resizing iframe { pointer-events: none; }
 
 /* Режим «Схема»: bpmn-js рисует DI в отдельном слое панели, XML-редактор
    скрывается. Слой занимает остаток высоты и не скроллит саму панель —

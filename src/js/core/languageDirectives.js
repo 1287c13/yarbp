@@ -356,16 +356,30 @@ function isSugarNode(node) {
     (node.prefix !== '.' || node.value.startsWith('='));
 }
 
-const IMPORT_RE = /^\s*импорт\s+(\S+)\s+из\s+(?:"([^"]+)"|(\S+))\s*$/iu;
+const IMPORT_FROM_RE = /^\s*(?:импорт|import)\s+(\S+)\s+(?:из|from)\s+(?:"([^"]+)"|(\S+))\s*$/iu;
+const IMPORT_FILE_RE = /^\s*(?:импорт|import)\s+(?:"([^"]+)"|(\S+))\s*$/iu;
 
-// `! импорт <объект> из <файл>` → {object, file}.
+// `! импорт <объект> из <файл>` / `! import <object> from <file>`
+// или `! import <файл>` — все объекты файла → {object, file}; object === null.
 export function parseImportDirective(value) {
-  const match = String(value ?? '').match(IMPORT_RE);
-  if (!match) return null;
-  const objectName = match[1].trim();
-  const fileName = (match[2] !== undefined ? match[2] : match[3] || '').trim();
-  if (!objectName || !fileName) return null;
-  return { object: objectName, file: fileName };
+  const text = String(value ?? '');
+
+  const fromMatch = text.match(IMPORT_FROM_RE);
+  if (fromMatch) {
+    const objectName = fromMatch[1].trim();
+    const fileName = (fromMatch[2] !== undefined ? fromMatch[2] : fromMatch[3] || '').trim();
+    if (!objectName || !fileName) return null;
+    return { object: objectName, file: fileName };
+  }
+
+  const fileMatch = text.match(IMPORT_FILE_RE);
+  if (fileMatch) {
+    const fileName = (fileMatch[1] !== undefined ? fileMatch[1] : fileMatch[2] || '').trim();
+    if (!fileName) return null;
+    return { object: null, file: fileName };
+  }
+
+  return null;
 }
 
 function importDiagnostic(diagnostics, directive, message) {
@@ -380,6 +394,7 @@ export function applyImports(ast, options = {}) {
     resolveImport,
     parseFile,
     diagnostics = [],
+    importedNames = null,
   } = options;
 
   if (!ast || typeof resolveImport !== 'function' || typeof parseFile !== 'function') {
@@ -444,50 +459,62 @@ export function applyImports(ast, options = {}) {
 
     const sourceChildren = sourceAst.children.filter(child =>
       child && child.nodeType === MEANING && child.key);
-    let matches = sourceChildren.filter(child => child.key === parsed.object);
-    if (!matches.length) {
-      matches = sourceChildren.filter(child => baseKey(child.key) === parsed.object);
+    let matches;
+    if (!parsed.object) {
+      matches = sourceChildren;
+      if (!matches.length) {
+        importDiagnostic(diagnostics, directive,
+          'файл «' + resolved.name + '» не содержит объектов');
+        continue;
+      }
+    } else {
+      matches = sourceChildren.filter(child => child.key === parsed.object);
+      if (!matches.length) {
+        matches = sourceChildren.filter(child => baseKey(child.key) === parsed.object);
+      }
+
+      if (!matches.length) {
+        importDiagnostic(diagnostics, directive,
+          'в файле «' + resolved.name + '» нет объекта «' + parsed.object + '»' +
+          (sourceChildren.length
+            ? '; доступны: ' + sourceChildren.map(child => child.key).join(', ')
+            : ''));
+        continue;
+      }
+      if (matches.length > 1) {
+        importDiagnostic(diagnostics, directive,
+          'в файле «' + resolved.name + '» несколько объектов «' + parsed.object +
+          '» — импорт неоднозначен');
+        continue;
+      }
     }
 
-    if (!matches.length) {
-      importDiagnostic(diagnostics, directive,
-        'в файле «' + resolved.name + '» нет объекта «' + parsed.object + '»' +
-        (sourceChildren.length
-          ? '; доступны: ' + sourceChildren.map(child => child.key).join(', ')
-          : ''));
-      continue;
-    }
-    if (matches.length > 1) {
-      importDiagnostic(diagnostics, directive,
-        'в файле «' + resolved.name + '» несколько объектов «' + parsed.object +
-        '» — импорт неоднозначен');
-      continue;
-    }
+    for (const source of matches) {
+      if (children.some(child => child && child.key === source.key)) {
+        importDiagnostic(diagnostics, directive,
+          'объект «' + source.key + '» уже есть в документе — импорт пропущен');
+        continue;
+      }
 
-    const source = matches[0];
-    if (children.some(child => child && child.key === source.key)) {
-      importDiagnostic(diagnostics, directive,
-        'объект «' + source.key + '» уже есть в документе — импорт пропущен');
-      continue;
-    }
+      const clone = JSON.parse(JSON.stringify(source));
+      clone.origin = {
+        fileId: resolved.id,
+        fileName: resolved.name,
+        object: parsed.object || source.key,
+        position: clone.position ? { ...clone.position } : null,
+      };
+      clone.position = { start: directive.start, end: directive.end };
+      // Ключ импортированного объекта живёт в другом файле: в этом тексте
+      // строка заголовка — строка самой директивы импорта.
+      if (clone.keyPosition) {
+        clone.keyPosition = { start: directive.start, end: directive.end };
+      }
 
-    const clone = JSON.parse(JSON.stringify(source));
-    clone.origin = {
-      fileId: resolved.id,
-      fileName: resolved.name,
-      object: parsed.object,
-      position: clone.position ? { ...clone.position } : null,
-    };
-    clone.position = { start: directive.start, end: directive.end };
-    // Ключ импортированного объекта живёт в другом файле: в этом тексте
-    // строка заголовка — строка самой директивы импорта.
-    if (clone.keyPosition) {
-      clone.keyPosition = { start: directive.start, end: directive.end };
+      const index = children.findIndex(child =>
+        child && child.position && child.position.start > directive.start);
+      children.splice(index === -1 ? children.length : index, 0, clone);
+      if (Array.isArray(importedNames)) importedNames.push(clone.key);
     }
-
-    const index = children.findIndex(child =>
-      child && child.position && child.position.start > directive.start);
-    children.splice(index === -1 ? children.length : index, 0, clone);
   }
 
   return ast;

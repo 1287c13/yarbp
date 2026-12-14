@@ -1,3 +1,5 @@
+import { CodeBlockHighlighter } from '../../classes/highlighters/CodeBlockHighlighter.js';
+
 export class XMLHighlighter {
   static CLASS_NAMES = {
     TAG: 'xml-tag',
@@ -11,8 +13,13 @@ export class XMLHighlighter {
     SPECIAL: 'xml-special',
   };
 
-  constructor(code) {
+  constructor(code, options = {}) {
     this.code = code;
+    // Встроенный CSS внутри <style>: по умолчанию выключен, чтобы XML и BPMN
+    // выводились как раньше; HTML-панель включает его явно.
+    this.embeddedCss = Boolean(options && options.embeddedCss);
+    this.cssHighlighter = this.embeddedCss ? new CodeBlockHighlighter('css') : null;
+    this.inStyle = false;
   }
 
   highlight() {
@@ -24,9 +31,20 @@ export class XMLHighlighter {
       const tag = match[1];
       const text = match[2];
       if (tag) {
+        const tagName = (/^<\/?\s*([a-zA-Z][\w:-]*)/.exec(tag) || [])[1];
+        if (this.cssHighlighter && tagName) {
+          const lower = tagName.toLowerCase();
+          if (lower === 'style') {
+            this.inStyle = !tag.startsWith('</');
+          }
+        }
         result += this._processTag(tag);
       } else if (text) {
-        result += this._processText(text);
+        if (this.cssHighlighter && this.inStyle) {
+          result += this.cssHighlighter.highlight(text);
+        } else {
+          result += this._processText(text);
+        }
       }
     }
     return result;

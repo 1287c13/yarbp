@@ -2,7 +2,7 @@
 """Тесты флейвора «форма-ТСД»: встроенный пример, браузерный дым, контракт.
 
 Что проверяется:
-  1. Встроенный пример «Форма ТСД» в FileManager: компактная актуальная
+  1. Встроенный пример «flex-forms» в FileManager: компактная актуальная
      разметка, отсутствие старых пореквизитных блоков и автопараметров,
      адрес сервера в шапке, колоночное описание таблицы.
   2. Контракт для расширения 1С (`CONTRACT-1C.md`): JSON в документе
@@ -49,7 +49,7 @@ REPO = os.path.dirname(ROOT)                            # корень репо�
 FLEXFORMS = os.path.join(ROOT, 'src', 'js', 'converters', 'flexforms')
 
 FILE_MANAGER = os.path.join(ROOT, 'src', 'js', 'modules', 'FileManager.js')
-BUILTIN_ID = 'builtin-9'                                # пример «Форма ТСД»
+BUILTIN_ID = 'builtin-9'                                # пример «flex-forms»
 BUILTIN_IR = os.path.join(HERE, 'builtin-ir.json')      # компактный пример → IR
 MOCK_PY = os.path.join(FLEXFORMS, 'tools', 'flexforms_mock_server.py')
 MOCK_JS = os.path.join(FLEXFORMS, 'mock-server.js')
@@ -119,8 +119,8 @@ BUILTIN_ENTRY = re.compile(r"id:\s*'%s'[\s\S]*?content:\s*`((?:\\.|[^`\\])*)`" %
 
 
 def test_builtin_example():
-    """Пример «Форма ТСД» в «Примерах» — компактный актуальный синтаксис."""
-    print('1. пример «Форма ТСД» в редакторе — компактный актуальный синтаксис')
+    """Пример «flex-forms» в «Примерах» — компактный актуальный синтаксис."""
+    print('1. пример «flex-forms» в редакторе — компактный актуальный синтаксис')
 
     found = BUILTIN_ENTRY.search(read_text(FILE_MANAGER))
     if not check('FileManager: встроенный пример %s' % BUILTIN_ID, found is not None):

@@ -62,6 +62,13 @@
       "error": ""
     },
     {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 22,
+      "end": 22,
+      "error": ""
+    },
+    {
       "type": "PREFIX",
       "value": ".",
       "start": 22,
@@ -80,13 +87,6 @@
       "type": "VALUE",
       "value": "д",
       "start": 25,
-      "end": 26,
-      "error": ""
-    },
-    {
-      "type": "SCOPE_OUT",
-      "value": "",
-      "start": 26,
       "end": 26,
       "error": ""
     },

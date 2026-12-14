@@ -313,15 +313,15 @@ async function run() {
     JSON.stringify(leaked.map(el => el.id)));
   partial.close();
 
-  /* 9. Пример «Форма ТСД»: позиционных id нет вообще. */
+  /* 9. Пример «flex-forms»: позиционных id нет вообще. */
   const cleanPage = await mount(exampleIr, null);
   const cleanIds = cleanPage.doc
     ? Array.from(cleanPage.doc.querySelectorAll('input, select')).map(el => el.id).filter(Boolean)
     : [];
-  expect('пример «Форма ТСД»: у полей настоящие «ид», а не fld-N',
+  expect('пример «flex-forms»: у полей настоящие «ид», а не fld-N',
     cleanIds.length > 0 && cleanIds.every(id => id.indexOf('fld-') !== 0),
     JSON.stringify(cleanIds));
-  expect('пример «Форма ТСД»: страница без JS-ошибок', cleanPage.errors.length === 0,
+  expect('пример «flex-forms»: страница без JS-ошибок', cleanPage.errors.length === 0,
     cleanPage.errors.join('; '));
   cleanPage.close();
 
@@ -366,7 +366,7 @@ async function run() {
   oldPage.close();
 
   /* 11. Приёмочный сценарий песочницы (`?example=tsd-form`): скан в поле
-     «Штрихкод» примера «Форма ТСД» → хук → приёмники. В отличие от шага 10
+     «Штрихкод» примера «flex-forms» → хук → приёмники. В отличие от шага 10
      здесь идёт настоящий путь браузера: событие `change` на документе, а не
      прямой вызов handleOnchange. Именно этот кадр стека (`change` →
      handleOnchange → getFieldsForRequest) и падал на проде. */
@@ -389,17 +389,17 @@ async function run() {
     exampleBarcode.dispatchEvent(new examplePage.win.Event('change', { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 600));
   }
-  expect('пример «Форма ТСД»: событие change в «Штрихкод» дёргает хук',
+  expect('пример «flex-forms»: событие change в «Штрихкод» дёргает хук',
     exampleCalls.length === 1 && exampleCalls[0].requested_fields.join(',') === 'f2,f3',
     JSON.stringify(exampleCalls));
   const exampleValues = ['f2', 'f3', 'f4'].map(id => {
     const field = examplePage.doc ? examplePage.doc.getElementById(id) : null;
     return id + '=' + (field ? field.value : '<нет поля>');
   });
-  expect('пример «Форма ТСД»: ответ хука разложен по приёмникам, значение по умолчанию — из конфига',
+  expect('пример «flex-forms»: ответ хука разложен по приёмникам, значение по умолчанию — из конфига',
     exampleValues.join('|') === 'f2=Значение f2|f3=Значение f3|f4=1',
     JSON.stringify(exampleValues));
-  expect('пример «Форма ТСД»: скан в штрихкод без JS-ошибок',
+  expect('пример «flex-forms»: скан в штрихкод без JS-ошибок',
     examplePage.errors.length === 0, examplePage.errors.join('; '));
   examplePage.close();
 

@@ -20,6 +20,7 @@ src/js/converters/
   registry.js               карта «имя директивы → конвертер»
   shared/                   только код, общий для 2+ конвертеров
     renderer.js             базовый класс рендерера панели
+    xmlConverter.js         AST → XML; сериализацию наследует конвертер html
     DiagnosticsStatusRenderer.js
     JsonDocumentRenderer.js JSON-документ + строка диагностики
     XMLHighlighter.js       XML + BPMN
@@ -36,6 +37,13 @@ src/js/converters/
     converter.js
     renderer.js
   xml/
+  html/                     HTML-страница (наследует XML-сериализацию)
+    index.js
+    converter.js            AST → HTML-страница
+    dictionary.js           двуязычный словарь тегов и атрибутов
+    suggestions.js          подсказки из словаря
+    renderer.js             предпросмотр в iframe хоста
+    README.md
   protobuf/
   ui/                       UI-макет формы (не ТСД)
     index.js
@@ -224,6 +232,7 @@ export const mySuggestions = {
 | `shared/DiagnosticsStatusRenderer.js` | конвертеры с диагностикой | строка диагностики |
 | `shared/JsonDocumentRenderer.js` | конвертеры с JSON-выходом | JSON + warnings |
 | `shared/XMLHighlighter.js` | XML, BPMN | подсветка XML |
+| `shared/xmlConverter.js` | XML, HTML | общая XML-сериализация (HTML наследует) |
 | `shared/schemaFields.js` | конвертеры со схемой полей | общая схема полей |
 | `shared/bpmnModel/` | BPMN | общая модель процесса |
 

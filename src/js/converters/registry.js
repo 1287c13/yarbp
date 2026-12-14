@@ -4,6 +4,7 @@ import { lexerConverter } from './lexer/index.js';
 import { astConverter } from './ast/index.js';
 import { jsonConverter } from './json/index.js';
 import { xmlConverter } from './xml/index.js';
+import { htmlConverter } from './html/index.js';
 import { protobufConverter } from './protobuf/index.js';
 import { uiConverter } from './ui/index.js';
 import { xpmConverter } from './xpm/index.js';
@@ -18,6 +19,7 @@ export const CONVERTER_DEFINITIONS = Object.freeze([
   astConverter,
   jsonConverter,
   xmlConverter,
+  htmlConverter,
   protobufConverter,
   uiConverter,
   xpmConverter,

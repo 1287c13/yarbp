@@ -81,10 +81,13 @@ function enclosingMacroName(frame, definitions) {
   return name;
 }
 
-export function collectLinkRanges(tokens, sourceText) {
+export function collectLinkRanges(tokens, sourceText, importedNames = []) {
   if (!Array.isArray(tokens) || tokens.length === 0) return [];
   if (typeof sourceText !== 'string' || sourceText === '') return [];
 
+  const imported = importedNames instanceof Set
+    ? importedNames
+    : new Set(Array.isArray(importedNames) ? importedNames : []);
   const { frameOf, frames } = buildFrames(tokens);
 
   // `! отключить идентификаторы` возвращает `#` в ключ: тогда id не красим и не режем из имён-источников — ровно как парсер.
@@ -113,24 +116,34 @@ export function collectLinkRanges(tokens, sourceText) {
 
   // Ключи-источники: то, что может закрыть `(( имя ))`.
   const sources = new Map();
+  const addSource = (token) => {
+    if (token.value.startsWith('@')) return;
+    if (isMacroCall(token)) return;
+    if (!isZeroLevel(sourceText, token)) return;
+
+    const prefixLength = token.prefix ? token.prefix.length : 0;
+    // Парсер выносит `#id` из ключа в поле `id`, поэтому подстановка ищет имя до `#`.
+    const name = idsOff ? token.value : token.value.split('#')[0];
+    if (!name) return;
+
+    sources.set(name, {
+      start: token.start + prefixLength,
+      end: Math.min(token.end, token.start + prefixLength + name.length)
+    });
+  };
+
   for (const frame of frames) {
     if (enclosingMacroName(frame, definitions)) continue;
+    for (const { token } of frame.keys) addSource(token);
+  }
 
-    for (const { token } of frame.keys) {
-      if (token.value.startsWith('@')) continue;
-      if (isMacroCall(token)) continue;
-      if (!isZeroLevel(sourceText, token)) continue;
-
-      const prefixLength = token.prefix ? token.prefix.length : 0;
-      // Парсер выносит `#id` из ключа в поле `id`, поэтому подстановка ищет имя до `#`.
-      const name = idsOff ? token.value : token.value.split('#')[0];
-      if (!name) continue;
-
-      sources.set(name, {
-        start: token.start + prefixLength,
-        end: Math.min(token.end, token.start + prefixLength + name.length)
-      });
-    }
+  // Ключ в колонке 0 после закрытия областей живёт на корне (frame === null):
+  // `.css` / `.button-handler` — такие же источники подстановки.
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (frameOf[index] !== null) continue;
+    if (!KEY_TYPES.has(token.type)) continue;
+    addSource(token);
   }
 
   // Вхождения `(( … ))`: значения — единственное место, где работает подстановка.
@@ -179,7 +192,7 @@ export function collectLinkRanges(tokens, sourceText) {
 
   return buildRanges(
     references, sources, declarations, calls,
-    idsOff ? [] : collectIdRanges(tokens, sourceText));
+    idsOff ? [] : collectIdRanges(tokens, sourceText), imported);
 }
 
 // Идентификаторы узлов: `поле#итог` → диапазон `#итог`.
@@ -205,12 +218,14 @@ function collectIdRanges(tokens, sourceText) {
 }
 
 // Итоговый список диапазонов: ссылка + её источник, объявления и id узлов (`standalone` — кусок красится только своим…
-function buildRanges(references, sources, declarations, calls = [], ids = []) {
+function buildRanges(references, sources, declarations, calls = [], ids = [], imported = new Set()) {
   const ranges = [];
 
   for (const reference of references) {
     const source = sources.get(reference.name);
-    if (!source) continue;
+    // Успешно импортированный ключ живёт в другом файле: его диапазона-источника
+    // в этом тексте нет, но ссылка `(( имя ))` всё равно красится как рабочая.
+    if (!source && !imported.has(reference.name)) continue;
 
     ranges.push({
       start: reference.start,
@@ -218,7 +233,7 @@ function buildRanges(references, sources, declarations, calls = [], ids = []) {
       className: LinkCSSClasses.REFERENCE
     });
 
-    if (!source.marked) {
+    if (source && !source.marked) {
       source.marked = true;
       ranges.push({
         start: source.start,

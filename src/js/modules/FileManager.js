@@ -158,8 +158,8 @@ export class FileManager {
   _getDefaultData() {
     return {
       version: 1,
-      // Стартовый пример — форма: при открытии редактора сразу видно, как работает генератор UI.
-      activeFileId: 'builtin-10',
+      // Стартовый пример — HTML-страница входа: при открытии сразу видно и разметку, и работу ссылок в value.
+      activeFileId: 'builtin-11',
       files: [
         {
           id: 'builtin-1',
@@ -209,7 +209,7 @@ export class FileManager {
         },
         {
           id: 'builtin-4',
-          name: 'XML, anonymous objects',
+          name: 'XML',
           slug: 'xml-anonymous',
           content: `! as xml
 :
@@ -219,19 +219,6 @@ export class FileManager {
   :client .first_name Jack .last_name White .id '54312'
   ..items
     : .sku ART-001 .price 1299.99`,
-          isBuiltin: true,
-          lastModified: Date.now()
-        },
-        {
-          id: 'builtin-5',
-          name: 'XML, explicit objects',
-          slug: 'xml-explicit',
-          content: `! as xml
-order .order_id 12345 .status "new" .is_active yes
-  client .first_name Jack .last_name White .id '54312'
-  items
-    item
-      : .sku ART-001 .price 1299.99`,
           isBuiltin: true,
           lastModified: Date.now()
         },
@@ -253,7 +240,7 @@ Order
         },
         {
           id: 'builtin-7',
-          name: 'XPO, full example',
+          name: 'XPO',
           slug: 'xpo',
           content: `! как КПО
 
@@ -394,7 +381,7 @@ Order
         },
         {
           id: 'builtin-9',
-          name: 'Форма ТСД',
+          name: 'flex-forms',
           slug: 'tsd-form',
           // Компактный пример формы ТСД: значения по умолчанию в разметке
           // не дублируются — их подставляет конвертер (см. FlexFormsConvertor).
@@ -482,156 +469,123 @@ Order
           lastModified: Date.now()
         },
         {
-          id: 'builtin-10',
-          name: 'Форма',
-          slug: 'ui-order-form',
-          // Форма производственного заказа на разметке UI-генератора (`! как форма`): карточки с легендой, плашка «подпись —…
-          content: `! как форма
-! разбор-сахара(поле) лэйбл / плейсхолдер / обязательный / постфикс
-! разбор-сахара(опция) представление / значение
+          id: 'builtin-11',
+          name: 'HTML',
+          slug: 'html-login',
+          content: `! as html
+! import css-default-styles
 
-форма#production_form
-  .адрес /production/submit
-  .метод post
+html
+  style = (( css-default-form ))
+  body
+    div
+      form
+        h1 = Вход в систему
+        p = Введите логин и пароль
+        div
+          label = Логин: .for username
+          input#username .type text
 
-  группа#order:плитка = 🏭 Производственный заказ
-    .колонка левая
-    поле#order_barcode:штрихкод = Штрихкод заказа / Отсканируйте или введите код / *
-      ..доп-функционал очистить
-      .ширина полностью
-    группа:таблицаСоответствий
-      поле#order_number .лэйбл Номер заказа: .значение ПЗ-2025-042
-      поле#order_items .лэйбл Изделия: .значение Корпусная мебель "Элегия"
-      поле#order_plan .лэйбл Плановое количество: .значение 50 .постфикс шт.
-      поле#order_done .лэйбл Выполнено: .значение 32 .постфикс шт.
+        div
+          label = Пароль: .for password
+          input#password .type password
 
-  группа#operations:плитка = 👷 Трудовые операции
-    .колонка левая
-    табы#operations
-      таб#список
-        группа:наборСоответствий
-          поле#operation_type .значение Раскрой
-          поле#quantity .значение 12 .постфикс шт.
-          поле#note .лэйбл Примечание: .значение —
-        группа:наборСоответствий
-          поле#operation_type_2 .значение Пошив
-          поле#quantity_2 .значение 8 .постфикс шт.
-          поле#note_2 .лэйбл Примечание: .значение срочный заказ
-        кнопка = + Добавить операцию
-          .навигация #operations.добавить
-      таб#добавить
-        группа:плитка
-          ..доп-функционал очистить
-          надпись = Операция
-          группа
-            поле#type:выбор = Тип операции
-              опция = Раскрой
-              опция = Пошив
-              опция = Сборка
-              опция = Упаковка
-            поле#quantity_3:число = Количество / / / шт.
-              .значение 12
-              .значение 12
-            поле#comment = Примечание / Необязательно
-              .ширина полностью
-        кнопка = + Добавить ещё
-          ..источник #добавить
-          ..приемник #operations
-        кнопка = ← Назад к списку
-          .навигация #operations.список
+        label
+          input .type checkbox
+          span = Запомнить меня
 
-  группа#materials:плитка = 🛠️ Материалы и полуфабрикаты
-    .колонка левая
-    табы#materials
-      таб#список
-        группа:наборСоответствий
-          поле#nomenclature .значение ЛДСП 16 мм
-          поле#quantity_4 .значение 4.5 м²
-        группа:наборСоответствий
-          поле#nomenclature_2 .значение Кромка ПВХ 2 мм
-          поле#quantity_5 .значение 32 пог. м
-        кнопка = + Добавить материал
-          .навигация #materials.добавить
-      таб#добавить
-        группа:плитка
-          ..доп-функционал очистить
-          надпись = Материал
-          группа
-            поле#name .лэйбл Наименование .значение ЛДСП 16 мм
-            поле#quantity_6 .лэйбл Количество .значение 4.5
-            поле#unit:выбор = Ед. изм.
-              опция = м²
-              опция = шт
-              опция = кг
-        кнопка = + Добавить ещё
-          ..источник #добавить
-          ..приемник #materials
-        кнопка = ← Назад к списку
-          .навигация #materials.список
+        button = Войти
+          .type submit
+          .onclick (( button-handler ))
 
-  группа#release:плитка = 📦 Выпуск продукции
-    .колонка правая
-    .класс release-type-container
-    табы#release
-      таб#список
-        группа:наборСоответствий
-          поле#release_type .значение Готовая продукция
-          поле#release_quantity .значение 25 .постфикс шт.
-          поле#release_store .лэйбл Склад: .значение Цех №1
-        группа:наборСоответствий
-          поле#release_type_2 .значение Полуфабрикат
-          поле#release_quantity_2 .значение 10 .постфикс шт.
-          поле#release_next .лэйбл След. операция: .значение Сборка
-        кнопка = + Добавить выпуск
-          .навигация #release.добавить
-      таб#добавить
-        группа:плитка
-          ..доп-функционал очистить
-          надпись = Выпуск
-          группа
-            поле#type_2:выбор = Тип продукции
-              опция = Готовая продукция
-              опция = Полуфабрикат
-            поле#quantity_7:число = Количество / / / шт.
-              .значение 10
-            поле#comment_2 = Примечание / Склад, смена и т.п.
-              .ширина полностью
-        кнопка = + Добавить ещё
-          ..источник #добавить
-          ..приемник #release
-        кнопка = ← Назад к списку
-          .навигация #release.список
+        br
+        a = Забыли пароль?
 
-  группа#send:плитка = 📡 Передача данных
-    .колонка правая
-    .класс send-method-container
-    поле#send_method:радио
-      опция = Отправить в учётную систему / accounting
-        группа
-          поле#confirm_accounting:флаг .лэйбл Списать материалы по факту .значение да
-      опция = Сохранить черновик / draft
-        группа
-          поле#comment_3 = Комментарий к черновику / Причина отложенной отправки
-            .ширина полностью
-      опция = Распечатать наряд / print
-        группа
-          поле#include_details:флаг .лэйбл Включить расшифровку операций
-
-  группа:таблицаСоответствий = 📊 Итоговая сводка
-    .колонка правая
-    поле#total_release .лэйбл Выпуск продукции: .значение 35 шт.
-    поле#total_operations .лэйбл Трудовые операции: .значение 2 записи
-    поле#total_materials .лэйбл Материалы: .значение 2 позиции
-    поле#total_status .лэйбл Статус: .значение Заполняется .флаги итог
-
-  поле#agreement:флаг .лэйбл Подтверждаю достоверность внесённых данных .обязательный да
-    .колонка правая
-  кнопка = Отправить отчёт о выработке
-    .колонка правая
-    .отправить да
-
-  надпись:подсказка = После отправки данные поступят в учётную систему
-    .колонка правая
+.button-handler
+\`js
+alert('im pressed!');
+\`
+`,
+          isBuiltin: true,
+          lastModified: Date.now()
+        },
+        {
+          id: 'builtin-12',
+          name: 'css-default-styles',
+          slug: 'css-default-styles',
+          content: `.css-default-form
+\`css
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+  background: #f3f4f6;
+  color: #111827;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+}
+form {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 2rem;
+  background: #fff;
+  border-radius: 24px;
+  box-shadow: 0 20px 35px -12px rgba(0, 0, 0, .1);
+}
+form div { display: flex; flex-direction: column; gap: .4rem; }
+h1 { margin: 0; font-size: 1.5rem; color: #1f2937; }
+p { margin: 0; font-size: .9rem; color: #6b7280; }
+label { font-size: .875rem; font-weight: 500; color: #374151; }
+input {
+  width: 100%;
+  padding: .75rem 1rem;
+  border: 1px solid #d1d5db;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: .95rem;
+  color: inherit;
+  transition: .2s;
+}
+input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, .2);
+}
+label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: .6rem; cursor: pointer; }
+input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  padding: 0;
+  accent-color: #3b82f6;
+  flex: 0 0 auto;
+}
+button {
+  padding: .9rem 1rem;
+  border: none;
+  border-radius: 40px;
+  background: #3b82f6;
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: .2s;
+}
+button:hover {
+  background: #2563eb;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(59, 130, 246, .25);
+}
+a { color: #3b82f6; font-size: .9rem; text-align: center; text-decoration: none; }
+a:hover { text-decoration: underline; }
+\`
 `,
           isBuiltin: true,
           lastModified: Date.now()

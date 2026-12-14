@@ -30,6 +30,7 @@ converters/              см. converters/README.md
   contract.js            defineConverter()
   shared/                код, общий для двух и более конвертеров
   json/ xml/ protobuf/   лёгкие конвертеры
+  html/                  HTML-страница (наследует xml); README.md
   ast/ lexer/            отладочные представления
   ui/                    HTML-макет формы; README.md
   xpm/                   карта процесса-опыта

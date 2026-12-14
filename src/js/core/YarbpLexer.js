@@ -62,6 +62,7 @@ class Scope {
     this.type = type;
 
     this.deferred = false;
+    this.anonymous = false;
     this.scopeInPos = undefined;
     this.scopeStartIndex = undefined;
     this.objectToken = undefined;
@@ -406,7 +407,7 @@ export class YarbpLexer {
     this.currentIndent = calcTrailingSpaces(this.currentToken);
   };
 
-  generateScopeTokens(pos, type, implicitObject = false) {
+  generateScopeTokens(pos, type, implicitObject = false, anonymous = false) {
     while (this.openedScopes.length && this.currentIndent <= this.openedScopes.at(-1).indent) {
       this.closeScope(this.openedScopes[this.openedScopes.length - 1], pos);
     }
@@ -418,6 +419,10 @@ export class YarbpLexer {
     scope.scopeInPos = pos;
     scope.scopeStartIndex = this.tokens.length;
     scope.deferred = implicitObject && parent?.type === TokenTypes.ARRAY;
+    // Корневой анонимный объект/массив (`:` / `..` без ключа): его поля
+    // исторически пишутся и на нулевом отступе, поэтому такая область не
+    // закрывается префиксным ключом в колонке 0 (см. handleIdentifierEncountered).
+    scope.anonymous = anonymous;
 
     this.openedScopes.push(scope);
     if (!scope.deferred) this.addControlToken(TokenTypes.SCOPE_IN, pos);
@@ -861,15 +866,27 @@ export class YarbpLexer {
   };
 
   handleIdentifierEncountered(char, pos) {
+    /* Префиксный ключ в колонке 0 (с начала строки) закрывает все открытые
+       области: `.css` / `.button-handler` на нулевом отступе — соседи корня,
+       а не дети последнего тега. Инлайновый `.атрибут` после текста строки
+       (`a .b c`) к нулевому уровню не относится: его `currentIndent` тоже 0,
+       поэтому проверяем ещё и начало строки. */
+    const prefixPos = pos - this.currentToken.length;
+    const atLineStart = prefixPos === 0 || this.text[prefixPos - 1] === '\n';
+    const topScope = this.openedScopes.at(-1);
+    const keepAnonymousRoot = this.currentIndent === 0 && topScope?.anonymous
+      && topScope.indent === 0;
     if (YarbpLexer.nonPrimitivePrefixes.includes(this.currentToken)
         || (this.currentToken === '.'
             && this.openedScopes.length
             && this.currentIndent <= this.openedScopes.at(-1).indent
-            && this.currentIndent !== 0)) {
+            && (this.currentIndent !== 0 || (atLineStart && !keepAnonymousRoot)))) {
+      const anonymous = YarbpLexer.isSpaceChar(char)
+        && (this.currentToken === ':' || this.currentToken === '..');
       this.generateScopeTokens(
         pos - this.currentToken.length,
         YarbpLexer.StateTypeMapping[
-          YarbpLexer.prefixMeaning[this.currentToken]]);
+          YarbpLexer.prefixMeaning[this.currentToken]], false, anonymous);
     }
 
     this.addToken(TokenTypes.PREFIX);
@@ -923,7 +940,7 @@ export class YarbpLexer {
     }
 
     if (this.currentToken === ':') {
-      this.generateScopeTokens(this.currentMatchPosition, TokenTypes.OBJECT);
+      this.generateScopeTokens(this.currentMatchPosition, TokenTypes.OBJECT, false, true);
       this.addToken(TokenTypes.PREFIX);
       this.addToken(TokenTypes.OBJECT, undefined, undefined, ':');
     } else {
@@ -1124,7 +1141,7 @@ export class YarbpLexer {
 
 
     if (this.currentToken === '..') {
-      this.generateScopeTokens(this.currentMatchPosition, TokenTypes.ARRAY);
+      this.generateScopeTokens(this.currentMatchPosition, TokenTypes.ARRAY, false, true);
       this.addToken(TokenTypes.PREFIX);
       this.addToken(TokenTypes.ARRAY, undefined, undefined, '..');
     } else {

@@ -1,4 +1,4 @@
-import { YarbpBasicRenderer, paneButton } from '../shared/renderer.js';
+import { YarbpBasicRenderer, paneButton, DOWNLOAD_ICON } from '../shared/renderer.js';
 import { YarbpBPMNConverter } from './converter.js';
 import { XMLHighlighter } from '../shared/XMLHighlighter.js';
 import { Ticker } from '../../utils/Ticker.js';
@@ -11,11 +11,6 @@ const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none
   'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
   'stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M20 11a8 8 0 1 0-2.4 5.9"/><path d="M20 4v7h-7"/></svg>';
-
-const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
-  'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
-  'stroke-linejoin="round" aria-hidden="true">' +
-  '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>';
 
 export class BPMNRenderer extends YarbpBasicRenderer {
   constructor(...args) {

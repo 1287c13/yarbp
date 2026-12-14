@@ -26,7 +26,6 @@
   import { YarbpParser } from '../../src/js/core/YarbpParser.js';
   import { UIGenerator } from '../../src/js/converters/ui/generator.js';
   import { UIRuntime } from '../../src/js/converters/ui/runtime.js';
-  import { FileManager } from '../../src/js/modules/FileManager.js';
 
   const resultBox = document.getElementById('result');
   const lines = [];
@@ -110,15 +109,13 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 1. Пример из «Примеров» совпадает с notes/design/target.html          */
+  /* 1. Фикстура примера совпадает с notes/design/target.html             */
   /* ------------------------------------------------------------------ */
-  const manager = new FileManager('yarbp_parity');
-  const example = manager._getDefaultData().files
-    .find(file => file.slug === 'ui-order-form');
-  check('пример ui-order-form есть в стартовых файлах', !!example,
-    example ? example.name : 'нет файла');
+  const exampleContent = await (await fetch('./example.yarbp?t=' +
+    Date.now())).text();
+  check('фикстура example.yarbp прочитана', exampleContent.trim().length > 0);
 
-  const ast = build(example ? example.content : '');
+  const ast = build(exampleContent);
   const generator = new UIGenerator(false);
   const html = generator.generateHTML(ast);
   const ir = generator.lastIR;

@@ -47,6 +47,7 @@
     "44b_expected.txt",
     "45_language_directives.txt",
     "47_empty_containers_in_array.txt",
-    "48_xml_container_value.txt"
+    "48_xml_container_value.txt",
+    "49_zero_level_prefixed_key.txt"
   ]
 }

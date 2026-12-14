@@ -84,6 +84,7 @@ export class YarbpParser {
     this.cachedAST = null;
     this.cachedDiagnostics = [];
     this.cachedImportVersion = null;
+    this.cachedImportNames = [];
 
     // Импорт объектов из других документов песочницы: резолвер и версия содержимого файлов.
     this.importResolver = null;
@@ -92,6 +93,8 @@ export class YarbpParser {
     /* Нефатальные замечания раскрытия подстановок (нет ключа, цикл и т.п.).
        В AST не попадают, чтобы не менять golden-снимки и контракт конвертеров. */
     this.lastDiagnostics = [];
+    // Ключи, реально импортированные директивами: подсветка красит такие имена как успешные ссылки.
+    this.lastImportNames = [];
   };
 
   // Ключ узла и его идентификатор: `поле#итог` → `{key: 'поле', id: 'итог'}`.
@@ -344,6 +347,7 @@ export class YarbpParser {
     this.cachedAST = null;
     this.cachedDiagnostics = [];
     this.cachedImportVersion = null;
+    this.cachedImportNames = [];
   }
 
   // Разбор импортируемого документа: без резолвера импорта (MVP — один уровень), но со своими макросами и своим `!…
@@ -366,6 +370,7 @@ export class YarbpParser {
     if (this.cachedAST && this.cachedTokens === this.lexer.tokens &&
         this.cachedImportVersion === importVersion) {
       this.lastDiagnostics = this.cachedDiagnostics;
+      this.lastImportNames = this.cachedImportNames;
       return this.cachedAST;
     }
 
@@ -376,23 +381,28 @@ export class YarbpParser {
     this.idsEnabled = !idsDisabled(this.lexer?.tokens || [], this.lexer?.text || '');
 
     const ast = this.traverse(this.AST.root);
-
-    // Без макросов раскрывать нечего: `expandMacros` пересобирает дерево и клонирует каждый узел, а результат структурно…
     const diagnostics = [];
-    const result = this.hasMacroSyntax()
-      ? expandMacros(ast, diagnostics, this.lexer?.text || '')
-      : withChildren(ast);
+    const importNames = [];
 
-    // Импорт объектов из других документов — до L-2: файл-источник приходит уже со своим раскрытым сахаром.
+    // Импорт объектов из других документов — до макросов/подстановок: файл-источник
+    // приходит уже со своим раскрытым сахаром, а `(( имя ))` в этом файле должен
+    // видеть импортированные ключи.
+    let result = ast;
     if (this.importResolver) {
       applyImports(result, {
         tokens: this.lexer?.tokens || [],
         sourceText: this.lexer?.text || '',
         diagnostics,
+        importedNames: importNames,
         resolveImport: this.importResolver,
         parseFile: text => this.parseImportedFile(text),
       });
     }
+
+    // Без макросов раскрывать нечего: `expandMacros` пересобирает дерево и клонирует каждый узел, а результат структурно…
+    result = this.hasMacroSyntax()
+      ? expandMacros(result, diagnostics, this.lexer?.text || '')
+      : withChildren(result);
 
     // Языковые директивы (`! разбор-сахара`) меняют AST до конвертеров: `тег = 1 / 2` превращается в явные `.свойство 1`,
     // а правило по пути (`разбор-сахара(в.о) имя / имя`) разворачивает значение узла по этому пути.
@@ -409,7 +419,9 @@ export class YarbpParser {
     this.cachedAST = result;
     this.cachedDiagnostics = diagnostics;
     this.cachedImportVersion = importVersion;
+    this.cachedImportNames = importNames;
     this.lastDiagnostics = diagnostics;
+    this.lastImportNames = importNames;
     return result;
   }
 }

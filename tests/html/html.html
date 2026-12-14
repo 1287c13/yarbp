@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>html cases</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #ffffff; color: #111111;
+      font: 12px/1.5 'JetBrains Mono', Consolas, monospace; }
+    #result { margin: 0; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<pre id="result">running...</pre>
+
+<script type="module">
+  import { YarbpLexer } from '../../src/js/core/YarbpLexer.js';
+  import { YarbpParser } from '../../src/js/core/YarbpParser.js';
+  import { YarbpHTMLConverter } from '../../src/js/converters/html/converter.js';
+  import { YarbpXMLConverter } from '../../src/js/converters/xml/converter.js';
+  import { htmlPageSuggestions } from '../../src/js/converters/html/suggestions.js';
+  import { YarbpFlavor, findConverter } from '../../src/js/converters/registry.js';
+  import { SuggestionProvider } from '../../src/js/suggestions/SuggestionProvider.js';
+  import { FileManager } from '../../src/js/modules/FileManager.js';
+
+  const resultBox = document.getElementById('result');
+  const lines = [];
+  let failed = 0;
+
+  function check(name, ok, detail = '') {
+    if (!ok) failed++;
+    lines.push((ok ? 'ok   ' : 'FAIL ') + name + (ok || !detail ? '' : ' — ' + detail));
+  }
+
+  function build(code, importResolver = null, importVersion = null) {
+    const lexer = new YarbpLexer();
+    lexer.setInitialState(code);
+    lexer.tokenize();
+    const parser = new YarbpParser(lexer);
+    if (importResolver) parser.setImportResolver(importResolver, importVersion);
+    return { lexer, parser, ast: parser.getAST() };
+  }
+
+  function page(code) {
+    return new YarbpHTMLConverter(build(code).ast).convert();
+  }
+
+  function suggest(text, directive, force = false) {
+    const lexer = new YarbpLexer();
+    lexer.setInitialState(text);
+    lexer.tokenize();
+    const ast = new YarbpParser(lexer).getAST();
+    const provider = new SuggestionProvider();
+    const result = provider.update({
+      tokens: lexer.tokens,
+      ast,
+      cursorOffset: text.length,
+      text,
+      flavor: new YarbpFlavor(directive),
+      force,
+    });
+    return (result?.suggestions || []).map(item => item.label);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 1. Реестр и директива                                              */
+  /* ------------------------------------------------------------------ */
+  const byId = findConverter('html');
+  const byRu = findConverter('веб-страница');
+  check('реестр: ! as html находит конвертер', !!byId && byId.id === 'html');
+  check('реестр: ! как веб-страница находит тот же конвертер',
+    !!byRu && !!byId && byRu.id === byId.id,
+    byRu ? byRu.id : 'нет');
+  check('конвертер ленивый (renderer грузится отдельно)',
+    !!byId && !byId.renderer && typeof byId.loadRenderer === 'function');
+
+  /* ------------------------------------------------------------------ */
+  /* 2. Оболочка страницы и экранирование                               */
+  /* ------------------------------------------------------------------ */
+  const fragment = page('! as html\np = Привет');
+  check('страница: doctype на месте', fragment.startsWith('<!DOCTYPE html>'));
+  check('страница: фрагмент обёрнут в html/body',
+    fragment.includes('<html lang="ru">') && fragment.includes('<body>') &&
+    fragment.includes('</body>'), fragment.slice(0, 120));
+  check('страница: текст попал в абзац', fragment.includes('<p>Привет</p>'));
+
+  const escaped = page('! as html\np = "a & <b> c"');
+  check('экранирование: амперсанд и тег не живые',
+    escaped.includes('a &amp; &lt;b&gt; c') && !escaped.includes('<b>'),
+    escaped);
+
+  const doc = new DOMParser().parseFromString(escaped, 'text/html');
+  const paragraph = doc.querySelector('body p');
+  check('экранирование: текст абзаца совпадает с исходным',
+    !!paragraph && paragraph.textContent === 'a & <b> c',
+    paragraph ? '*' + paragraph.textContent + '*' : 'нет p');
+
+  /* ------------------------------------------------------------------ */
+  /* 3. Русские теги, свойства и значения                               */
+  /* ------------------------------------------------------------------ */
+  const russian = page([
+    '! как веб-страница',
+    'страница',
+    '  тело',
+    '    блок .класс card',
+    '      поле-ввода#t .тип число .имя q .обязательное да',
+  ].join('\n'));
+
+  check('словарь: блок → div', russian.includes('<div class="card">'));
+  check('словарь: #id в ключе → id', russian.includes('<input id="t"'));
+  check('словарь: .тип число → type="number"', russian.includes('type="number"'));
+  check('словарь: .имя → name', russian.includes('name="q"'));
+  check('флаг: .обязательное да → голый required',
+    /\srequired(?=[\s>])/.test(russian) && !russian.includes('required="true"'),
+    russian.match(/<input[^>]*>/)?.[0] || 'нет input');
+  check('void: input без закрывающей пары', !russian.includes('</input>'));
+
+  const flags = page('! as html\ninput .required нет .disabled no .name f');
+  check('флаг: «нет»/«no» убирают атрибут',
+    !/\srequired[\s>]/.test(flags) && !/\sdisabled[\s>]/.test(flags) &&
+    flags.includes('name="f"'), flags.match(/<input[^>]*>/)?.[0] || 'нет input');
+
+  const translated = page([
+    '! as html',
+    'form .method отправить',
+    '  input .type переключатель .name kind',
+    '  img .src /logo.png .alt Логотип',
+  ].join('\n'));
+  check('значение: .method отправить → method="post"', translated.includes('method="post"'));
+  check('значение: .type переключатель → type="radio"', translated.includes('type="radio"'));
+  check('void: img без закрывающей пары',
+    translated.includes('<img src="/logo.png" alt="Логотип">') &&
+    !translated.includes('</img>'), translated.match(/<img[^>]*>/)?.[0] || 'нет img');
+
+  const quoted = page('! as html\ndiv .class = "card big" .id x');
+  check('атрибут: «= «кавычки»» и пробелы сохраняются',
+    quoted.includes('class="card big"') && quoted.includes('id="x"'), quoted);
+
+  const explicitId = page('! as html\ndiv#a .id b');
+  check('#id перекрывается явным .id', explicitId.includes('<div id="b">'), explicitId);
+
+  const ids = page('! as html\ndiv#main\n  p#intro = Hi\n  my-widget#w = X');
+  check('id: контейнер, потомок и кастомный тег получают id',
+    ids.includes('<div id="main">') && ids.includes('<p id="intro">Hi</p>') &&
+    ids.includes('<my-widget id="w">X</my-widget>'), ids);
+
+  const idsRu = page([
+    '! как веб-страница',
+    'страница#root .язык ru',
+    '  тело#body',
+    '    раздел#s1 = Текст',
+  ].join('\n'));
+  check('id: корень, body и раздел получают id',
+    idsRu.includes('<html id="root" lang="ru">') &&
+    idsRu.includes('<body id="body">') &&
+    idsRu.includes('<section id="s1">Текст</section>'), idsRu);
+
+  const idsTyped = page('! as html\ninput#qty:number .name qty');
+  check('id: тег с типом сохраняет id',
+    idsTyped.includes('<input id="qty" name="qty">'), idsTyped);
+
+  /* ------------------------------------------------------------------ */
+  /* 4. Сырой текст, полная страница, неизвестные элементы              */
+  /* ------------------------------------------------------------------ */
+  const styled = page('! as html\nstyle = "a > b { color: red; }"');
+  check('style: содержимое не экранируется',
+    styled.includes('a > b { color: red; }') && !styled.includes('&gt;'),
+    styled.match(/<style>[\s\S]*<\/style>/)?.[0] || 'нет style');
+
+  const scripted = page('! as html\nscript = "if (a < b) { run(); }"');
+  check('script: содержимое не экранируется', scripted.includes('a < b'));
+
+  const full = page([
+    '! как веб-страница',
+    'страница .язык ru',
+    '  голова',
+    '    заголовок-окна = Своя страница',
+    '  тело',
+    '    абзац = Контент',
+  ].join('\n'));
+  check('полная страница: один doctype',
+    (full.match(/<!DOCTYPE html>/g) || []).length === 1, full.slice(0, 80));
+  check('полная страница: head и body на месте',
+    full.includes('<html lang="ru">') &&
+    full.includes('<head>') && full.includes('<title>Своя страница</title>') &&
+    full.includes('</html>'));
+
+  const custom = page('! as html\nmy-widget = Значение .data-id 7');
+  check('неизвестный тег остаётся как есть',
+    custom.includes('<my-widget data-id="7">Значение</my-widget>'), custom);
+
+  const xml = new YarbpXMLConverter(build('! as xml\ninput .type text').ast).convert();
+  const html = page('! as html\ninput .type text');
+  check('наследование: XML по-прежнему даёт закрытую пару',
+    xml === '<input type="text"></input>', xml);
+  check('различие: HTML пишет пустой элемент без пары',
+    html.includes('<input type="text">') && !html.includes('</input>'));
+
+  /* ------------------------------------------------------------------ */
+  /* 5. Подсказки: два языка, теги, свойства и значения                 */
+  /* ------------------------------------------------------------------ */
+  const rootEn = suggest('! as html\n', 'as html', true);
+  check('подсказки EN: в корне div/span/input',
+    rootEn.includes('div') && rootEn.includes('span') && rootEn.includes('input'),
+    rootEn.join(' | '));
+
+  const rootRu = suggest('! как веб-страница\n', 'как веб-страница', true);
+  check('подсказки RU: в корне блок/строчный/поле-ввода',
+    rootRu.includes('блок') && rootRu.includes('строчный') &&
+    rootRu.includes('поле-ввода'), rootRu.join(' | '));
+
+  const insideEn = suggest('! as html\nbody\n  ', 'as html', true);
+  check('подсказки EN: внутри body предлагаются теги, а не только свойства',
+    insideEn.includes('div') && insideEn.includes('form') &&
+    insideEn.includes('.class'), insideEn.join(' | '));
+
+  const typeEn = suggest('! as html\nbody\n  input .type', 'as html', true);
+  check('подсказки EN: «.type» предлагает number/text/email',
+    typeEn.includes('number') && typeEn.includes('text') && typeEn.includes('email'),
+    typeEn.join(' | '));
+
+  const typeRu = suggest('! как веб-страница\nтело\n  поле-ввода .тип', 'как веб-страница', true);
+  check('подсказки RU: «.тип» предлагает число/текст/почта',
+    typeRu.includes('число') && typeRu.includes('текст') && typeRu.includes('почта'),
+    typeRu.join(' | '));
+
+  const dotEn = suggest('! as html\nbody\n  input .', 'as html');
+  check('подсказки EN: «input .» открывает свойства ввода',
+    dotEn.includes('.type') && dotEn.includes('.name') &&
+    dotEn.includes('.placeholder'), dotEn.join(' | '));
+
+  const dotRu = suggest('! как веб-страница\nтело\n  поле-ввода .', 'как веб-страница');
+  check('подсказки RU: «поле-ввода .» открывает русские свойства',
+    dotRu.includes('.тип') && dotRu.includes('.имя') && dotRu.includes('.подсказка'),
+    dotRu.join(' | '));
+
+  const selectChildren = suggest('! as html\nbody\n  select\n    ', 'as html', true);
+  check('содержимое: select предлагает option',
+    selectChildren.includes('option') && !selectChildren.includes('table'),
+    selectChildren.join(' | '));
+
+  const inputChildren = suggest('! as html\nbody\n  input\n    ', 'as html', true);
+  check('содержимое: у пустого input детей нет', !inputChildren.includes('div'),
+    inputChildren.join(' | '));
+
+  check('словарь подсказок: значения и флаги собраны',
+    !!htmlPageSuggestions.values['.type'] &&
+    !!htmlPageSuggestions.values['.тип'] &&
+    !!htmlPageSuggestions.values['.required'] &&
+    !!htmlPageSuggestions.nodes['блок'] && !!htmlPageSuggestions.nodes['div']);
+
+
+  /* ------------------------------------------------------------------ */
+  /* 6. Встроенный пример «HTML» (форма входа)                           */
+  /* ------------------------------------------------------------------ */
+  const manager = new FileManager('yarbp_html_test_files');
+  const defaultData = manager._getDefaultData();
+  const example = defaultData.files.find(file => file.slug === 'html-login');
+
+  check('пример: встроенный файл «HTML» на месте', !!example && !!example.isBuiltin &&
+    example.name === 'HTML' && example.id === 'builtin-11');
+  check('пример: стартовый файл — HTML', defaultData.activeFileId === 'builtin-11',
+    String(defaultData.activeFileId));
+  check('пример: директива «! as html»', !!example && example.content.includes('! as html'));
+  check('пример: ссылки в value (style/onclick)', !!example &&
+    example.content.includes('style = (( css-default-form ))') &&
+    example.content.includes('.onclick (( button-handler ))'));
+  const cssExample = defaultData.files.find(file => file.slug === 'css-default-styles');
+  check('пример: css-default-styles на месте', !!cssExample && cssExample.isBuiltin &&
+    cssExample.name === 'css-default-styles' && cssExample.id === 'builtin-12' &&
+    cssExample.content.includes('.css-default-form') &&
+    cssExample.content.includes('background: #f3f4f6'),
+    cssExample ? cssExample.name : 'нет примера');
+  check('пример: CSS вынесен в импорт', !!example &&
+    example.content.includes('! import css-default-styles') &&
+    !example.content.includes('* { box-sizing: border-box; }'),
+    example ? example.content.slice(0, 80) : 'нет примера');
+
+  if (example) {
+    const sample = build(example.content,
+      key => manager.resolveImport(key), () => manager.revision);
+    const unparsed = sample.lexer.tokens.filter(token => token.type === 'UNPARSED');
+    check('пример: лексер не оставил неразобранных токенов', unparsed.length === 0,
+      JSON.stringify(unparsed.slice(0, 3)));
+    check('пример: нет диагностик разбора',
+      (sample.parser.lastDiagnostics || []).length === 0,
+      JSON.stringify((sample.parser.lastDiagnostics || []).slice(0, 3)));
+
+    const converter = new YarbpHTMLConverter(sample.ast);
+    const examplePage = converter.convert();
+    const exampleDoc = new DOMParser().parseFromString(examplePage, 'text/html');
+
+    check('пример: заголовок формы', exampleDoc.querySelector('h1')?.textContent ===
+      'Вход в систему', exampleDoc.querySelector('h1')?.textContent || 'нет h1');
+    check('пример: CSS подставлен в style', examplePage.includes('<style>') &&
+      examplePage.includes('background: #f3f4f6') &&
+      examplePage.includes('border-radius: 24px') &&
+      !examplePage.includes('(( css ))'),
+      examplePage.match(/<style>[\s\S]{0,120}/)?.[0] || 'нет style');
+    check('пример: onclick содержит alert', examplePage.includes(
+      'onclick="alert(&apos;im pressed!&apos;);"'),
+      examplePage.match(/<button[^>]*>/)?.[0] || 'нет button');
+    check('пример: поля username/password и 3 input',
+      examplePage.includes('id="username"') &&
+      examplePage.includes('id="password"') &&
+      exampleDoc.querySelectorAll('input').length === 3,
+      String(exampleDoc.querySelectorAll('input').length));
+    check('пример: label for и подписи полей',
+      examplePage.includes('for="username"') && examplePage.includes('for="password"') &&
+      examplePage.includes('Логин:') && examplePage.includes('Пароль:'));
+    check('пример: кнопка submit', examplePage.includes(
+      '<button type="submit"'),
+      examplePage.match(/<button[^>]*>/)?.[0] || 'нет button');
+    check('пример: импорт CSS сработал без диагностик',
+      !(sample.ast.children || []).some(node => node.key === 'css-default-form') &&
+      !examplePage.includes('(( css-default-form ))'),
+      JSON.stringify(sample.parser.lastDiagnostics || []));
+    check('пример: нет протёкших ключей .css/.button-handler',
+      !examplePage.includes('css="') &&
+      !examplePage.includes('.css') &&
+      !examplePage.includes('.button-handler') &&
+      !examplePage.includes('(( button-handler ))'),
+      examplePage.slice(0, 200));
+    check('пример: без предупреждений конвертера', converter.warnings.length === 0,
+      JSON.stringify(converter.warnings.slice(0, 3)));
+  }
+
+
+  /* ------------------------------------------------------------------ */
+  /* 7. Ленивый рендерер: контейнер, iframe хоста, кнопка выгрузки      */
+  /* ------------------------------------------------------------------ */
+  async function checkRenderer() {
+    const Renderer = await new YarbpFlavor('as html').loadRenderer();
+    check('рендерер: ленивый модуль отдал HTMLPageRenderer',
+      !!Renderer && Renderer.name === 'HTMLPageRenderer',
+      Renderer ? Renderer.name : 'нет класса');
+    if (!Renderer) return;
+
+    const pane = document.createElement('div');
+    pane.id = 'render-pane';
+    const editorContainer = document.createElement('div');
+    editorContainer.className = 'editor-container';
+    const textarea = document.createElement('textarea');
+    editorContainer.appendChild(textarea);
+    pane.appendChild(editorContainer);
+    document.body.appendChild(pane);
+
+    const sample = build('! as html\nbody\n  style = "a { color: red; }"\n  p = Тест');
+    const highlight = document.createElement('div');
+    const renderer = new Renderer(
+      sample.lexer, sample.parser, textarea, highlight, () => {});
+
+    let renderError = '';
+    try { renderer.render(); }
+    catch (error) { renderError = String(error && error.message || error); }
+
+    check('рендерер: render() не падает', !renderError, renderError);
+
+    // Первый предпросмотр монтируется через setTimeout(0): даём кадру шанс.
+    await new Promise(resolve => setTimeout(resolve, 120));
+
+    const container = pane.querySelector('.ui-render-container');
+    const iframe = pane.querySelector('.ui-render-container iframe');
+    check('рендерер: контейнер предпросмотра создан', !!container);
+    check('рендерер: редактор панели скрыт', editorContainer.style.display === 'none');
+    check('рендерер: iframe указывает на страницу-хост', !!iframe &&
+      iframe.getAttribute('src').includes('preview/host.html'),
+      iframe ? iframe.getAttribute('src') : 'нет iframe');
+
+    const button = pane.querySelector('#render-toolbar .html-view-btn');
+    const download = pane.querySelector('#render-toolbar .html-download-btn');
+    check('рендерер: кнопка «HTML» показывает исходник', !!button &&
+      button.textContent.trim() === 'HTML', button ? button.textContent : 'нет кнопки');
+    check('рендерер: отдельная кнопка скачивания', !!download &&
+      /svg/i.test(download.innerHTML) && download.title === 'Скачать HTML',
+      download ? download.title : 'нет кнопки');
+
+    check('рендерер: по умолчанию видна страница, исходник скрыт',
+      container.style.display === '' && editorContainer.style.display === 'none');
+
+    button.click();
+    check('рендерер: «HTML» открывает исходник',
+      container.style.display === 'none' && editorContainer.style.display === '');
+    check('рендерер: в исходнике лежит страница',
+      textarea.value.startsWith('<!DOCTYPE html>') &&
+      textarea.value.includes('<p>Тест</p>'));
+    check('рендерер: подсветка исходника совпадает с текстом',
+      highlight.textContent === textarea.value, '');
+    check('рендерер: CSS внутри style подсвечен', !!highlight.querySelector(
+      '.code-css-selector') && !!highlight.querySelector('.code-css-prop'),
+      highlight.innerHTML.slice(0, 160));
+    check('рендерер: кнопка переключилась на «Страница»',
+      button.textContent.trim() === 'Страница', button.textContent);
+
+    button.click();
+    check('рендерер: возврат к странице',
+      container.style.display === '' && editorContainer.style.display === 'none' &&
+      button.textContent.trim() === 'HTML', button.textContent);
+
+    renderer.destroy();
+    check('рендерер: destroy() снимает свои кнопки',
+      !pane.querySelector('.html-view-btn') && !pane.querySelector('.html-download-btn'));
+
+    pane.remove();
+  }
+
+  try {
+    await checkRenderer();
+  } catch (error) {
+    check('рендерер: проверка выполнилась', false, String(error && error.message || error));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 8. Ресайзер панели: iframe предпросмотра не «съедает» mouseup      */
+  /* ------------------------------------------------------------------ */
+  async function checkResizerIsolation() {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:1024px;height:768px;border:0';
+    frame.src = '../../src/index.html';
+    document.body.appendChild(frame);
+
+    const doc = await new Promise(resolve => {
+      frame.addEventListener('load', () => setTimeout(() => resolve(frame.contentDocument), 300),
+        { once: true });
+      setTimeout(() => resolve(frame.contentDocument), 5000);
+    });
+    const win = frame.contentWindow;
+
+    let resizer = null;
+    for (let attempt = 0; attempt < 40 && doc; attempt++) {
+      resizer = doc.getElementById('pane-resizer');
+      if (resizer) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+
+    check('ресайзер: разделитель найден на странице редактора', !!resizer);
+    if (!resizer) { frame.remove(); return; }
+
+    // Пробный iframe в документе редактора: на нём проверяется CSS-правило,
+    // которое обязано отключать перехват мыши во время drag.
+    const probe = doc.createElement('iframe');
+    doc.body.appendChild(probe);
+
+    resizer.dispatchEvent(new win.MouseEvent('mousedown', {
+      bubbles: true, cancelable: true, clientX: 500, clientY: 300,
+    }));
+
+    check('ресайзер: drag ставит класс is-resizing',
+      doc.body.classList.contains('is-resizing'));
+    check('ресайзер: iframe не перехватывает мышь во время drag',
+      win.getComputedStyle(probe).pointerEvents === 'none',
+      win.getComputedStyle(probe).pointerEvents);
+
+    doc.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+
+    check('ресайзер: mouseup снимает класс is-resizing',
+      !doc.body.classList.contains('is-resizing'));
+    check('ресайзер: iframe снова принимает мышь',
+      win.getComputedStyle(probe).pointerEvents !== 'none',
+      win.getComputedStyle(probe).pointerEvents);
+
+    probe.remove();
+    frame.remove();
+  }
+
+  try {
+    await checkResizerIsolation();
+  } catch (error) {
+    check('ресайзер: проверка выполнилась', false, String(error && error.message || error));
+  }
+
+  /* ------------------------------------------------------------------ */
+  resultBox.textContent = lines.join('\n') + '\n';
+  document.title = failed ? 'HTML FAIL' : 'HTML PASS';
+</script>
+</body>
+</html>
+

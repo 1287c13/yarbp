@@ -57,6 +57,11 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
     return Boolean(match && macros.has(getMacroName(match)));
   };
 
+  // Шорткат контейнера: `style = (( css ))` — valueType OBJECT/ARRAY, но value строковое.
+  const isShorthandValue = (node) =>
+    (node.valueType === 'OBJECT' || node.valueType === 'ARRAY') &&
+    typeof node.value === 'string';
+
   const usedNames = new Set();
   const collectPlaceholders = (node) => {
     if (!node || node.nodeType !== 'MEANING') return;
@@ -65,7 +70,8 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
     // В аргументах вызова (( имя )) — это уже область вне макроса: имена собираем, чтобы ключ-источник был удалён из вывода.
     const macroCall = isMacroCallNode(node);
 
-    if (!macroCall && node.valueType === 'STRING' && typeof node.value === 'string') {
+    if (!macroCall && typeof node.value === 'string'
+        && (node.valueType === 'STRING' || isShorthandValue(node))) {
       for (const match of node.value.matchAll(placeholderRegex)) {
         usedNames.add(match[1]);
       }
@@ -162,6 +168,50 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
           result.value = newValue;
           return result;
         }
+      }
+    }
+
+    // Ссылка в значении контейнера: `style = (( css ))`, `div = (( источник ))`.
+    // Ведёт себя как ссылка в атрибуте, но контейнер остаётся контейнером:
+    // у примитива/кода меняется только value, у объекта/массива содержимое
+    // материализуется в целевой узел с сохранением его .-атрибутов.
+    if (isShorthandValue(node)) {
+      if (isPurePlaceholder(node.value)) {
+        const name = getPlaceholderName(node.value);
+        const source = resolveSource(name, node, stack);
+        if (!source) return node;
+
+        const result = clone(node);
+        if (source.valueType === 'OBJECT' || source.valueType === 'ARRAY') {
+          const ownAttrs = (result.children || []).filter(child =>
+            child && child.prefix === '.');
+          delete result.value;
+          result.children = (source.children || []).map(child => clone(child))
+            .concat(ownAttrs);
+          return result;
+        }
+
+        result.value = String(source.value ?? '');
+        return result;
+      }
+
+      if (node.value.includes('((')) {
+        const newValue = node.value.replace(placeholderRegex, (match, name) => {
+          const source = resolveSource(name, node, stack);
+          if (!source) return match;
+          if (!primitiveTypes.has(source.valueType)) {
+            report('нельзя подставить объект или массив внутрь строки: «' + name + '»', node);
+            return match;
+          }
+          return String(source.value ?? '');
+        });
+
+        if (newValue !== node.value) {
+          const result = clone(node);
+          result.value = newValue;
+          return result;
+        }
+        return node;
       }
     }
 

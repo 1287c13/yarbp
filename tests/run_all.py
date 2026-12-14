@@ -29,6 +29,7 @@ SUITES = [
     ('security', 'security'),
     ('files', 'files'),
     ('features', 'features'),
+    ('html', 'html'),
     ('autocomplete', 'autocomplete'),
     ('flexforms', 'flexforms'),
     ('openapi2yarbp', 'openapi2yarbp'),

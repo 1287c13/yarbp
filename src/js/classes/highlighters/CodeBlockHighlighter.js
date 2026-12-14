@@ -119,8 +119,195 @@ const LANGUAGE_ALIASES = new Map([
   ['jsx', 'js'], ['tsx', 'js'],
   ['sql', 'sql'], ['mysql', 'sql'], ['postgres', 'sql'],
   ['postgresql', 'sql'], ['sqlite', 'sql'], ['mssql', 'sql'],
-  ['json', 'json'], ['json5', 'json']
+  ['json', 'json'], ['json5', 'json'],
+  ['css', 'css'], ['scss', 'css'], ['less', 'css']
 ]);
+
+// ---- CSS: токенизатор с контекстом «селектор / блок объявлений» ----------
+
+const CSS_RULE_BLOCK_AT_RULES = new Set([
+  'media', 'supports', 'keyframes', '-webkit-keyframes', 'document',
+  'layer', 'container', 'scope'
+]);
+
+const CSS_STRING_RE = /^"(?:\\.|[^"\\])*"?|^'(?:\\.|[^'\\])*'?/;
+const CSS_COLOR_RE = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\w-])/;
+const CSS_NUMBER_RE = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[a-zA-Z%]+)?/;
+const CSS_IDENT_RE = /^(?:--|-?[a-zA-Z_])[\w-]*/;
+const CSS_PUNCT_RE = /^[(),/:\[\]!]/;
+
+function cssSpan(type, text) {
+  return text ? `<span class="code-css-${type}">${escText(text)}</span>` : '';
+}
+
+function highlightCss(code) {
+  const text = String(code ?? '');
+  const len = text.length;
+  let pos = 0;
+  let result = '';
+  const stack = [{ kind: 'rules' }];
+  let pendingAtRule = '';
+
+  const emitPlain = (value) => { result += escText(value); };
+  const emit = (type, value) => { result += cssSpan(type, value); };
+
+  // Кусок правила вне объявлений: до `{`, `}`, `;` или комментария.
+  const readRuleChunk = () => {
+    const start = pos;
+    let quote = '';
+    while (pos < len) {
+      const c = text[pos];
+      if (quote) {
+        if (c === '\\') pos += 2;
+        else { if (c === quote) quote = ''; pos++; }
+        continue;
+      }
+      if (c === '"' || c === "'") { quote = c; pos++; continue; }
+      if (c === '{' || c === '}' || c === ';') break;
+      if (c === '/' && text[pos + 1] === '*') break;
+      pos++;
+    }
+    return text.slice(start, pos);
+  };
+
+  // Хвостовые пробелы куска — обычным текстом, сам кусок — ролью.
+  const emitTrimmed = (type, chunk) => {
+    const match = chunk.match(/\s+$/);
+    const tail = match ? match[0] : '';
+    emit(type, tail ? chunk.slice(0, -tail.length) : chunk);
+    emitPlain(tail);
+  };
+
+  const readComment = () => {
+    const end = text.indexOf('*/', pos + 2);
+    const stop = end === -1 ? len : end + 2;
+    emit('com', text.slice(pos, stop));
+    pos = stop;
+  };
+
+  // Значение свойства до `;` или `}`.
+  const readValue = () => {
+    while (pos < len) {
+      const c = text[pos];
+      if (c === ';' || c === '}') return;
+      if (/\s/.test(c)) {
+        const start = pos;
+        while (pos < len && /\s/.test(text[pos])) pos++;
+        emitPlain(text.slice(start, pos));
+        continue;
+      }
+      if (c === '/' && text[pos + 1] === '*') { readComment(); continue; }
+      if (c === '"' || c === "'") {
+        const m = CSS_STRING_RE.exec(text.slice(pos));
+        if (m) { emit('str', m[0]); pos += m[0].length; continue; }
+      }
+      const color = CSS_COLOR_RE.exec(text.slice(pos));
+      if (color) { emit('color', color[0]); pos += color[0].length; continue; }
+      const num = CSS_NUMBER_RE.exec(text.slice(pos));
+      if (num) { emit('num', num[0]); pos += num[0].length; continue; }
+      const ident = CSS_IDENT_RE.exec(text.slice(pos));
+      if (ident) { emit('value', ident[0]); pos += ident[0].length; continue; }
+      if (CSS_PUNCT_RE.test(c)) { emit('punct', c); pos++; continue; }
+      emit('value', c);
+      pos++;
+    }
+  };
+
+  while (pos < len) {
+    const frame = stack[stack.length - 1];
+    const c = text[pos];
+
+    if (/\s/.test(c)) {
+      const start = pos;
+      while (pos < len && /\s/.test(text[pos])) pos++;
+      emitPlain(text.slice(start, pos));
+      continue;
+    }
+    if (c === '/' && text[pos + 1] === '*') { readComment(); continue; }
+
+    if (c === '}') {
+      emit('punct', '}');
+      pos++;
+      if (stack.length > 1) stack.pop();
+      pendingAtRule = '';
+      continue;
+    }
+
+    if (c === '{') {
+      emit('punct', '{');
+      pos++;
+      const atName = pendingAtRule.toLowerCase();
+      const kind = pendingAtRule
+        ? (CSS_RULE_BLOCK_AT_RULES.has(atName) ? 'rules' : 'decls')
+        : (frame.kind === 'rules' ? 'decls' : 'decls');
+      stack.push({ kind });
+      pendingAtRule = '';
+      continue;
+    }
+
+    if (c === ';') {
+      emit('punct', ';');
+      pos++;
+      pendingAtRule = '';
+      continue;
+    }
+
+    if (frame.kind === 'rules') {
+      if (c === '@') {
+        const chunk = readRuleChunk();
+        const name = (/^@([\w-]+)/.exec(chunk) || [])[1] || '';
+        pendingAtRule = name;
+        emitTrimmed('atrule', chunk);
+      } else {
+        const chunk = readRuleChunk();
+        emitTrimmed('selector', chunk);
+      }
+      continue;
+    }
+
+    // Внутри блока объявлений: `свойство: значение`.
+    if (c === '@') {
+      const chunk = readRuleChunk();
+      const name = (/^@([\w-]+)/.exec(chunk) || [])[1] || '';
+      pendingAtRule = name;
+      emitTrimmed('atrule', chunk);
+      continue;
+    }
+
+    const start = pos;
+    let quote = '';
+    while (pos < len) {
+      const ch = text[pos];
+      if (quote) {
+        if (ch === '\\') pos += 2;
+        else { if (ch === quote) quote = ''; pos++; }
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; pos++; continue; }
+      if (ch === ':' || ch === ';' || ch === '}' || ch === '{') break;
+      if (ch === '/' && text[pos + 1] === '*') break;
+      pos++;
+    }
+
+    const chunk = text.slice(start, pos);
+    if (text[pos] === ':') {
+      emitTrimmed('prop', chunk);
+      emit('punct', ':');
+      pos++;
+      readValue();
+      continue;
+    }
+
+    if (text[pos] === '{') {
+      emitTrimmed('selector', chunk);
+      continue;
+    }
+
+    if (chunk.trim()) emitTrimmed(chunk.trim().startsWith('@') ? 'atrule' : 'prop', chunk);
+  }
+
+  return result;
+}
 
 // Язык из info-строки → канонический профиль или generic.
 export function normalizeCodeLanguage(language) {
@@ -142,6 +329,7 @@ export class CodeBlockHighlighter {
   // Код → HTML.
   highlight(code) {
     const text = String(code ?? '');
+    if (this.language === 'css') return highlightCss(text);
     const { rules, keywords } = this.profile;
     const prefix = this.profile.classPrefix || 'code-';
 

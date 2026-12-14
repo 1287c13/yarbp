@@ -199,6 +199,13 @@
       "error": ""
     },
     {
+      "type": "SCOPE_OUT",
+      "value": "",
+      "start": 244,
+      "end": 244,
+      "error": ""
+    },
+    {
       "type": "PREFIX",
       "value": ".",
       "start": 244,
@@ -239,13 +246,6 @@
       "type": "CODE_BLOCK",
       "value": "// Комментарий\n/* Блочный */\nconst стр = `шаблон ${1 + 2} текста`, число = 42, дробь = 3.14;\nlet флаг = true, пусто = null, неОпр = undefined;\nfunction тест(параметр = 0) {\n  if (параметр > 0 && флаг || !пусто) return параметр;\n  else if (параметр === 0) { for (let i = 0; i < 3; i++) continue; }\n  else while (false) break;\n  try { throw new Error(\"ошибка\"); } catch (e) { console.log(e.message); }\n  const fn = (x) => x * 2, [a, b] = [1, 2];\n  return параметр ? fn(a) : b ** 2 + (a === b ? 1 : 0);\n}\nclass Класс { constructor() { this.x = new Map(); } метод() { return this.x.get(1); } }",
       "start": 936,
-      "end": 1531,
-      "error": ""
-    },
-    {
-      "type": "SCOPE_OUT",
-      "value": "",
-      "start": 1531,
       "end": 1531,
       "error": ""
     },

@@ -56,6 +56,12 @@ export function paneButton({ className, label, title, ariaLabel, icon }) {
   return button;
 }
 
+/** Иконка скачивания — общая для конвертеров, у которых есть выгрузка файла. */
+export const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
+  'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+  'stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>';
+
 export class YarbpBasicRenderer {
   constructor(lexer, parser, renderTextarea, renderHighlightDiv, syncRenderScroll) {
     this.lexer = lexer;

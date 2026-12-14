@@ -20,9 +20,12 @@ export class YarbpHighlighter {
     [TokenTypes.UNPARSED]: 'ide-code-unparsed'
   });
 
-  constructor(code=undefined, tokens=undefined) {
+  constructor(code=undefined, tokens=undefined, options = {}) {
     this.code = code;
     this.tokens = tokens;
+    // Ключи, импортированные из других файлов: `(( имя ))` для них красится
+    // как успешная ссылка, хотя ключа-источника в этом тексте нет.
+    this.importedNames = options && options.importedNames ? options.importedNames : [];
   };
 
   // Диапазоны для подсветки: по возрастанию и без пересечений.
@@ -77,7 +80,7 @@ export class YarbpHighlighter {
    * `linkRanges.js`). Без токенов подсветка остаётся прежней.
    */
   collectLinks() {
-    return collectLinkRanges(this.tokens, this.code ?? '');
+    return collectLinkRanges(this.tokens, this.code ?? '', this.importedNames);
   }
 
   // Ссылки, разложенные по токенам.

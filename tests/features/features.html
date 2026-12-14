@@ -26,6 +26,7 @@
   import { YarbpParser, valueTypes } from '../../src/js/core/YarbpParser.js';
   import { YarbpJSONConverter } from '../../src/js/converters/json/converter.js';
   import { YarbpXMLConverter } from '../../src/js/converters/xml/converter.js';
+  import { YarbpHTMLConverter } from '../../src/js/converters/html/converter.js';
   import { YarbpProtoConverter } from '../../src/js/converters/protobuf/converter.js';
   import { YarbpHighlighter } from '../../src/js/classes/highlighters/YarbpHighlighter.js';
   import { CodeBlockHighlighter } from '../../src/js/classes/highlighters/CodeBlockHighlighter.js';
@@ -125,6 +126,115 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     settings ? settings.valueType + ' / ' + children(settings).length : 'нет узла');
   check('подстановка: объект-источник убран',
     child(subObject.ast, 'конфиг') === undefined);
+
+  /* ------------------------------------------------------------------ */
+  /* 1a. Ссылка (( имя )) в значении контейнера (как в атрибуте)         */
+  /* ------------------------------------------------------------------ */
+  const VALUE_CODE = join(
+    '! as html',
+    'html',
+    '  style = (( css ))',
+    '  body',
+    '    script = (( js ))',
+    '.css',
+    '`css',
+    'h1 { color: red; }',
+    '`',
+    '.js',
+    '`js',
+    'if (a < b) { alert("x"); }',
+    '`'
+  );
+  const valueCode = build(VALUE_CODE);
+  const valueHtml = child(valueCode.ast, 'html');
+  const valueStyle = child(valueHtml, 'style');
+  const valueScript = child(valueHtml, 'body') && child(child(valueHtml, 'body'), 'script');
+
+  check('ссылка в value: CODE-источник подставлен в style',
+    !!valueStyle && valueStyle.valueType === valueTypes.OBJECT &&
+    valueStyle.value === 'h1 { color: red; }',
+    valueStyle ? JSON.stringify({ type: valueStyle.valueType, value: valueStyle.value }) : 'нет style');
+  check('ссылка в value: CODE-источник подставлен в script',
+    !!valueScript && valueScript.valueType === valueTypes.OBJECT &&
+    String(valueScript.value).includes('alert("x")'),
+    valueScript ? String(valueScript.value) : 'нет script');
+  check('ссылка в value: ключи-источники удалены',
+    child(valueCode.ast, 'css') === undefined && child(valueCode.ast, 'js') === undefined);
+  check('ссылка в value: диагностик нет',
+    (valueCode.parser.lastDiagnostics || []).length === 0,
+    JSON.stringify(valueCode.parser.lastDiagnostics));
+  const valuePage = new YarbpHTMLConverter(valueCode.ast).convert();
+  check('ссылка в value: HTML выводит сырой CSS и JS',
+    valuePage.includes('<style>h1 { color: red; }</style>') &&
+    valuePage.includes('if (a < b)') && !valuePage.includes('&lt;') &&
+    !valuePage.includes('(( css ))') && !valuePage.includes('(( js ))'),
+    valuePage.slice(0, 240));
+
+  const VALUE_PARITY = join(
+    '! as html',
+    'button = Войти',
+    '  .onclick (( handler ))',
+    'div = (( handler ))',
+    '.handler',
+    '`js',
+    "alert('im pressed!');",
+    '`'
+  );
+  const valueParity = build(VALUE_PARITY);
+  const parityButton = child(valueParity.ast, 'button');
+  const parityAttr = child(parityButton, 'onclick');
+  const parityDiv = child(valueParity.ast, 'div');
+  check('ссылка в value и в атрибуте дают одинаковый текст',
+    !!parityAttr && !!parityDiv &&
+    String(parityAttr.value).includes("alert('im pressed!')") &&
+    String(parityDiv.value) === String(parityAttr.value),
+    JSON.stringify({ attr: parityAttr && parityAttr.value, value: parityDiv && parityDiv.value }));
+
+  const VALUE_INTERP = join(
+    '! as html',
+    '.company Портал',
+    'h1 = "Портал (( company ))"'
+  );
+  const valueInterp = build(VALUE_INTERP);
+  const interpPage = new YarbpHTMLConverter(valueInterp.ast).convert();
+  check('ссылка в value: интерполяция строки подставлена и кавычки сняты',
+    interpPage.includes('<h1>Портал Портал</h1>') &&
+    !interpPage.includes('(( company ))'),
+    interpPage.match(/<h1[^>]*>[\s\S]*?<\/h1>/)?.[0] || 'нет h1');
+
+  const VALUE_OBJECT_SOURCE = join(
+    '! as html',
+    'источник',
+    '  span = Привет',
+    'div = (( источник ))',
+    '  .class card'
+  );
+  const valueObjectSource = build(VALUE_OBJECT_SOURCE);
+  const materialized = child(valueObjectSource.ast, 'div');
+  check('ссылка в value: объект материализован, свой .class сохранён',
+    !!materialized && !!child(materialized, 'span') && !!child(materialized, 'class') &&
+    child(materialized, 'class').value === 'card' && materialized.value === undefined,
+    materialized ? JSON.stringify(materialized) : 'нет div');
+
+  const VREF_MISSING = join('! as ast', 'h1 = (( нет ))');
+  const vrefMissing = build(VREF_MISSING);
+  check('ссылка в value: отсутствующий ключ — диагностика, текст не тронут',
+    child(vrefMissing.ast, 'h1')?.value === '(( нет ))' &&
+    (vrefMissing.parser.lastDiagnostics || []).some(item => /нет ключа/.test(item.message)),
+    JSON.stringify({ value: child(vrefMissing.ast, 'h1')?.value,
+      diagnostics: vrefMissing.parser.lastDiagnostics }));
+
+  const VALUE_CYCLE = join(
+    '! as ast',
+    'цель .поле (( а ))',
+    '.а (( б ))',
+    '.б (( а ))'
+  );
+  const valueCycle = build(VALUE_CYCLE);
+  check('ссылка в value: цикл диагностируется',
+    (valueCycle.parser.lastDiagnostics || []).some(item =>
+      /циклическая подстановка/.test(item.message)),
+    JSON.stringify(valueCycle.parser.lastDiagnostics));
 
   const MACRO = join(
     '! as ast',
@@ -284,6 +394,25 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     noAlias.parser.lastDiagnostics.some(item =>
       /нет аргумента «имя»/.test(item.message)),
     JSON.stringify(noAlias.parser.lastDiagnostics));
+
+  const MACRO_SHORTHAND_CODE = join(
+    '! as ast',
+    '@макро',
+    '  стиль = (( код ))',
+    '    .ширина 100%',
+    'объект(макро)',
+    '  .код ```css',
+    'h1 { color: red; }',
+    '```'
+  );
+  const macroShorthandCode = build(MACRO_SHORTHAND_CODE);
+  const macroStyled = child(macroShorthandCode.ast, 'объект');
+  const macroStyledChild = child(macroStyled, 'стиль');
+  check('макрос: стиль = (( код )) получает CODE-аргумент',
+    !!macroStyledChild && macroStyledChild.valueType === valueTypes.CODE &&
+    macroStyledChild.value === 'h1 { color: red; }' &&
+    macroStyledChild.language === 'css',
+    macroStyledChild ? JSON.stringify(macroStyledChild) : 'нет стиля');
 
   /* ------------------------------------------------------------------ */
   /* 1b. Идентификатор узла `#id`                                        */
@@ -863,6 +992,49 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     !!sqlBody.querySelector('.code-str') && !!sqlBody.querySelector('.code-com'),
     sqlBody ? sqlBody.innerHTML.slice(0, 120) : 'нет body');
 
+  const cssLines = [
+    '/* комментарий */',
+    'h1 { color: red; font-size: 1.5rem; }',
+    '@media (max-width: 768px) {',
+    '  .card:hover { background: #f3f4f6; border: 1px solid rgba(0, 0, 0, .2); }',
+    '}',
+    'div { font-family: "Segoe UI", sans-serif; }'
+  ];
+  const cssBody = highlightedBody('css', cssLines);
+  check('подсветка CSS: селектор, свойство, значение, число, цвет',
+    !!cssBody &&
+    !!cssBody.querySelector('.code-css-selector') &&
+    !!cssBody.querySelector('.code-css-prop') &&
+    !!cssBody.querySelector('.code-css-value') &&
+    !!cssBody.querySelector('.code-css-num') &&
+    !!cssBody.querySelector('.code-css-color') &&
+    !!cssBody.querySelector('.code-css-str') &&
+    !!cssBody.querySelector('.code-css-com') &&
+    !!cssBody.querySelector('.code-css-punct'),
+    cssBody ? cssBody.innerHTML.slice(0, 200) : 'нет body');
+  check('подсветка CSS: at-rule и вложенный селектор внутри медиа',
+    !!cssBody && !!cssBody.querySelector('.code-css-atrule') &&
+    Array.from(cssBody.querySelectorAll('.code-css-selector'))
+      .some(node => node.textContent.includes('.card:hover')),
+    cssBody ? cssBody.innerHTML.slice(0, 240) : 'нет body');
+  check('подсветка CSS: текст слоя совпадает с исходником',
+    !!cssBody && cssBody.textContent.includes('h1 { color: red; font-size: 1.5rem; }') &&
+    cssBody.textContent.includes('#f3f4f6'),
+    cssBody ? JSON.stringify(cssBody.textContent.slice(0, 80)) : 'нет body');
+  try {
+    const editorCss = await (await fetch('../../src/css/editor.css')).text();
+    const cssClasses = ['selector', 'atrule', 'prop', 'value', 'str', 'num', 'color', 'com', 'punct'];
+    const missingCssRoles = cssClasses.filter(name =>
+      !new RegExp('\\.ide-code-body \\.code-css-' + name + '\\s*\\{[^}]*color:\\s*var\\(--js-', 'i')
+        .test(editorCss));
+    check('подсветка CSS: классы берут цвета темы «Код» (--js-*)',
+      missingCssRoles.length === 0 &&
+      /\.ide-code-body \.code-css-atrule\s*\{[^}]*font-weight:\s*600/i.test(editorCss),
+      missingCssRoles.join(', '));
+  } catch (error) {
+    check('подсветка CSS: стили прочитаны', false, String(error));
+  }
+
   const noLangBody = highlightedBody('', ['просто текст']);
   check('подсветка: без языка встроенный проход не запускается',
     !!noLangBody && noLangBody.querySelectorAll('[class^="code-"]').length === 0,
@@ -930,6 +1102,28 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     linkText(...objectLinkHost.querySelectorAll('.ide-code-ref-source'))
       .includes('конфиг'),
     objectLinkHost.textContent);
+
+  const valueLinkCode = join(
+    '! as html',
+    'html',
+    '  style = (( css ))',
+    '  .onclick (( button-handler ))',
+    '.css',
+    '`css',
+    'h1 { color: red; }',
+    '`',
+    '.button-handler',
+    '`js',
+    "alert('x');",
+    '`'
+  );
+  const valueLinkHost = highlightedHost(valueLinkCode);
+  check('ссылки: (( css )) в value и .css-источник покрашены',
+    linkText(...valueLinkHost.querySelectorAll('.ide-code-ref')).includes('(( css ))') &&
+    linkText(...valueLinkHost.querySelectorAll('.ide-code-ref-source')).includes('css') &&
+    linkText(...valueLinkHost.querySelectorAll('.ide-code-ref')).includes('(( button-handler ))') &&
+    valueLinkHost.textContent === valueLinkCode,
+    JSON.stringify(linkText(...valueLinkHost.querySelectorAll('.ide-code-ref'))));
 
   const macroLinkCode = join(
     '! as ast',
@@ -1352,8 +1546,8 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     // в памяти, панель результата обязана наполниться без ожидания сети.
     const modulesBeforeSwitch = converterModules();
     const tsdItem = [...doc.querySelectorAll('.file-item')]
-      .find(node => node.textContent.includes('Форма ТСД'));
-    check('флейворы: в сайдбаре есть «Форма ТСД»', !!tsdItem);
+      .find(node => node.textContent.includes('flex-forms'));
+    check('флейворы: в сайдбаре есть «flex-forms»', !!tsdItem);
 
     let tsdPane = null;
     if (tsdItem) {
@@ -1364,7 +1558,7 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
       }
     }
 
-    check('флейворы: «Форма ТСД» отрисовалась в панели результата', !!tsdPane,
+    check('флейворы: «flex-forms» отрисовалась в панели результата', !!tsdPane,
       tsdPane ? '' : doc.getElementById('render-pane')?.innerHTML.slice(0, 120) || 'нет панели');
     check('флейворы: переключение не грузит модули из сети',
       converterModules() === modulesBeforeSwitch,
@@ -3325,6 +3519,57 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     Object.isFrozen((importedForm.children || [])[0]),
     importedForm ? String(Object.isFrozen(importedForm)) : 'нет объекта');
 
+  const englishImported = buildWithImport(join(
+    '! as ast',
+    '! import форма from tsd-form'
+  ), { 'tsd-form': TSD_SOURCE });
+  const englishForm = child(englishImported.ast, 'форма');
+  check('L-1: английская форма ! import <объект> from <файл>',
+    !!englishForm && child(englishForm, 'заголовок-формы')?.value === 'Импортированная',
+    JSON.stringify(plain(englishImported.ast)));
+
+  const cssFileSource = join('.css-default-form', '`css', 'h1 { color: red; }', '`');
+  const allImported = buildWithImport(join(
+    '! as html',
+    '! import css-default-styles',
+    'html',
+    '  style = (( css-default-form ))'
+  ), { 'css-default-styles': cssFileSource });
+  const allImportedStyle = child(child(allImported.ast, 'html'), 'style');
+  check('L-1: ! import <файл> импортирует объекты и питает подстановку',
+    !!allImportedStyle && allImportedStyle.value === 'h1 { color: red; }' &&
+    !child(allImported.ast, 'css-default-form') &&
+    (allImported.parser.lastDiagnostics || []).length === 0,
+    JSON.stringify({ style: allImportedStyle?.value,
+      diagnostics: allImported.parser.lastDiagnostics }));
+
+  const importHighlightLexer = new YarbpLexer();
+  importHighlightLexer.setInitialState(join(
+    '! as html',
+    '! import css-default-styles',
+    'html',
+    '  style = (( css-default-form ))'
+  ));
+  importHighlightLexer.tokenize();
+  const importHighlightParser = new YarbpParser(importHighlightLexer);
+  importHighlightParser.setImportResolver(
+    key => ({ ok: true, id: key, name: key, content: cssFileSource }), () => 0);
+  importHighlightParser.getAST();
+  const importHighlightHost = document.createElement('div');
+  importHighlightHost.innerHTML = new YarbpHighlighter(
+    importHighlightLexer.text,
+    importHighlightLexer.tokens,
+    { importedNames: importHighlightParser.lastImportNames }
+  ).highlight();
+  check('L-1: ссылка на успешно импортированный ключ подсвечена как рабочая',
+    (importHighlightParser.lastImportNames || []).includes('css-default-form') &&
+    linkText(...importHighlightHost.querySelectorAll('.ide-code-ref'))
+      .includes('(( css-default-form ))'),
+    JSON.stringify({
+      imported: importHighlightParser.lastImportNames,
+      refs: linkText(...importHighlightHost.querySelectorAll('.ide-code-ref'))
+    }));
+
   const quoted = buildWithImport(join(
     '! as ast',
     '! импорт форма из "Форма ТСД"'
@@ -3444,90 +3689,6 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
   check('L-1: объект вставлен в позицию директивы',
     afterKeys.indexOf('первый') < afterKeys.indexOf('форма'),
     JSON.stringify(afterKeys));
-
-  /* ------------------------------------------------------------------ */
-  /* Предопределённый пример UI-формы: стартовый файл и папка «Примеры»  */
-  /* ------------------------------------------------------------------ */
-  const exampleData = new FileManager('yarbp_features_examples')._getDefaultData();
-  const formExample = exampleData.files.find(file => file.slug === 'ui-order-form');
-  check('UI: пример формы есть в «Примерах»',
-    !!formExample && !!formExample.isBuiltin,
-    formExample ? formExample.name : 'нет примера');
-  check('UI: пример формы открывается сразу',
-    !!formExample && exampleData.activeFileId === formExample.id,
-    String(exampleData.activeFileId));
-
-  const exampleManager = new FileManager('yarbp_features_examples_link');
-  const linkedExample = exampleManager._findBuiltinByKey('ui-order-form');
-  check('UI: ссылка «?example=ui-order-form» ведёт на пример',
-    !!linkedExample && linkedExample.id === 'builtin-10',
-    linkedExample ? linkedExample.id : 'пример не найден по slug');
-
-  const exampleGenerator = new UIGenerator(false);
-  let exampleIr = null;
-  let exampleHtml = '';
-  let exampleError = '';
-  try {
-    const exampleParsed = build(formExample ? formExample.content : '');
-    exampleIr = exampleGenerator.convert(exampleParsed.ast);
-    exampleHtml = exampleGenerator.generateHTML(exampleParsed.ast);
-  } catch (error) {
-    exampleError = String(error && error.stack || error);
-  }
-
-  const exampleDiagnostics = exampleIr ? exampleIr.diagnostics : [];
-  check('UI: пример формы разбирается без замечаний',
-    !!exampleIr && exampleDiagnostics.length === 0,
-    exampleError || exampleDiagnostics
-      .map(item => item.code + ': ' + item.text).join('; '));
-
-  check('UI: в примере нет .код — разметка остаётся чистой', 
-    !!exampleIr && exampleIr.handlers.length === 0 &&
-    !exampleHtml.includes('data-handler='),
-    exampleIr ? String(exampleIr.handlers.length) : 'нет IR');
-
-  const exampleHost = document.createElement('div');
-  exampleHost.innerHTML = exampleHtml;
-  document.body.appendChild(exampleHost);
-  const exampleRuntime = new UIRuntime(exampleHost);
-  exampleRuntime.mount();
-
-  const exampleCards = exampleHost.querySelectorAll('.fieldset-card');
-  const examplePlateRows = exampleHost.querySelectorAll('.order-card .info-row');
-  const exampleTotal = exampleHost.querySelectorAll('.order-card .total-row');
-  const exampleListItems = exampleHost.querySelectorAll('.items-list .list-item');
-  const exampleViews = exampleHost.querySelectorAll('.list-view, .form-view');
-  const exampleSubmit = exampleHost.querySelector('button[type="submit"]');
-
-  check('UI: в примере пять карточек и две плашки', 
-    exampleCards.length === 5 && exampleHost.querySelectorAll('.order-card').length === 2 &&
-    examplePlateRows.length === 7,
-    'cards=' + exampleCards.length + ', rows=' + examplePlateRows.length);
-  check('UI: строка «Статус» в примере — итоговая', 
-    exampleTotal.length === 1 && exampleTotal[0].textContent.includes('Заполняется'),
-    String(exampleTotal.length));
-  check('UI: в примере шесть строк списков', 
-    exampleListItems.length === 6, String(exampleListItems.length));
-  check('UI: в примере три пары представлений', 
-    exampleHost.querySelectorAll('.list-view').length === 3 &&
-    exampleHost.querySelectorAll('.form-view').length === 3 &&
-    exampleViews.length === 6,
-    String(exampleViews.length));
-  check('UI: в примере кнопка отправки', 
-    !!exampleSubmit && exampleSubmit.textContent.includes('Отправить отчёт о выработке'),
-    exampleSubmit ? exampleSubmit.textContent.trim() : 'нет кнопки');
-  check('UI: в примере очистка штрихкода и постфикс в подписи', 
-    exampleHost.querySelectorAll('[data-clear]').length === 1 &&
-    Array.from(exampleHost.querySelectorAll('.input-group label'))
-      .some(node => node.textContent.includes('(шт.)')),
-    'clears=' + exampleHost.querySelectorAll('[data-clear]').length);
-  check('UI: переключатель показывает условный блок', 
-    exampleHost.querySelectorAll('.dynamic-block.is-visible').length === 1 &&
-    exampleHost.querySelectorAll('.dynamic-block').length === 3,
-    'visible=' + exampleHost.querySelectorAll('.dynamic-block.is-visible').length);
-
-  exampleRuntime.destroy();
-  exampleHost.remove();
 
   /* ------------------------------------------------------------------ */
   /* 16. Ctrl+/: маркеры комментариев выравниваются по левому отступу    */

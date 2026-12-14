@@ -56,7 +56,7 @@ async function waitFor(probe, timeoutMs = 8000) {
   return null;
 }
 
-/** Разметка примера «Форма ТСД» → IR (тот же путь, что кнопка «JSON»). */
+/** Разметка примера «flex-forms» → IR (тот же путь, что кнопка «JSON»). */
 function exampleIR() {
   const example = new FileManager().data.files.find(file => file.id === 'builtin-9');
   const lexer = new YarbpLexer();

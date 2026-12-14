@@ -158,10 +158,12 @@ function createResizer(config) {
   const onMouseUp = () => {
     if (isResizing) {
       isResizing = false;
+      document.body.classList.remove('is-resizing');
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onMouseUp);
 
       const finalSize = getElementSize();
       const parentSize = getContainerSize();
@@ -179,11 +181,18 @@ function createResizer(config) {
     startPos = getClientPos(e);
     startSize = getElementSize();
 
+    // Пока тянем разделитель, iframe предпросмотра (HTML-страница, форма ТСД)
+    // не должен забирать mousemove/mouseup: иначе mouseup не доходит до
+    // document, и ресайзер «залипает». Класс снимает с iframe pointer-events
+    // на время перетаскивания (см. editor.css).
+    document.body.classList.add('is-resizing');
     document.body.style.userSelect = 'none';
     document.body.style.cursor = direction === 'horizontal' ? 'col-resize' : 'row-resize';
 
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mouseup', onMouseUp);
+    // Страховка: отпускание мыши вне окна или потеря фокуса.
+    window.addEventListener('blur', onMouseUp);
   };
 
   const loadSavedSize = () => {
@@ -677,6 +686,7 @@ function updateViews() {
 
   YarbpAppGlobals.highlighter.code = code;
   YarbpAppGlobals.highlighter.tokens = YarbpAppGlobals.lexer.tokens;
+  YarbpAppGlobals.highlighter.importedNames = YarbpAppGlobals.parser.lastImportNames || [];
   highlightDiv.innerHTML = YarbpAppGlobals.highlighter.highlight();
 
   // Рамки директив: соседние строки получают одну общую рамку.

@@ -12,7 +12,7 @@ python tests/run_all.py --list
 python tests/run_all.py --json report.json --junit report.xml
 ```
 
-`run_all.py` — 12 наборов. Раннеры самостоятельные; `--` передаёт аргументы
+`run_all.py` — 13 наборов. Раннеры самостоятельные; `--` передаёт аргументы
 выбранному набору. Общая обвязка браузерных проверок — `tests/_harness.py`.
 BPMN проверяется отдельно: `tests/bpmn_golden.py` — побуквенная сверка XML
 на шести кейсах из `notes/cases/bpmn-golden` (в `run_all.py` не входит).
@@ -24,12 +24,13 @@ BPMN проверяется отдельно: `tests/bpmn_golden.py` — поб�
 | `security/` | экранирование, CSP, изоляция предпросмотра |
 | `files/` | `localStorage`, экспорт/импорт, сохранность файлов |
 | `features/` | подстановки, код-блоки, значение с новой строки, UI-рантайм |
+| `html/` | HTML-конвертер: XML-наследование, двуязычный словарь, подсказки, пример «HTML» (форма входа), ресайзер |
 | `autocomplete/` | сценарии контекстных подсказок; побуквенный ввод BPMN и тяжёлый рендер по тикеру |
 | `flexforms/` | ИР формы ТСД, браузерный дым, авторизация, старый синтаксис |
 | `openapi2yarbp/` | импорт OpenAPI → разметка |
 | `schema2yarbp/` | импорт JSON Schema → разметка |
 | `structure/` | контракт каталогов конвертеров, запрет старых путей |
-| `ui-parity/` | UI-форма против эталона `notes/design/target.html` |
+| `ui-parity/` | UI-форма (фикстура `example.yarbp`) против эталона `notes/design/target.html` |
 | `perf/` | startup и пайплайн `updateViews`, baseline и порог регрессии |
 
 Побуквенная сверка BPMN — `bpmn_golden.py`: рендер XML и сравнение с эталоном

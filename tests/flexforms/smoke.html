@@ -27,7 +27,7 @@
 
 <script type="module">
 /* Дымовой тест флейвора «форма-ТСД»: реальные модули редактора, разметка —
-   предопределённый пример «Форма ТСД» из «Примеров», настоящий рендерер.
+   предопределённый пример «flex-forms» из «Примеров», настоящий рендерер.
    Результат печатается в #result, по нему и по <title> run_tests.py понимает,
    прошёл тест или нет. В #ir лежит IR, собранный из текста примера, — его
    run_tests.py сравнивает с builtin-ir.json побайтово. */
@@ -40,7 +40,7 @@ import { flexFormsSuggestions } from '../../src/js/converters/flexforms/suggesti
 import { FileManager } from '../../src/js/modules/FileManager.js';
 import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
 
-/* Разметка берётся из самого редактора — предопределённый пример «Форма ТСД»
+/* Разметка берётся из самого редактора — предопределённый пример «flex-forms»
    (FileManager, id = builtin-9). Так дым проверяет не копию разметки, а тот
    самый текст, который пользователь видит в папке «Примеры». */
 const EXAMPLE_ID = 'builtin-9';
@@ -63,7 +63,7 @@ let themeChosen = null;
 
 try {
   /* 0. Пример из «Примеров» — тот самый текст, что видит пользователь. */
-  expect('пример «Форма ТСД» найден в «Примерах» (' + EXAMPLE_ID + ')', !!exampleFile);
+  expect('пример «flex-forms» найден в «Примерах» (' + EXAMPLE_ID + ')', !!exampleFile);
 
   /* 1. Регистрация флейвора: normalizeFlavorName снимает «-» и пробелы. */
   for (const [directive, normalized] of [['как форма-тсд', 'форматсд'],

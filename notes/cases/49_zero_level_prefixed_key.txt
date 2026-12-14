@@ -1,0 +1,9 @@
+! as lexer
+html
+  body
+    div
+      a = текст
+.css
+`css
+h1 { color: red; }
+`

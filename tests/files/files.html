@@ -654,24 +654,24 @@
   const importManager = makeManager('yarbp_files_test_import');
   const importable = importManager.listImportableFiles();
 
-  check('L-1: список файлов для импорта содержит «Форма ТСД»',
-    importable.some(file => file.id === 'builtin-9' && file.name === 'Форма ТСД'),
+  check('L-1: список файлов для импорта содержит «flex-forms»',
+    importable.some(file => file.id === 'builtin-9' && file.name === 'flex-forms'),
     JSON.stringify(importable.slice(0, 4)));
 
   const bySlug = importManager.resolveImport('tsd-form');
   check('L-1: файл находится по slug',
-    bySlug.ok === true && bySlug.name === 'Форма ТСД' &&
+    bySlug.ok === true && bySlug.name === 'flex-forms' &&
     bySlug.content.includes('! как форма-тсд'),
     JSON.stringify({ ok: bySlug.ok, name: bySlug.name }));
 
-  const byName = importManager.resolveImport('Форма ТСД');
-  check('L-1: файл находится по имени с пробелами',
+  const byName = importManager.resolveImport('flex-forms');
+  check('L-1: файл находится по имени',
     byName.ok === true && byName.id === 'builtin-9',
     JSON.stringify({ ok: byName.ok, id: byName.id }));
 
   const byId = importManager.resolveImport('builtin-9');
   check('L-1: файл находится по id',
-    byId.ok === true && byId.name === 'Форма ТСД',
+    byId.ok === true && byId.name === 'flex-forms',
     JSON.stringify({ ok: byId.ok, name: byId.name }));
 
   const userManager = makeManager('yarbp_files_test_import_user', [
@@ -687,7 +687,7 @@
   const missingFile = importManager.resolveImport('Нет такого');
   check('L-1: неизвестный файл даёт кандидатов',
     missingFile.ok === false && missingFile.reason === 'missing' &&
-    missingFile.candidates.includes('Форма ТСД'),
+    missingFile.candidates.includes('flex-forms'),
     JSON.stringify(missingFile));
 
   const duplicateManager = makeManager('yarbp_files_test_import_dup', [
@@ -718,7 +718,7 @@
   const importAst = importParser.getAST();
   const importedForm = (importAst.children || []).find(node => node.key === 'форма');
   check('L-1: парсер импортирует объект через FileManager',
-    !!importedForm && importedForm.origin?.fileName === 'Форма ТСД' &&
+    !!importedForm && importedForm.origin?.fileName === 'flex-forms' &&
     (importedForm.children || []).some(child => child.key === 'заголовок-формы'),
     importedForm ? JSON.stringify(importedForm.origin) : 'нет формы');
 
