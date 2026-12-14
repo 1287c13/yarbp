@@ -81,7 +81,13 @@
 панели «HTML». Устройство —
 [`src/js/converters/html/README.md`](src/js/converters/html/README.md).
 Богатый пример бизнес-задачи — встроенный файл «HTML»
-(`?example=html-login`).
+(`?example=html-login`). Второй пример — «1C form» (`?example=1c-form`):
+та же HTML-разметка, оформленная под 1С:Предприятие 8.3 («Такси»). CSS
+вынесен в отдельную библиотеку `css-1c-form` (`! import css-1c-form`) и
+подключается ссылкой `стили = (( css-1c-form ))`; правила `.form-1c`
+повторяют элементы `fpml-editor/elements/UI/*1c.js` — кнопки с жёлтым
+градиентом, поля 23px, флажки с зелёной отметкой, таблица с градиентной
+шапкой.
 
 ## XPM
 

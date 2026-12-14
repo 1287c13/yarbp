@@ -326,6 +326,85 @@
 
 
   /* ------------------------------------------------------------------ */
+  /* 6b. Встроенный пример «1C form» и CSS-библиотека css-1c-form        */
+  /* ------------------------------------------------------------------ */
+  const oneCForm = defaultData.files.find(file => file.slug === '1c-form');
+  const oneCCss = defaultData.files.find(file => file.slug === 'css-1c-form');
+
+  check('1C form: встроенный файл на месте', !!oneCForm && !!oneCForm.isBuiltin &&
+    oneCForm.name === '1C form' && oneCForm.id === 'builtin-13',
+    oneCForm ? oneCForm.name : 'нет примера');
+  check('1C form: CSS-библиотека отдельным файлом', !!oneCCss && !!oneCCss.isBuiltin &&
+    oneCCss.name === 'css-1c-form' && oneCCss.id === 'builtin-14' &&
+    oneCCss.content.includes('.css-1c-form') &&
+    oneCCss.content.includes('#fee832') &&
+    oneCCss.content.includes('#009646'),
+    oneCCss ? oneCCss.name : 'нет библиотеки');
+  check('1C form: CSS подключён импортом, а не копией',
+    !!oneCForm &&
+    oneCForm.content.includes('! import css-1c-form') &&
+    oneCForm.content.includes('стили = (( css-1c-form ))') &&
+    !oneCForm.content.includes('.form-1c {'),
+    oneCForm ? oneCForm.content.slice(0, 80) : 'нет примера');
+
+  if (oneCForm) {
+    const sample = build(oneCForm.content,
+      key => manager.resolveImport(key), () => manager.revision);
+    const unparsed = sample.lexer.tokens.filter(token => token.type === 'UNPARSED');
+    check('1C form: лексер не оставил неразобранных токенов', unparsed.length === 0,
+      JSON.stringify(unparsed.slice(0, 3)));
+    check('1C form: нет диагностик разбора',
+      (sample.parser.lastDiagnostics || []).length === 0,
+      JSON.stringify((sample.parser.lastDiagnostics || []).slice(0, 3)));
+
+    const converter = new YarbpHTMLConverter(sample.ast);
+    const oneCPage = converter.convert();
+    const oneCDoc = new DOMParser().parseFromString(oneCPage, 'text/html');
+
+    check('1C form: стили попали в head и не остались ссылкой',
+      oneCPage.includes('<style>') &&
+      oneCPage.includes('background: linear-gradient(180deg, #fee832 0%, #f9da04 100%)') &&
+      !oneCPage.includes('(( css-1c-form ))'),
+      oneCPage.match(/<style>[\s\S]{0,120}/)?.[0] || 'нет style');
+    check('1C form: оболочка 1С — рабочий стол и панель формы',
+      !!oneCDoc.querySelector('body.desktop-1c > form.form-1c') &&
+      !!oneCDoc.querySelector('.form-1c .toolbar') &&
+      !!oneCDoc.querySelector('.form-1c .form-title'),
+      oneCPage.slice(0, 120));
+    check('1C form: шесть полей в сетке',
+      oneCDoc.querySelectorAll('.form-1c .fields .field').length === 6,
+      String(oneCDoc.querySelectorAll('.form-1c .fields .field').length));
+    check('1C form: типы полей — дата, флажок, список выбора',
+      !!oneCDoc.querySelector('#dated[type="date"]') &&
+      !!oneCDoc.querySelector('#vat[type="checkbox"]') &&
+      !!oneCDoc.querySelector('select#organization') &&
+      oneCDoc.querySelectorAll('select#organization option').length === 3,
+      String(oneCDoc.querySelectorAll('select option').length));
+    check('1C form: таблица товаров из трёх строк',
+      oneCDoc.querySelectorAll('.form-1c table tbody tr').length === 3 &&
+      oneCDoc.querySelectorAll('.form-1c table thead th').length === 5,
+      String(oneCDoc.querySelectorAll('.form-1c table tbody tr').length));
+    check('1C form: акцентная кнопка и кнопка с меню',
+      !!oneCDoc.querySelector('button.accent') &&
+      !!oneCDoc.querySelector('button.with-arrow') &&
+      oneCDoc.querySelectorAll('.form-1c button').length === 6,
+      String(oneCDoc.querySelectorAll('.form-1c button').length));
+    check('1C form: ни одна кнопка не отправляет форму',
+      !oneCDoc.querySelector('button[type="submit"]') &&
+      !oneCDoc.querySelector('button:not([type])'));
+    check('1C form: обработчик кнопки подставлен в onclick',
+      oneCPage.includes('onclick="document.getElementById(&apos;status&apos;)'),
+      oneCPage.match(/<button[^>]*onclick[^>]*>/)?.[0] || 'нет onclick');
+    check('1C form: нет протёкших ключей обработчика',
+      !oneCPage.includes('обработчик-проведения') &&
+      !oneCPage.includes('(( '),
+      oneCPage.slice(-160));
+    check('1C form: без предупреждений конвертера', converter.warnings.length === 0,
+      JSON.stringify(converter.warnings.slice(0, 3)));
+  }
+
+
+  /* ------------------------------------------------------------------ */
   /* 7. Ленивый рендерер: контейнер, iframe хоста, кнопка выгрузки      */
   /* ------------------------------------------------------------------ */
   async function checkRenderer() {
