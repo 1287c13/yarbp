@@ -2,7 +2,7 @@ import { isRuleEnabled, normalizeFlavorName } from './meta.js';
 import { intersectsRange, protectedRanges } from './text.js';
 
 const FLAVOR_RE = /^\s*(?:as|как)(?=[\s\-_]|$)\s*(.+)$/i;
-const LANGUAGE_DIRECTIVE_RE = /^\s*(?:разбор-сахара|импорт|import|отключить[\s-]+идентификаторы|disable[\s-]+ids)(?=\s|$)/i;
+const LANGUAGE_DIRECTIVE_RE = /^\s*(?:разбор-сахара|sugar-parsing|импорт|import|отключить[\s-]+идентификаторы|disable[\s-]+ids)(?=\s|$)/i;
 
 // Дубли ключей — проблема только там, где объект становится JSON-объектом.
 // В AST и XML повторяющиеся имена — норма (несколько одноимённых элементов).

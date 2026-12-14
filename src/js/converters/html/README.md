@@ -107,4 +107,6 @@ python tests/run_all.py --suite structure
 входа с CSS из палитры предпросмотра UI-форм. CSS вынесен в отдельный пример
 `css-default-styles` (`! import css-default-styles`) и подставляется в `style`
 ссылкой `(( css-default-form ))`; JS подставляется ссылкой
-`(( button-handler ))` из код-блока.
+`(( button-handler ))` из код-блока. Поля формы описаны макросом `@field`:
+`! sugar-parsing(div) id, name, type` разбирает `div(field) = login, Логин, text`
+в аргументы макроса, а `..` даёт массив одинаковых `div`.

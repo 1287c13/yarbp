@@ -1142,15 +1142,15 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
   check('макрос: объявление @имя-макроса покрашено',
     linkText(...macroLinkHost.querySelectorAll('.ide-code-macro'))[0] === '@макро',
     macroLinkHost.innerHTML.slice(0, 160));
-  check('макрос: места подстановки в теле не красятся',
-    macroLinkHost.querySelectorAll('.ide-code-ref').length === 0 &&
-    macroLinkHost.querySelectorAll('.ide-code-macro-param').length === 0,
+  check('макрос: места подстановки в теле подсвечены',
+    linkText(...macroLinkHost.querySelectorAll('.ide-code-ref')).join(' ') ===
+      '(( имя )) (( первый )) (( лишний ))',
     JSON.stringify(linkText(...macroLinkHost.querySelectorAll('.ide-code-ref'))));
   check('макрос: текст подсветки не изменился',
     macroLinkHost.textContent === macroLinkCode);
 
-  /* Ссылка внутри тела макроса не красится, даже если ключ верхнего уровня с
-     таким именем есть; та же ссылка вне макроса — красится вместе с ключом. */
+  /* Ссылка внутри тела макроса красится как вызов параметра; ссылка вне
+     макроса красится вместе с ключом-источником. */
   const macroSourceCode = join(
     '! as ast',
     ':конфиг',
@@ -1161,8 +1161,9 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     '  .настройки (( конфиг ))'
   );
   const macroSourceHost = highlightedHost(macroSourceCode);
-  check('макрос: подстановка внутри тела не красится даже с найденным ключом',
-    linkText(...macroSourceHost.querySelectorAll('.ide-code-ref')).join(' ') === '(( конфиг ))',
+  check('макрос: подстановки внутри тела подсвечены',
+    linkText(...macroSourceHost.querySelectorAll('.ide-code-ref')).join(' ') ===
+      '(( конфиг )) (( конфиг )) (( конфиг ))',
     JSON.stringify(linkText(...macroSourceHost.querySelectorAll('.ide-code-ref'))));
   check('ссылки: ключ, подставленный вне макроса, покрашен',
     linkText(...macroSourceHost.querySelectorAll('.ide-code-ref-source')).join(' ') === 'конфиг',
@@ -3302,6 +3303,39 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     child(pathConflictNode, 'лэйбл')?.value === 'Явно' &&
     pathConflict.parser.lastDiagnostics.some(item => /уже задано явно/.test(item.message)),
     pathConflictNode ? JSON.stringify(plain(pathConflictNode)) : 'нет узла');
+
+  const macroFieldSource = (directive) => join(
+    '! as ast',
+    directive,
+    '',
+    '@field',
+    '  label = (( name )): .for (( name ))',
+    '  input#((name)) .type (( type ))',
+    '',
+    'div(field) = login, Логин, text'
+  );
+  const sugarRuMacro = build(macroFieldSource('! разбор-сахара(div) id, name, type'));
+  const sugarEnMacro = build(macroFieldSource('! sugar-parsing(div) id, name, type'));
+  const ruMacroDiv = child(sugarRuMacro.ast, 'div');
+  const enMacroDiv = child(sugarEnMacro.ast, 'div');
+
+  check('L-2: sugar-parsing — английский аналог разбор-сахара',
+    !!enMacroDiv &&
+    child(child(enMacroDiv, 'label'), 'for')?.value === 'Логин' &&
+    child(enMacroDiv, 'label')?.value === 'Логин:' &&
+    child(child(enMacroDiv, 'input'), 'type')?.value === 'text' &&
+    child(enMacroDiv, 'id')?.value === 'login',
+    enMacroDiv ? JSON.stringify(plain(enMacroDiv)) : 'нет узла');
+  check('L-2: sugar-parsing строит тот же AST, что и русская директива',
+    !!enMacroDiv && !!ruMacroDiv &&
+    JSON.stringify(plain(enMacroDiv)) === JSON.stringify(plain(ruMacroDiv)),
+    ruMacroDiv && enMacroDiv
+      ? JSON.stringify(plain(ruMacroDiv)) + ' != ' + JSON.stringify(plain(enMacroDiv))
+      : 'нет узла');
+  check('L-2: макрос подставляет id узла из параметра',
+    child(enMacroDiv, 'input')?.id === 'Логин' &&
+    !JSON.stringify(plain(enMacroDiv)).includes('(('),
+    child(enMacroDiv, 'input') ? JSON.stringify(plain(enMacroDiv, 'input')) : 'нет input');
 
   const sugarDuplicate = build(join(
     '! as ast',

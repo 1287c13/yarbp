@@ -264,6 +264,11 @@
   check('пример: ссылки в value (style/onclick)', !!example &&
     example.content.includes('style = (( css-default-form ))') &&
     example.content.includes('.onclick (( button-handler ))'));
+  check('пример: sugar-parsing и макрос @field', !!example &&
+    example.content.includes('! sugar-parsing(div) id, name, type') &&
+    example.content.includes('@field') &&
+    example.content.includes('input#((id)) .type (( type ))') &&
+    example.content.includes('div(field) = login, Логин,  text'));
   const cssExample = defaultData.files.find(file => file.slug === 'css-default-styles');
   check('пример: css-default-styles на месте', !!cssExample && cssExample.isBuiltin &&
     cssExample.name === 'css-default-styles' && cssExample.id === 'builtin-12' &&
@@ -299,13 +304,13 @@
     check('пример: onclick содержит alert', examplePage.includes(
       'onclick="alert(&apos;im pressed!&apos;);"'),
       examplePage.match(/<button[^>]*>/)?.[0] || 'нет button');
-    check('пример: поля username/password и 3 input',
-      examplePage.includes('id="username"') &&
-      examplePage.includes('id="password"') &&
+    check('пример: поля login/pass из sugar-parsing и 3 input',
+      examplePage.includes('id="login"') &&
+      examplePage.includes('id="pass"') &&
       exampleDoc.querySelectorAll('input').length === 3,
       String(exampleDoc.querySelectorAll('input').length));
     check('пример: label for и подписи полей',
-      examplePage.includes('for="username"') && examplePage.includes('for="password"') &&
+      examplePage.includes('for="login"') && examplePage.includes('for="pass"') &&
       examplePage.includes('Логин:') && examplePage.includes('Пароль:'));
     check('пример: кнопка submit', examplePage.includes(
       '<button type="submit"'),
@@ -318,7 +323,10 @@
       !examplePage.includes('css="') &&
       !examplePage.includes('.css') &&
       !examplePage.includes('.button-handler') &&
-      !examplePage.includes('(( button-handler ))'),
+      !examplePage.includes('(( button-handler ))') &&
+      !examplePage.includes('(( id ))') &&
+      !examplePage.includes('(( name ))') &&
+      !examplePage.includes('(( type ))'),
       examplePage.slice(0, 200));
     check('пример: без предупреждений конвертера', converter.warnings.length === 0,
       JSON.stringify(converter.warnings.slice(0, 3)));

@@ -146,7 +146,8 @@ export function collectLinkRanges(tokens, sourceText, importedNames = []) {
     addSource(token);
   }
 
-  // Вхождения `(( … ))`: значения — единственное место, где работает подстановка.
+  // Вхождения `(( … ))` в значениях: вне макроса — только при найденном
+  // источнике, внутри тела макроса — это вызовы параметров, подсвечиваем всегда.
   const references = [];
 
   for (let index = 0; index < tokens.length; index++) {
@@ -155,11 +156,16 @@ export function collectLinkRanges(tokens, sourceText, importedNames = []) {
 
     const text = sourceText.slice(token.start, token.end);
     if (!text.includes('((')) continue;
-    if (enclosingMacroName(frameOf[index], definitions)) continue;
+    const inMacro = Boolean(enclosingMacroName(frameOf[index], definitions));
 
     for (const match of text.matchAll(PLACEHOLDER)) {
       const start = token.start + match.index;
-      references.push({ name: match[1], start, end: start + match[0].length });
+      references.push({
+        name: match[1],
+        start,
+        end: start + match[0].length,
+        inMacro
+      });
     }
   }
 
@@ -225,7 +231,8 @@ function buildRanges(references, sources, declarations, calls = [], ids = [], im
     const source = sources.get(reference.name);
     // Успешно импортированный ключ живёт в другом файле: его диапазона-источника
     // в этом тексте нет, но ссылка `(( имя ))` всё равно красится как рабочая.
-    if (!source && !imported.has(reference.name)) continue;
+    // В теле макроса `(( имя ))` — вызов параметра, красится без источника.
+    if (!source && !imported.has(reference.name) && !reference.inMacro) continue;
 
     ranges.push({
       start: reference.start,
@@ -233,7 +240,7 @@ function buildRanges(references, sources, declarations, calls = [], ids = [], im
       className: LinkCSSClasses.REFERENCE
     });
 
-    if (source && !source.marked) {
+    if (source && !reference.inMacro && !source.marked) {
       source.marked = true;
       ranges.push({
         start: source.start,

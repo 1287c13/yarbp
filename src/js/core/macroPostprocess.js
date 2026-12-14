@@ -293,6 +293,18 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
       return param;
     };
 
+    // Плейсхолдеры в ключе/id узла тела макроса: `input#((name))`.
+    const substituteKeyFields = (sourceNode, targetNode) => {
+      for (const field of ['key', 'id']) {
+        const value = sourceNode[field];
+        if (typeof value !== 'string' || !value.includes('((')) continue;
+        const replaced = replaceInString(value, params, consumed);
+        if (replaced === value) continue;
+        if (field === 'id' && !replaced) delete targetNode.id;
+        else targetNode[field] = replaced;
+      }
+    };
+
     while (stack.length) {
       const { node, parent, index, isProcessed } = stack.pop();
       if (!node || node.nodeType !== 'MEANING') continue;
@@ -328,6 +340,7 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
             && !isPurePlaceholder(node.value) && node.value.includes('((')) {
           newNode.value = replaceInString(newNode.value, params, consumed);
         }
+        substituteKeyFields(node, newNode);
         if (node.children && Array.isArray(node.children)) {
           const newChildren = [];
           for (let i = 0; i < node.children.length; i++) {
@@ -392,13 +405,21 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
         }
       } else {
         let result = node;
+        let changed = false;
         if (node.valueType !== 'CODE' && typeof node.value === 'string'
             && node.value.includes('((')) {
           const newValue = replaceInString(node.value, params, consumed);
           if (newValue !== node.value) {
             result = clone(node);
             result.value = newValue;
+            changed = true;
           }
+        }
+        const idHasKey = ['key', 'id'].some(field =>
+          typeof node[field] === 'string' && node[field].includes('(('));
+        if (idHasKey) {
+          if (!changed) result = clone(node);
+          substituteKeyFields(node, result);
         }
         resultMap.set(node, result);
       }

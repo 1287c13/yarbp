@@ -3,8 +3,8 @@
 const MEANING = 'MEANING';
 const OBJECT = 'OBJECT';
 
-const SUGAR_RE = /^\s*разбор-сахара\s*\(\s*([^\s()]*)\s*\)\s*([\s\S]*)$/iu;
-const SUGAR_GLOBAL_RE = /^\s*разбор-сахара(?=\s|$)\s*([\s\S]+)$/iu;
+const SUGAR_RE = /^\s*(?:разбор-сахара|sugar-parsing)\s*\(\s*([^\s()]*)\s*\)\s*([\s\S]*)$/iu;
+const SUGAR_GLOBAL_RE = /^\s*(?:разбор-сахара|sugar-parsing)(?=\s|$)\s*([\s\S]+)$/iu;
 const IDS_OFF_RE = /^\s*(?:отключить[\s-]+идентификаторы|disable[\s-]+ids)\s*$/iu;
 const NAME_RE = /^[\p{L}\p{N}_-]+$/u;
 const PART_RE = /[\p{L}\p{N}_-]+|[^\s\p{L}\p{N}_-]+/gu;
@@ -188,6 +188,7 @@ export function applySugarTyping(ast, options = {}) {
     resolveType,
     resolveValue,
     diagnostics = [],
+    macroCallsOnly = false,
   } = options;
 
   if (!ast || typeof resolveType !== 'function' || typeof resolveValue !== 'function') {
@@ -245,7 +246,7 @@ export function applySugarTyping(ast, options = {}) {
   // Правило узла — последнее, под которое он попал. Поиск идёт по дереву
   // звеньев от имени узла вверх по предкам: `Map.get` на шаг, а шагов не
   // больше глубины ветки правил, поэтому большой документ не замедляется.
-  const matchSpec = (node, ancestors) => {
+  const matchSpec = (node, ancestors, keyOverride = null) => {
     let best = fallback;
     let bestOrder = -1;
 
@@ -256,7 +257,7 @@ export function applySugarTyping(ast, options = {}) {
       }
     };
 
-    const key = nodeKey(node);
+    const key = keyOverride !== null ? keyOverride : nodeKey(node);
     // `()` — сам документ: узел верхнего уровня без имени.
     if (!key && ancestors.length === 0) consider(rootRule);
 
@@ -314,17 +315,29 @@ export function applySugarTyping(ast, options = {}) {
   // `ancestors` — ключи предков от корня к родителю текущего узла. Стек один
   // на обход (push/pop), чтобы не аллоцировать цепочку на каждый узел.
   // `arrayItem` — узел лежит элементом массива (`..приемник f2 f3 f4`).
+  // Вызов макроса `тег(макрос)` до раскрытия: сахар по имени тега разбирает
+  // его shorthand-value в аргументы макроса (`id, name, type`).
+  const macroCallTagKey = (key) => {
+    const match = String(key ?? '').match(
+      /^(?:([\p{L}\p{N}_-]+)\(([\p{L}\p{N}_-]+)\)|\(([\p{L}\p{N}_-]+)\))$/u);
+    if (!match) return null;
+    return match[2] !== undefined ? match[1] : '';
+  };
+
   const ancestors = [];
   const visit = (node, arrayItem) => {
     if (!node || typeof node !== 'object' || synthetic.has(node)) return;
 
     if (node.nodeType === MEANING && isSugarNode(node)) {
-      const spec = matchSpec(node, ancestors);
-      // Значение элемента массива — ДАННЫЕ, а не подпись: общее правило
-      // `! разбор-сахара имя` его не разворачивает (иначе `..приемник f2`
-      // стало бы `{приемник: [{имя: 'f2'}]}`). Явное правило — путь, имя узла
-      // или `()` для самого документа — по-прежнему сильнее общего.
-      if (spec && !(arrayItem && spec === fallback)) applySpec(node, spec);
+      const macroTag = macroCallTagKey(node.key);
+      if (!macroCallsOnly || macroTag !== null) {
+        const spec = matchSpec(node, ancestors, macroTag);
+        // Значение элемента массива — ДАННЫЕ, а не подпись: общее правило
+        // `! разбор-сахара имя` его не разворачивает (иначе `..приемник f2`
+        // стало бы `{приемник: [{имя: 'f2'}]}`). Явное правило — путь, имя узла
+        // или `()` для самого документа — по-прежнему сильнее общего.
+        if (spec && !(arrayItem && spec === fallback)) applySpec(node, spec);
+      }
     }
 
     const children = node.children;

@@ -399,6 +399,17 @@ export class YarbpParser {
       });
     }
 
+    // Сахар для вызовов макросов — до раскрытия: `div(field) = a, b, c`
+    // раскладывается в аргументы макроса по правилу `(div)`.
+    applySugarTyping(result, {
+      tokens: this.lexer?.tokens || [],
+      sourceText: this.lexer?.text || '',
+      diagnostics,
+      macroCallsOnly: true,
+      resolveType: value => this.resolveType(value),
+      resolveValue: value => this.resolveValue(value),
+    });
+
     // Без макросов раскрывать нечего: `expandMacros` пересобирает дерево и клонирует каждый узел, а результат структурно…
     result = this.hasMacroSyntax()
       ? expandMacros(result, diagnostics, this.lexer?.text || '')
