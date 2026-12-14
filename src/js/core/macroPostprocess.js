@@ -299,7 +299,14 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
         const value = sourceNode[field];
         if (typeof value !== 'string' || !value.includes('((')) continue;
         const replaced = replaceInString(value, params, consumed);
-        if (replaced === value) continue;
+        if (replaced === value) {
+          // Параметр не передан: id-атрибут не выводим вовсе.
+          if (field === 'id' && isPurePlaceholder(value)) {
+            const name = getPlaceholderName(value);
+            if (!params.has(name)) delete targetNode.id;
+          }
+          continue;
+        }
         if (field === 'id' && !replaced) delete targetNode.id;
         else targetNode[field] = replaced;
       }
@@ -384,7 +391,8 @@ export function expandMacros(ast, diagnostics = [], sourceText = '') {
               continue;
             }
           }
-          resultMap.set(node, node);
+          // Параметр не передан (это не то же самое, что явная пустая строка):
+          // узел-значение/атрибут не выводим совсем.
           continue;
         }
         if (val.includes('((')) {

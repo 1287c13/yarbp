@@ -3337,6 +3337,119 @@ import { unionOutlines, framePath } from '../../src/js/classes/highlighters/Flav
     !JSON.stringify(plain(enMacroDiv)).includes('(('),
     child(enMacroDiv, 'input') ? JSON.stringify(plain(enMacroDiv, 'input')) : 'нет input');
 
+  const multiSugarSource = (directive) => join(
+    '! as ast',
+    directive,
+    'div = A, B',
+    'span = C, D',
+    'p = E, F'
+  );
+  const multiSugarRu = build(multiSugarSource('! разбор-сахара(div, span) id, name'));
+  const multiSugarEn = build(multiSugarSource('! sugar-parsing(div, span) id, name'));
+  const multiRuDiv = child(multiSugarRu.ast, 'div');
+  const multiEnDiv = child(multiSugarEn.ast, 'div');
+  const multiEnSpan = child(multiSugarEn.ast, 'span');
+  const multiEnP = child(multiSugarEn.ast, 'p');
+  check('L-2: sugar-parsing принимает несколько селекторов через запятую',
+    child(multiEnDiv, 'id')?.value === 'A' &&
+    child(multiEnDiv, 'name')?.value === 'B' &&
+    child(multiEnSpan, 'id')?.value === 'C' &&
+    child(multiEnSpan, 'name')?.value === 'D' &&
+    child(multiEnP, 'id') === undefined && child(multiEnP, 'name') === undefined &&
+    (multiSugarEn.parser.lastDiagnostics || []).length === 0,
+    JSON.stringify(plain(multiSugarEn.ast)));
+  check('L-2: список селекторов работает и в русской директиве',
+    child(multiRuDiv, 'id')?.value === 'A' &&
+    child(multiRuDiv, 'name')?.value === 'B' &&
+    child(child(multiSugarRu.ast, 'span'), 'id')?.value === 'C' &&
+    JSON.stringify(plain(multiSugarEn.ast)) === JSON.stringify(plain(multiSugarRu.ast)),
+    JSON.stringify(plain(multiSugarRu.ast)));
+
+  const macroParamSource = (values) => join(
+    '! as html',
+    '! sugar-parsing(div) id, name, type',
+    '',
+    '@field',
+    '  label = (( name )): .for (( id ))',
+    '  input#((id)) .type (( type ))',
+    '',
+    'div(field) = ' + values
+  );
+  const macroMissing = build(macroParamSource('login, Логин'));
+  const missingInput = child(child(macroMissing.ast, 'div'), 'input');
+  const missingPage = new YarbpHTMLConverter(macroMissing.ast).convert();
+  check('L-2: отсутствующий параметр сахара не становится атрибутом',
+    !!missingInput && !child(missingInput, 'type') &&
+    !missingPage.includes('type="(( type ))"') && !missingPage.includes(' type='),
+    missingPage.match(/<input[^>]*>/)?.[0] || missingPage.slice(0, 200));
+
+  const macroEmpty = build(macroParamSource('login, Логин, ""'));
+  const emptyType = child(child(child(macroEmpty.ast, 'div'), 'input'), 'type');
+  const emptyPage = new YarbpHTMLConverter(macroEmpty.ast).convert();
+  check('L-2: явная пустая строка остаётся атрибутом',
+    !!emptyType && emptyType.value === '' && emptyPage.includes('type=""'),
+    emptyPage.match(/<input[^>]*>/)?.[0] || emptyPage.slice(0, 200));
+
+  const macroNoId = build(join(
+    '! as html',
+    '! sugar-parsing(div) name, id, type',
+    '',
+    '@field',
+    '  label = (( name )): .for (( id ))',
+    '  input#((id)) .type (( type ))',
+    '',
+    'div(field) = Логин, , text'
+  ));
+  const noIdDiv = child(macroNoId.ast, 'div');
+  const noIdInput = child(noIdDiv, 'input');
+  check('L-2: отсутствующий id не выводится в разметке',
+    !!noIdInput && noIdInput.id === undefined &&
+    !new YarbpHTMLConverter(macroNoId.ast).convert().includes('(( id ))'),
+    noIdInput ? JSON.stringify(noIdInput) : 'нет input');
+
+  const fieldLabelMacro = build(join(
+    '! as html',
+    '! sugar-parsing(div, label) name, id, type',
+    '',
+    '@field',
+    '  label = (( name )): .for (( id ))',
+    '  input#((id)) .type (( type ))',
+    '',
+    '@checkbox',
+    '  input .type checkbox',
+    '  span = (( name ))',
+    '',
+    'div(field) = Логин, login, text',
+    'label(checkbox) = Запомнить меня'
+  ));
+  const fieldLabelPage = new YarbpHTMLConverter(fieldLabelMacro.ast).convert();
+  check('L-2: sugar-parsing(label) не переразбирает label из макроса',
+    fieldLabelPage.includes('<label for="login">Логин:</label>') &&
+    !fieldLabelPage.includes('name="Логин:"') &&
+    fieldLabelPage.includes('<span>Запомнить меня</span>'),
+    fieldLabelPage.match(/<label[^>]*>[\s\S]*?<\/label>/)?.[0] || fieldLabelPage.slice(0, 200));
+
+  const buttonValueMacro = build(join(
+    '! as html',
+    '! sugar-parsing(button) name, type, onclick',
+    '',
+    '@button = (( name ))',
+    '  .type (( type ))',
+    '  .onclick (( onclick ))',
+    '',
+    'button(button) = Войти, submit, (( button-handler ))',
+    '.button-handler',
+    '`js',
+    "alert('im pressed!');",
+    '`'
+  ));
+  const buttonValuePage = new YarbpHTMLConverter(buttonValueMacro.ast).convert();
+  check('L-2: значение макроса @button остаётся текстом кнопки',
+    buttonValuePage.includes('name="Войти"') === false &&
+    buttonValuePage.includes('onclick="alert(&apos;im pressed!&apos;);"') &&
+    buttonValuePage.includes('>Войти</button>'),
+    buttonValuePage.match(/<button[^>]*>[\s\S]*?<\/button>/)?.[0] || buttonValuePage.slice(0, 200));
+
   const sugarDuplicate = build(join(
     '! as ast',
     '! разбор-сахара(поле) имя',

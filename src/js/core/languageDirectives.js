@@ -3,7 +3,7 @@
 const MEANING = 'MEANING';
 const OBJECT = 'OBJECT';
 
-const SUGAR_RE = /^\s*(?:разбор-сахара|sugar-parsing)\s*\(\s*([^\s()]*)\s*\)\s*([\s\S]*)$/iu;
+const SUGAR_RE = /^\s*(?:разбор-сахара|sugar-parsing)\s*\(\s*([^()]*)\s*\)\s*([\s\S]*)$/iu;
 const SUGAR_GLOBAL_RE = /^\s*(?:разбор-сахара|sugar-parsing)(?=\s|$)\s*([\s\S]+)$/iu;
 const IDS_OFF_RE = /^\s*(?:отключить[\s-]+идентификаторы|disable[\s-]+ids)\s*$/iu;
 const NAME_RE = /^[\p{L}\p{N}_-]+$/u;
@@ -79,11 +79,24 @@ export function parseSugarDirective(value) {
   const text = String(value ?? '');
   const scoped = text.match(SUGAR_RE);
   if (scoped) {
-    const scope = scoped[1].trim();
+    const rawScope = scoped[1].trim();
     const names = parseSugarNames(scoped[2]);
     if (!names) return null;
-    const kind = !scope ? 'root' : (scope.includes('.') ? 'path' : 'name');
-    return { kind, scope, ...names };
+
+    // В скобках — один селектор или их список через запятую: `(div, span)`.
+    const selectors = rawScope === ''
+      ? ['']
+      : Array.from(new Set(rawScope.split(',').map(item => item.trim()).filter(Boolean)));
+    if (!selectors.length) return null;
+
+    const specs = selectors.map(scope => ({
+      kind: !scope ? 'root' : (scope.includes('.') ? 'path' : 'name'),
+      scope,
+      ...names,
+    }));
+    return specs.length === 1
+      ? specs[0]
+      : { kind: 'multi', scope: rawScope, selectors: specs, ...names };
   }
 
   const global = text.match(SUGAR_GLOBAL_RE);
@@ -214,29 +227,32 @@ export function applySugarTyping(ast, options = {}) {
 
   for (const directive of collectDirectives(tokens, sourceText)) {
     if (!directive.atRoot) continue;
-    const spec = parseSugarDirective(directive.value);
-    if (!spec) continue;
+    const parsed = parseSugarDirective(directive.value);
+    if (!parsed) continue;
+    const specs = parsed.kind === 'multi' ? parsed.selectors : [parsed];
 
-    if (spec.kind === 'global') {
-      if (fallback) reportDuplicate(directive, spec);
-      spec.order = -1;
-      fallback = spec;
-      continue;
-    }
+    for (const spec of specs) {
+      if (spec.kind === 'global') {
+        if (fallback) reportDuplicate(directive, spec);
+        spec.order = -1;
+        fallback = spec;
+        continue;
+      }
 
-    if (spec.kind === 'root') {
-      // `()` — сам документ; хранится отдельно, чтобы не ловить анонимные узлы
-      // на любой глубине (их адресует путь вроде `в.` или `в..`).
-      if (rootRule) reportDuplicate(directive, spec);
+      if (spec.kind === 'root') {
+        // `()` — сам документ; хранится отдельно, чтобы не ловить анонимные узлы
+        // на любой глубине (их адресует путь вроде `в.` или `в..`).
+        if (rootRule) reportDuplicate(directive, spec);
+        spec.order = order++;
+        rootRule = spec;
+        continue;
+      }
+
+      const node = ruleNodeFor(rules, spec.scope);
+      if (node.spec) reportDuplicate(directive, spec);
       spec.order = order++;
-      rootRule = spec;
-      continue;
+      node.spec = spec;
     }
-
-    const node = ruleNodeFor(rules, spec.scope);
-    if (node.spec) reportDuplicate(directive, spec);
-    spec.order = order++;
-    node.spec = spec;
   }
 
   if (!fallback && !rootRule && rules.children.size === 0) return ast;
@@ -325,13 +341,22 @@ export function applySugarTyping(ast, options = {}) {
   };
 
   const ancestors = [];
-  const visit = (node, arrayItem) => {
+  const visit = (node, arrayItem, insideMacro = false) => {
     if (!node || typeof node !== 'object' || synthetic.has(node)) return;
 
     if (node.nodeType === MEANING && isSugarNode(node)) {
       const macroTag = macroCallTagKey(node.key);
       if (!macroCallsOnly || macroTag !== null) {
-        const spec = matchSpec(node, ancestors, macroTag);
+        let spec = matchSpec(node, ancestors, macroTag);
+        // Узлы, созданные раскрытием макроса (включая его корень), не разбираем
+        // именными/путевыми правилами: сахар для `тег(макрос)` уже разобрал
+        // аргументы до раскрытия, а тело макроса — готовая разметка (иначе
+        // `label` и `button` из @field/@button ловятся правилом `(label)`/`(button)`
+        // и их текст превращается в атрибут).
+        if ((insideMacro || node.__macroExpanded) && spec
+            && (spec.kind === 'name' || spec.kind === 'path')) {
+          spec = null;
+        }
         // Значение элемента массива — ДАННЫЕ, а не подпись: общее правило
         // `! разбор-сахара имя` его не разворачивает (иначе `..приемник f2`
         // стало бы `{приемник: [{имя: 'f2'}]}`). Явное правило — путь, имя узла
@@ -344,10 +369,11 @@ export function applySugarTyping(ast, options = {}) {
     if (!Array.isArray(children)) return;
 
     const childIsArrayItem = node.valueType === 'ARRAY';
+    const childInsideMacro = insideMacro || Boolean(node.__macroExpanded);
     ancestors.push(nodeKey(node));
     for (const child of children) {
       if (!child || typeof child !== 'object') continue;
-      visit(child, childIsArrayItem);
+      visit(child, childIsArrayItem, childInsideMacro);
     }
     ancestors.pop();
   };

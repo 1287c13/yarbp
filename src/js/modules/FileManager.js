@@ -470,33 +470,34 @@ Order
           slug: 'html-login',
           content: `! as html
 ! import css-default-styles
-! sugar-parsing(div) id, name, type
+! sugar-parsing(div, label) name, id, type
+! sugar-parsing(button) name, type, onclick
 
 @field
   label = (( name )): .for (( id ))
   input#((id)) .type (( type ))
 
+@checkbox
+  input .type checkbox
+  span = (( name ))
+
+@button = (( name ))
+  .type (( type ))
+  .onclick (( onclick ))
+
 html
   style = (( css-default-form ))
   body
-    div
-      form
-        h1 = Вход в систему
-        p = Введите логин и пароль
+    form
+      h1 = Вход в систему
+      p = Введите логин и пароль
 
-        div(field) = login, Логин,  text
-        div(field) = pass,  Пароль, password
+      div(field)      = Логин, login, text
+      div(field)      = Пароль, pass, password
+      label(checkbox) = Запомнить меня
+      button(button)  = Войти, submit, (( button-handler ))
 
-        label
-          input .type checkbox
-          span = Запомнить меня
-
-        button = Войти
-          .type submit
-          .onclick (( button-handler ))
-
-        br
-        a = Забыли пароль?
+      a = Забыли пароль?
 
 .button-handler
 \`js
@@ -525,7 +526,7 @@ body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
 }
 form {
-  width: min(420px, 100%);
+  width: 90%;
   display: flex;
   flex-direction: column;
   gap: 1rem;

@@ -263,12 +263,16 @@
   check('пример: директива «! as html»', !!example && example.content.includes('! as html'));
   check('пример: ссылки в value (style/onclick)', !!example &&
     example.content.includes('style = (( css-default-form ))') &&
-    example.content.includes('.onclick (( button-handler ))'));
-  check('пример: sugar-parsing и макрос @field', !!example &&
-    example.content.includes('! sugar-parsing(div) id, name, type') &&
+    example.content.includes('button(button)  = Войти, submit, (( button-handler ))') &&
+    example.content.includes('.onclick (( onclick ))'));
+  check('пример: sugar-parsing и макросы @field/@button', !!example &&
+    example.content.includes('! sugar-parsing(div, label) name, id, type') &&
+    example.content.includes('! sugar-parsing(button) name, type, onclick') &&
     example.content.includes('@field') &&
     example.content.includes('input#((id)) .type (( type ))') &&
-    example.content.includes('div(field) = login, Логин,  text'));
+    example.content.includes('@button = (( name ))') &&
+    example.content.includes('div(field)      = Логин, login, text') &&
+    example.content.includes('button(button)  = Войти, submit, (( button-handler ))'));
   const cssExample = defaultData.files.find(file => file.slug === 'css-default-styles');
   check('пример: css-default-styles на месте', !!cssExample && cssExample.isBuiltin &&
     cssExample.name === 'css-default-styles' && cssExample.id === 'builtin-12' &&
@@ -312,9 +316,11 @@
     check('пример: label for и подписи полей',
       examplePage.includes('for="login"') && examplePage.includes('for="pass"') &&
       examplePage.includes('Логин:') && examplePage.includes('Пароль:'));
-    check('пример: кнопка submit', examplePage.includes(
-      '<button type="submit"'),
-      examplePage.match(/<button[^>]*>/)?.[0] || 'нет button');
+    check('пример: кнопка submit с текстом', examplePage.includes(
+      '<button type="submit"') &&
+      examplePage.includes('>Войти</button>') &&
+      !examplePage.includes('name="Войти"'),
+      examplePage.match(/<button[^>]*>[\s\S]*?<\/button>/)?.[0] || 'нет button');
     check('пример: импорт CSS сработал без диагностик',
       !(sample.ast.children || []).some(node => node.key === 'css-default-form') &&
       !examplePage.includes('(( css-default-form ))'),
@@ -326,7 +332,8 @@
       !examplePage.includes('(( button-handler ))') &&
       !examplePage.includes('(( id ))') &&
       !examplePage.includes('(( name ))') &&
-      !examplePage.includes('(( type ))'),
+      !examplePage.includes('(( type ))') &&
+      !examplePage.includes('(( onclick ))'),
       examplePage.slice(0, 200));
     check('пример: без предупреждений конвертера', converter.warnings.length === 0,
       JSON.stringify(converter.warnings.slice(0, 3)));
