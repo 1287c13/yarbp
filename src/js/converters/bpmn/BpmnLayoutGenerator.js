@@ -109,6 +109,8 @@ export class BpmnLayoutGenerator {
    */
   collectMessageCorridors() {
     this.messageCorridors = new Map();
+    this.messageProcessOf = new Map();
+    this.messageProcessIndex = new Map();
     const collab = this.model.collaboration;
     if (!collab || !collab.messageFlows.length) return;
 
@@ -124,6 +126,8 @@ export class BpmnLayoutGenerator {
       indexOf.set(proc.id, index);
       walk(proc.flowNodes, proc.id);
     });
+    this.messageProcessOf = processOf;
+    this.messageProcessIndex = indexOf;
 
     for (const flow of collab.messageFlows) {
       const from = processOf.get(flow.sourceRef);
@@ -1373,7 +1377,12 @@ export class BpmnLayoutGenerator {
     const artifactsH = this.artifactsAboveTask.get(elem.id) || 0;
     const artifactsBelow = this.artifactsBelowTask.get(elem.id) || 0;
     const sideReserve = this.artifactsSideTask.get(elem.id) || null;
-    const labelsBelow = this.eventLabelReserve(elem);
+    // Подпись события по умолчанию под кружком; если message flow входит в
+    // событие снизу — над кружком (`eventLabelAbove`), и резерв уходит вверх.
+    const labelReserve = this.eventLabelReserve(elem);
+    const labelAbove = labelReserve > 0 && this.eventLabelAbove(elem);
+    const labelsAbove = labelAbove ? labelReserve : 0;
+    const labelsBelow = labelAbove ? 0 : labelReserve;
 
     // Ширина задачи фиксированная, высота — по числу строк подписи: длинный
     // текст не растягивает фигуру вширь (иначе поедет вся схема), но и не
@@ -1427,13 +1436,14 @@ export class BpmnLayoutGenerator {
       // занимают правую часть клетки тем же полем. Полная ширина — `xFootprint`.
       contentLeft: labelPad + sideLeft,
       contentRight: labelPad + sideRight + flowLabelW + boundaryOverhang,
-      h: realH + artifactsH + labelsBelow + artifactsBelow,
+      h: realH + artifactsH + labelsAbove + labelsBelow + artifactsBelow,
       realH,
       artifactsH,
       artifactsBelow,
       artifactsLeft: sideLeft,
       artifactsRight: sideRight,
       labelsH: 0,
+      labelsAbove,
       labelsBelow,
       p: processId || null,
       node: elem.node,
@@ -1470,6 +1480,59 @@ export class BpmnLayoutGenerator {
     if (!elem.name) return 0;
     if (!LABELED_EVENT_TAGS.has(elem.tag)) return 0;
     return eventLabelSize(elem.name).height + LAYOUT.eventLabelGap;
+  }
+
+
+  /** Элемент repr своего процесса или подпроцесса по id. */
+  findReprElem(id) {
+    const own = this.repr.get(id);
+    if (own) return own;
+    for (const sp of this.subprocesses) {
+      const found = sp.repr.get(id);
+      if (found) return found;
+    }
+    return null;
+  }
+
+
+  /**
+   * Подпись события уходит НАД кружком, когда в событие входит message flow
+   * снизу: линия занимает полосу под кружком и перечёркивала текст.
+   *
+   * Направление берётся из модели, а не из готовой геометрии: пулы ставятся в
+   * порядке объявления (как в `collectMessageCorridors`), поэтому связь из
+   * нижнего процесса в верхний идёт вверх и входит в НИЖНЮЮ грань цели. Для
+   * связи внутри процесса сторону задают дорожка и ряд источника и цели.
+   */
+  eventLabelAbove(elem) {
+    const collab = this.model.collaboration;
+    if (!collab || !collab.messageFlows.length) return false;
+    if (!this.messageProcessOf) return false;
+
+    for (const flow of collab.messageFlows) {
+      if (flow.targetRef !== elem.id) continue;
+      const fromProcess = this.messageProcessOf.get(flow.sourceRef);
+      const toProcess = this.messageProcessOf.get(flow.targetRef);
+      if (fromProcess && toProcess && fromProcess !== toProcess) {
+        const fromIdx = this.messageProcessIndex.get(fromProcess) || 0;
+        const toIdx = this.messageProcessIndex.get(toProcess) || 0;
+        if (fromIdx > toIdx) return true;
+        continue;
+      }
+
+      const sourceElem = this.findReprElem(flow.sourceRef);
+      const sourceNode = this.nodesById.get(flow.sourceRef);
+      const targetNode = this.nodesById.get(elem.id);
+      if (!sourceElem || !sourceNode || !targetNode) continue;
+      const sourceLane = this.laneIndexById.get(sourceNode.laneId) || 1;
+      const targetLane = this.laneIndexById.get(targetNode.laneId) || 1;
+      if (sourceLane !== targetLane) {
+        if (sourceLane > targetLane) return true;
+        continue;
+      }
+      if ((sourceElem.branch || 1) > (elem.branch || 1)) return true;
+    }
+    return false;
   }
 
   /**
@@ -1540,8 +1603,8 @@ export class BpmnLayoutGenerator {
         const labelsH = Math.max(0, need - LAYOUT.visualIndent);
         if (labelsH <= 0 || (p.labelsH || 0) >= labelsH) continue;
         p.labelsH = labelsH;
-        p.h = (p.realH || 0) + (p.artifactsH || 0) + (p.labelsBelow || 0) +
-          (p.artifactsBelow || 0) + labelsH;
+        p.h = (p.realH || 0) + (p.artifactsH || 0) + (p.labelsAbove || 0) +
+          (p.labelsBelow || 0) + (p.artifactsBelow || 0) + labelsH;
       }
     }
 
@@ -1636,7 +1699,7 @@ export class BpmnLayoutGenerator {
 
     // Полоса под подписи потоков (`labelsH`) сюда НЕ входит: она принадлежит
     // ряду целиком, а не каждой фигуре.
-    let top = figure.y - artifacts.aboveTop;
+    let top = figure.y - artifacts.aboveTop - (p.labelsAbove || 0);
     let bottom = figure.y + figure.height + artifacts.below;
     if (label && label.width) {
       top = Math.min(top, label.y);
@@ -2066,8 +2129,10 @@ export class BpmnLayoutGenerator {
         width: size.width, height: size.height });
     } else if (LABELED_EVENT_TAGS.has(node.tag)) {
       const size = eventLabelSize(node.name);
+      const above = (p.labelsAbove || 0) > 0;
       bands.push({ x: p.x + (p.w || 0) / 2 - size.width / 2,
-        y: p.y + (p.realH || p.h || 0) + LAYOUT.eventLabelGap,
+        y: above ? p.y - LAYOUT.eventLabelGap - size.height
+          : p.y + (p.realH || p.h || 0) + LAYOUT.eventLabelGap,
         width: size.width, height: size.height });
     }
     return bands;
@@ -2248,7 +2313,9 @@ export class BpmnLayoutGenerator {
     // между `Flow_11` и верхним стыком «Согласовано?»).
     // Касание рамкой не в счёт (`LABEL_STROKE_TOUCH`): рамка не рисуется, а
     // текст стоит внутри неё.
-    const labelY = p.y + (p.realH || p.h) + LAYOUT.eventLabelGap;
+    const labelY = p.labelsAbove
+      ? p.y - LAYOUT.eventLabelGap - size.height
+      : p.y + (p.realH || p.h) + LAYOUT.eventLabelGap;
     const strokes = this.strokeRects(id);
     const clearOfStrokes = (candidate) => {
       const rect = {
@@ -3237,7 +3304,9 @@ export class BpmnLayoutGenerator {
       const size = eventLabelSize(elem.name);
       const rect = {
         x: p.x + (p.w || 0) / 2 - size.width / 2,
-        y: p.y + (p.realH || p.h) + LAYOUT.eventLabelGap,
+        y: p.labelsAbove
+          ? p.y - LAYOUT.eventLabelGap - size.height
+          : p.y + (p.realH || p.h) + LAYOUT.eventLabelGap,
         width: size.width,
         height: size.height,
       };
@@ -6079,8 +6148,9 @@ export class BpmnLayoutGenerator {
       // иначе у нижнего события текст остаётся за границей пула.
       const h = (p.realH || p.h) + (p.labelsBelow || 0) + (p.artifactsBelow || 0);
       // Резерв под артефакты над фигурой — часть её габарита. Без него пул
-      // обрезал комментарий и объект данных сверху.
-      const above = p.p ? 0 : (p.artifactsH || 0);
+      // обрезал комментарий и объект данных сверху. Подпись события над
+      // кружком (`labelsAbove`) — тоже контент сверху.
+      const above = p.p ? 0 : (p.artifactsH || 0) + (p.labelsAbove || 0);
       minX = Math.min(minX, p.x - (p.artifactsLeft || 0));
       minY = Math.min(minY, p.y - above);
       maxX = Math.max(maxX, p.x + (p.w || 0) + (p.artifactsRight || 0));

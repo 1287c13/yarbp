@@ -1,5 +1,6 @@
 import { BpmnLayoutGenerator } from './BpmnLayoutGenerator.js';
 import { LAYOUT } from './layoutConfig.js';
+import { isSubProcessTag } from '../shared/bpmnModel/definitions.js';
 import {
   collectAllNodes, collectNodesById, collectNodeIds,
   findAssocOwner, findAssocOwnerAll, simpleWaypoints, messageFlowWaypoints,
@@ -1035,42 +1036,153 @@ const MESSAGE_AXIS_INSET = LAYOUT.columnGap / 2;
 // Запас вокруг кружка граничного события: ось не ставится ни в его точку, ни
 // вплотную к нему.
 const MESSAGE_ANCHOR_CLEARANCE = LAYOUT.columnGap / 4;
+// Минимальное расстояние между двумя точками входа в одну цель: точки не
+// должны совпадать, а слипшиеся в одну читаются как одна связь.
+const MESSAGE_ANCHOR_GAP = 4;
+// Допуск пересечения: касание отрезка и грани фигуры — не пересечение.
+const MESSAGE_BLOCK_TOUCH = 0.5;
+// Зазор от чужой фигуры для прямого выхода из источника.
+const MESSAGE_EXIT_CLEARANCE = LAYOUT.columnGap / 4;
+// Шаг перебора полос обхода: соседние линии идут по своим полосам.
+const MESSAGE_LANE_STEP = 6;
+
+
+/** Координаты фигуры в осях трассы: вдоль движения и поперёк (анкер). */
+function messageAlongStart(rect, axis) {
+  return axis === 'v' ? rect.y : rect.x;
+}
+function messageAlongSize(rect, axis) {
+  return axis === 'v' ? rect.height : rect.width;
+}
+function messageCrossStart(rect, axis) {
+  return axis === 'v' ? rect.x : rect.y;
+}
+function messageCrossSize(rect, axis) {
+  return axis === 'v' ? rect.width : rect.height;
+}
+/** Точка трассы (поперёк, вдоль) в обычных координатах. */
+function messagePoint(cross, along, axis) {
+  return axis === 'v' ? [cross, along] : [along, cross];
+}
 
 
 /**
- * Маршруты message flow (D56): параллельные вертикали.
+ * Направление связи.
  *
- * Связь между пулами — вертикальный коридор, но ось коридора не обязана быть
- * центром источника. Несколько связей в ОДИН узел получают общий сдвиг δ: ось
- * i-й связи — `центр источника + δ`, в приёмник она входит по той же оси.
- * Расстояние между линиями остаётся таким же, как между источниками, и все
- * линии вертикальны.
+ * Пулы стоят друг под другом, поэтому связь между процессами вертикальна;
+ * внутри процесса фигуры одного ряда соединяются горизонталью
+ * (влево/вправо), разных рядов — вертикалью. Вертикальное направление
+ * сохраняет прежнее правило: цель ниже центра источника — вниз.
+ */
+function messageDirection(source, target) {
+  const s = source.bounds;
+  const t = target.bounds;
+  const verticalOverlap = s.y < t.y + t.height && t.y < s.y + s.height;
+  if (verticalOverlap) {
+    const right = (t.x + t.width / 2) >= (s.x + s.width / 2);
+    return right ? 'right' : 'left';
+  }
+  return (t.y >= s.y + s.height / 2) ? 'down' : 'up';
+}
+
+
+function messageAxisOf(direction) {
+  return direction === 'down' || direction === 'up' ? 'v' : 'h';
+}
+
+
+function messageForwardOf(direction) {
+  return direction === 'down' || direction === 'right';
+}
+
+
+/**
+ * Маршруты message flow: у каждой связи своя точка входа и свободный путь.
  *
- * δ ищется в общем для группы интервале: анкер обязан лежать и на грани
- * источника, и на грани приёмника. Из интервала вычитаются полосы граничных
- * событий приёмника — входить в кружок нельзя. Общего δ нет — каждая связь
- * получает свою ось на грани приёмника, а связь, чей источник на эту ось не
- * попадает, идёт L-обходом: вертикаль на концах, горизонталь уходит в зазор
- * между пулами (§4.5 п.4). Пара пулов со встречными связями иначе неразрешима:
- * требования к X у них противоречивы (B-14).
+ * Несколько связей в ОДИН узел входят в разные точки его грани — общий сдвиг δ
+ * держит линии параллельными, пока грань приёмника это позволяет; когда не
+ * позволяет, анкеры разводятся по грани, а линия, которой прямая недоступна
+ * (или её перечёркивает чужая фигура), выходит из источника прямой за габарит
+ * (или за границу процесса, если связь уходит из процесса) и дальше идёт
+ * ломаной с минимальным числом сгибов.
+ *
+ * Связь «в пул-чёрный-ящик» остаётся частным случаем: её конец — рамка пула, а
+ * не узел (`participantFlowWaypoints`).
  */
 function messageFlowRoutes(model, nodesById) {
   const routes = new Map();
   const collab = model.collaboration;
   if (!collab || !collab.messageFlows.length) return routes;
 
-  const boundaryRanges = new Map();   // id владельца → запрещённые полосы
+  const boundaryRanges = messageBoundaryRanges(model);
+  const obstacles = messageObstacles(nodesById);
+
+  // Группа = цель + грань входа: связи в разные грани одного узла делят его
+  // порознь, поэтому грань — часть ключа.
+  const groups = new Map();
+  for (const flow of collab.messageFlows) {
+    const source = nodesById.get(flow.sourceRef);
+    const target = nodesById.get(flow.targetRef);
+    if (!source || !target || !source.bounds || !target.bounds) continue;
+
+    // Конец — пул-чёрный-ящик: ось задаёт его рамка, а не узел.
+    if (source.tag === 'participant' || target.tag === 'participant') {
+      routes.set(flow.id, participantFlowWaypoints(source, target));
+      continue;
+    }
+
+    const direction = messageDirection(source, target);
+    const axis = messageAxisOf(direction);
+    const key = flow.targetRef + '|' + direction;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({
+      flow,
+      source,
+      target,
+      axis,
+      forward: messageForwardOf(direction),
+      scross: messageCrossStart(source.bounds, axis) +
+        messageCrossSize(source.bounds, axis) / 2,
+    });
+  }
+
+  for (const [, items] of groups) {
+    // Порядок источников — слева направо (или сверху вниз): левый источник
+    // получает левый (верхний) анкер цели.
+    items.sort((one, two) => (one.scross - two.scross) ||
+      String(one.flow.id).localeCompare(String(two.flow.id)));
+
+    const sample = items[0];
+    const target = sample.target;
+    const axis = sample.axis;
+    const blocked = projectBlocked(boundaryRanges.get(target.id) || [], axis);
+    const anchors = assignMessageAnchors(items, target, blocked, axis);
+
+    // Полосы обхода, уже занятые связями группы: вторая линия идёт по своей
+    // полосе, а не поверх первой.
+    const takenLanes = [];
+    for (const item of items) {
+      const plan = { ...item, anchor: anchors.get(item.flow.id) };
+      const route = buildMessageRoute(model, plan, obstacles, takenLanes);
+      routes.set(item.flow.id, route);
+      if (route.length > 2) takenLanes.push(route[1][axis === 'v' ? 1 : 0]);
+    }
+  }
+
+  return routes;
+}
+
+/** Полосы граничных событий владельца: в них точка входа не ставится. */
+function messageBoundaryRanges(model) {
+  const ranges = new Map();
   for (const process of model.processes) {
     const walk = (nodes) => {
       for (const node of nodes) {
         if (node.tag === 'boundaryEvent' && node.attachedToRef && node.bounds) {
           const rect = node.bounds;
-          if (!boundaryRanges.has(node.attachedToRef)) {
-            boundaryRanges.set(node.attachedToRef, []);
-          }
-          boundaryRanges.get(node.attachedToRef).push({
-            from: rect.x,
-            to: rect.x + rect.width,
+          if (!ranges.has(node.attachedToRef)) ranges.set(node.attachedToRef, []);
+          ranges.get(node.attachedToRef).push({
+            x: rect.x, y: rect.y, width: rect.width, height: rect.height,
           });
         }
         if (node.children && node.children.length) walk(node.children);
@@ -1078,114 +1190,53 @@ function messageFlowRoutes(model, nodesById) {
     };
     walk(process.flowNodes);
   }
-
-  const groups = new Map();
-  for (const flow of collab.messageFlows) {
-    if (!groups.has(flow.targetRef)) groups.set(flow.targetRef, []);
-    groups.get(flow.targetRef).push(flow);
-  }
-
-  const plans = new Map();
-
-  for (const [targetId, flows] of groups) {
-    const target = nodesById.get(targetId);
-    if (!target || !target.bounds) continue;
-
-    const items = [];
-    for (const flow of flows) {
-      const source = nodesById.get(flow.sourceRef);
-      if (!source || !source.bounds) continue;
-      // Конец — пул-чёрный-ящик: ось задаёт его рамка, а не узел.
-      if (source.tag === 'participant' || target.tag === 'participant') {
-        plans.set(flow.id, { source, target, axis: null });
-        continue;
-      }
-      items.push({
-        flow, source,
-        scx: source.bounds.x + source.bounds.width / 2,
-      });
-    }
-    if (!items.length) continue;
-    items.sort((one, two) => String(one.flow.id).localeCompare(String(two.flow.id)));
-
-    const blocked = boundaryRanges.get(targetId) || [];
-    const delta = messageGroupDelta(items, target, blocked);
-
-    if (delta !== null) {
-      for (const item of items) {
-        plans.set(item.flow.id, {
-          source: item.source, target, axis: item.scx + delta, straight: true,
-        });
-      }
-      continue;
-    }
-
-    // Общего сдвига нет — раскладываем оси по одной, сохраняя порядок
-    // источников и максимально возможное расстояние между линиями. Линии
-    // остаются ПАРАЛЛЕЛЬНЫМИ (у каждой один и тот же X на концах), просто стоят
-    // теснее, чем стоят источники: грань приёмника уже.
-    const ranges = items.map(item => allowedAxisRange(item, target, blocked));
-    if (ranges.every(range => range)) {
-      let previousAxis = null;
-      let previousScx = null;
-      items.forEach((item, index) => {
-        const range = ranges[index];
-        const wanted = previousAxis === null ? range[0] : Math.max(range[0],
-          previousAxis + (item.scx - previousScx));
-        const axis = Math.min(Math.max(wanted, range[0]), range[1]);
-        previousAxis = axis;
-        previousScx = item.scx;
-        plans.set(item.flow.id, {
-          source: item.source, target, axis, straight: true,
-        });
-      });
-      continue;
-    }
-
-    // Оси не хватило ни одной связи — разводим по одной: первыми ось получают
-    // те, чей источник уже стоит против грани приёмника.
-    const taken = [];
-    const ordered = [...items].sort((one, two) => {
-      const inOne = insideSpan(one.scx, target.bounds) ? 0 : 1;
-      const inTwo = insideSpan(two.scx, target.bounds) ? 0 : 1;
-      if (inOne !== inTwo) return inOne - inTwo;
-      return String(one.flow.id).localeCompare(String(two.flow.id));
-    });
-    for (const item of ordered) {
-      const axis = pickMessageAxis(target, taken, blocked);
-      taken.push(axis);
-      plans.set(item.flow.id, {
-        source: item.source, target, axis,
-        straight: insideSpan(axis, item.source.bounds),
-      });
-    }
-  }
-
-  for (const flow of collab.messageFlows) {
-    const plan = plans.get(flow.id);
-    if (!plan) continue;
-    routes.set(flow.id, buildMessageRoute(model, flow, plan, nodesById));
-  }
-  return routes;
+  return ranges;
 }
 
 
-function insideSpan(value, bounds) {
-  return value > bounds.x + 1 && value < bounds.x + bounds.width - 1;
+/** Запрещённые полосы грани в осях трассы (поперёк движения). */
+function projectBlocked(rects, axis) {
+  return rects.map(rect => ({
+    from: messageCrossStart(rect, axis),
+    to: messageCrossStart(rect, axis) + messageCrossSize(rect, axis),
+  }));
 }
 
 
 /**
- * Интервал, в котором может стоять ось связи: он общий для грани источника и
+ * Препятствия для трасс message flow: фигуры, но не контейнеры.
+ *
+ * Рамка развёрнутого подпроцесса и пул — контейнеры: линия из задачи внутри
+ * подпроцесса выходит через его рамку, это не пересечение. Свёрнутый
+ * подпроцесс — обычная фигура и препятствием остаётся.
+ */
+function messageObstacles(nodesById) {
+  const list = [];
+  for (const node of nodesById.values()) {
+    if (!node.bounds) continue;
+    if (node.tag === 'participant') continue;
+    if (isSubProcessTag(node.tag) && node.isExpanded !== false) continue;
+    list.push(node);
+  }
+  return list;
+}
+
+
+/**
+ * Интервал, в котором может стоять анкер связи: общий для грани источника и
  * грани приёмника, из него вычтены полосы граничных событий приёмника.
  */
-function allowedAxisRange(item, target, blocked) {
+function allowedAxisRange(item, target, blocked, axis) {
   const s = item.source.bounds;
   const t = target.bounds;
+  const sLo = messageCrossStart(s, axis);
+  const sSize = messageCrossSize(s, axis);
+  const tLo = messageCrossStart(t, axis);
+  const tSize = messageCrossSize(t, axis);
 
   const build = (inset, axisInset) => {
-    let lo = Math.max(s.x + inset, t.x + axisInset);
-    let hi = Math.min(s.x + s.width - inset, t.x + t.width - axisInset);
+    const lo = Math.max(sLo + inset, tLo + axisInset);
+    const hi = Math.min(sLo + sSize - inset, tLo + tSize - axisInset);
     if (lo > hi) return null;
 
     let pieces = [[lo, hi]];
@@ -1203,7 +1254,7 @@ function allowedAxisRange(item, target, blocked) {
     if (!pieces.length) return null;
 
     // Кусок, в котором стоит центр источника, иначе самый широкий.
-    const own = pieces.find(([start, end]) => item.scx >= start && item.scx <= end);
+    const own = pieces.find(([start, end]) => item.scross >= start && item.scross <= end);
     if (own) return own;
     return pieces.reduce((acc, piece) =>
       (piece[1] - piece[0] > acc[1] - acc[0] ? piece : acc));
@@ -1219,11 +1270,14 @@ function allowedAxisRange(item, target, blocked) {
  * Интервал сначала считается с комфортным отступом от грани приёмника, затем с
  * минимальным: граничное событие на этой грани часто оставляет узкую полосу.
  */
-function messageGroupDelta(items, target, blocked) {
+function messageGroupDelta(items, target, blocked, axis) {
+  const t = target.bounds;
+  const tLo = messageCrossStart(t, axis);
+  const tSize = messageCrossSize(t, axis);
   const fits = (delta) => items.every(item => {
-    const axis = item.scx + delta;
-    return !blocked.some(range => axis > range.from - MESSAGE_ANCHOR_CLEARANCE &&
-      axis < range.to + MESSAGE_ANCHOR_CLEARANCE);
+    const cross = item.scross + delta;
+    return !blocked.some(range => cross > range.from - MESSAGE_ANCHOR_CLEARANCE &&
+      cross < range.to + MESSAGE_ANCHOR_CLEARANCE);
   });
 
   for (const inset of [MESSAGE_AXIS_INSET, 2]) {
@@ -1231,10 +1285,11 @@ function messageGroupDelta(items, target, blocked) {
     let hi = Infinity;
     for (const item of items) {
       const s = item.source.bounds;
-      const t = target.bounds;
-      lo = Math.max(lo, s.x + 1 - item.scx, t.x + inset - item.scx);
-      hi = Math.min(hi, s.x + s.width - 1 - item.scx,
-        t.x + t.width - inset - item.scx);
+      const sLo = messageCrossStart(s, axis);
+      const sSize = messageCrossSize(s, axis);
+      lo = Math.max(lo, sLo + 1 - item.scross, tLo + inset - item.scross);
+      hi = Math.min(hi, sLo + sSize - 1 - item.scross,
+        tLo + tSize - inset - item.scross);
     }
     if (lo > hi) continue;
 
@@ -1247,29 +1302,128 @@ function messageGroupDelta(items, target, blocked) {
   return null;
 }
 
+/**
+ * Точки входа группы связей в цель: у каждой связи свой анкер на грани.
+ *
+ * Порядок попыток — от «линии прямые» к «анкеры разведены по грани»:
+ *  1) общий сдвиг δ (D56): линии параллельны, грань приёмника достаточно
+ *     широкая;
+ *  2) те же параллельные линии, сжатые по ширине грани — анкеры не совпадают;
+ *  3) грани не хватило — точки входа раскладываются по её свободной части.
+ */
+function assignMessageAnchors(items, target, blocked, axis) {
+  const anchors = new Map();
 
-/** Свободная ось на грани приёмника: центр, затем ±`columnGap`. */
-function pickMessageAxis(target, taken, blocked) {
-  const t = target.bounds;
-  const inset = Math.min(MESSAGE_AXIS_INSET, t.width / 2 - 1);
-  const lo = t.x + inset;
-  const hi = t.x + t.width - inset;
-  const free = (value) => Math.abs(value - Math.max(lo, Math.min(hi, value))) < 0.5 &&
-    !taken.some(axis => Math.abs(axis - value) < 1) &&
-    !blocked.some(range => value > range.from - MESSAGE_ANCHOR_CLEARANCE &&
-      value < range.to + MESSAGE_ANCHOR_CLEARANCE);
-
-  const center = t.x + t.width / 2;
-  if (free(center)) return center;
-  for (let step = 1; step <= 8; step++) {
-    const right = center + step * LAYOUT.columnGap;
-    if (free(right)) return right;
-    const left = center - step * LAYOUT.columnGap;
-    if (free(left)) return left;
+  const delta = messageGroupDelta(items, target, blocked, axis);
+  if (delta !== null) {
+    const axes = items.map(item => item.scross + delta);
+    if (distinctAxes(axes)) {
+      items.forEach((item, index) => anchors.set(item.flow.id, axes[index]));
+      return anchors;
+    }
   }
-  return center;
+
+  const ranges = items.map(item => allowedAxisRange(item, target, blocked, axis));
+  if (ranges.every(range => range)) {
+    const axes = [];
+    let ok = true;
+    let previousAxis = null;
+    let previousScross = null;
+    items.forEach((item, index) => {
+      const range = ranges[index];
+      let wanted = previousAxis === null ? range[0]
+        : Math.max(range[0], previousAxis + Math.max(0, item.scross - previousScross));
+      if (previousAxis !== null) wanted = Math.max(wanted, previousAxis + MESSAGE_ANCHOR_GAP);
+      const axisValue = Math.min(Math.max(wanted, range[0]), range[1]);
+      if (previousAxis !== null && axisValue <= previousAxis + 0.5) ok = false;
+      axes.push(axisValue);
+      previousAxis = axisValue;
+      previousScross = item.scross;
+    });
+    if (ok && distinctAxes(axes)) {
+      items.forEach((item, index) => anchors.set(item.flow.id, axes[index]));
+      return anchors;
+    }
+  }
+
+  const spread = spreadMessageAnchors(items.length, target, blocked, axis);
+  items.forEach((item, index) => anchors.set(item.flow.id, spread[index]));
+  return anchors;
 }
 
+
+/** Все анкеры различны (точки входа не совпадают). */
+function distinctAxes(axes) {
+  for (let i = 1; i < axes.length; i++) {
+    if (Math.abs(axes[i] - axes[i - 1]) < MESSAGE_ANCHOR_GAP - 0.01) return false;
+  }
+  return true;
+}
+
+
+/** Свободные куски грани приёмника под точки входа (в осях трассы). */
+function messageFacePieces(target, blocked, axis) {
+  const t = target.bounds;
+  const tLo = messageCrossStart(t, axis);
+  const tSize = messageCrossSize(t, axis);
+  const inset = Math.min(MESSAGE_AXIS_INSET, tSize / 2 - 1);
+  const build = (axisInset) => {
+    const lo = tLo + axisInset;
+    const hi = tLo + tSize - axisInset;
+    if (lo > hi) return [];
+    let pieces = [[lo, hi]];
+    for (const range of blocked) {
+      const from = range.from - MESSAGE_ANCHOR_CLEARANCE;
+      const to = range.to + MESSAGE_ANCHOR_CLEARANCE;
+      const next = [];
+      for (const [start, end] of pieces) {
+        if (to <= start || from >= end) { next.push([start, end]); continue; }
+        if (from > start) next.push([start, from]);
+        if (to < end) next.push([to, end]);
+      }
+      pieces = next;
+    }
+    return pieces;
+  };
+  const comfortable = build(inset);
+  return comfortable.length ? comfortable : build(Math.min(2, inset));
+}
+
+
+/** Точки входа по свободной части грани: одна — центр, несколько — веером. */
+function spreadMessageAnchors(count, target, blocked, axis) {
+  const pieces = messageFacePieces(target, blocked, axis);
+  if (!pieces.length) {
+    const t = target.bounds;
+    const center = messageCrossStart(t, axis) + messageCrossSize(t, axis) / 2;
+    return Array.from({ length: count }, (value, index) => center + index);
+  }
+  if (count === 1) {
+    const widest = pieces.reduce((acc, piece) =>
+      (piece[1] - piece[0] > acc[1] - acc[0] ? piece : acc));
+    return [(widest[0] + widest[1]) / 2];
+  }
+
+  // Точки веером по свободной части грани: сквозная шкала длины свободных
+  // кусков, чтобы равные интервалы сохранялись и при разрезанной грани.
+  const total = pieces.reduce((sum, piece) => sum + (piece[1] - piece[0]), 0);
+  const result = [];
+  for (let i = 0; i < count; i++) {
+    const point = total * i / (count - 1);
+    let acc = 0;
+    for (let index = 0; index < pieces.length; index += 1) {
+      const [start, end] = pieces[index];
+      const width = end - start;
+      const last = index === pieces.length - 1;
+      if (point <= acc + width || last) {
+        result.push(start + Math.max(0, Math.min(width, point - acc)));
+        break;
+      }
+      acc += width;
+    }
+  }
+  return result;
+}
 
 /** Пул (рамка процесса) для узла или пула-чёрного-ящика. */
 function poolFrameOf(model, nodeId) {
@@ -1286,66 +1440,219 @@ function poolFrameOf(model, nodeId) {
 }
 
 
-/**
- * Где провести горизонталь L-обхода: в зазоре между пулами концов, начиная от
- * пула источника и уходя от него, пока полоса не станет свободной.
- */
-function messageGapLaneY(model, flow, down, x1, x2, nodesById) {
-  const sourcePool = poolFrameOf(model, flow.sourceRef);
-  const targetPool = poolFrameOf(model, flow.targetRef);
-
-  let top = -Infinity;
-  let bottom = Infinity;
-  if (down) {
-    if (sourcePool) top = sourcePool.y + sourcePool.height;
-    if (targetPool) bottom = targetPool.y;
-  } else {
-    if (targetPool) top = targetPool.y + targetPool.height;
-    if (sourcePool) bottom = sourcePool.y;
-  }
-  if (!(top < bottom)) return (top + bottom) / 2;
-
-  const lo = Math.min(x1, x2);
-  const hi = Math.max(x1, x2);
-  const obstacles = [];
-  for (const node of nodesById.values()) {
-    if (node.bounds) obstacles.push(node.bounds);
-  }
-
-  const free = (y) => !obstacles.some(rect => y > rect.y - 1 &&
-    y < rect.y + rect.height + 1 && lo < rect.x + rect.width && hi > rect.x);
-
-  const step = 3;
-  const limit = Math.ceil((bottom - top) / step);
-  for (let k = 0; k <= limit; k++) {
-    const y = down ? top + 9 + k * step : bottom - 9 - k * step;
-    if (y <= top || y >= bottom) break;
-    if (free(y)) return y;
-  }
-  return (top + bottom) / 2;
+/** Свободен ли отрезок ВДОЛЬ движения (cross — фиксированный анкер). */
+function segmentClearAlong(cross, from, to, blockers, axis, gap) {
+  const extra = gap || 0;
+  const lo = Math.min(from, to) + MESSAGE_BLOCK_TOUCH;
+  const hi = Math.max(from, to) - MESSAGE_BLOCK_TOUCH;
+  if (hi <= lo) return true;
+  return !blockers.some(rect => {
+    const c0 = messageCrossStart(rect, axis) - extra;
+    const c1 = messageCrossStart(rect, axis) + messageCrossSize(rect, axis) + extra;
+    const a0 = messageAlongStart(rect, axis);
+    const a1 = a0 + messageAlongSize(rect, axis);
+    return cross > c0 && cross < c1 && lo < a1 && hi > a0;
+  });
 }
 
 
-function buildMessageRoute(model, flow, plan, nodesById) {
+/** Свободен ли отрезок ПОПЕРЁК движения (along — фиксированная полоса). */
+function segmentClearAcross(along, from, to, blockers, axis, gap) {
+  const extra = gap || 0;
+  const lo = Math.min(from, to) + MESSAGE_BLOCK_TOUCH;
+  const hi = Math.max(from, to) - MESSAGE_BLOCK_TOUCH;
+  if (hi <= lo) return true;
+  return !blockers.some(rect => {
+    const a0 = messageAlongStart(rect, axis) - extra;
+    const a1 = messageAlongStart(rect, axis) + messageAlongSize(rect, axis) + extra;
+    const c0 = messageCrossStart(rect, axis);
+    const c1 = c0 + messageCrossSize(rect, axis);
+    return along > a0 && along < a1 && lo < c1 && hi > c0;
+  });
+}
+
+
+/**
+ * Полосы, где может пройти поперечный отрезок обхода.
+ *
+ * Связь уходит из процесса — полоса в ЗАЗОРЕ между пулами концов: прямой
+ * выход из источника пересекает границу своего пула и разворачивается уже за
+ * ней. Связь внутри процесса — полоса между гранями источника и цели, начиная
+ * от габарита источника. Перебор от пула источника вглубь зазора.
+ */
+function messageLaneCandidates(model, flow, plan) {
+  const axis = plan.axis;
+  const sourcePool = poolFrameOf(model, flow.sourceRef);
+  const targetPool = poolFrameOf(model, flow.targetRef);
+
+  let lo = -Infinity;
+  let hi = Infinity;
+  const pooled = !!(sourcePool && targetPool && sourcePool !== targetPool);
+  if (pooled) {
+    if (plan.forward) {
+      lo = messageAlongStart(sourcePool, axis) + messageAlongSize(sourcePool, axis);
+      hi = messageAlongStart(targetPool, axis);
+    } else {
+      lo = messageAlongStart(targetPool, axis) + messageAlongSize(targetPool, axis);
+      hi = messageAlongStart(sourcePool, axis);
+    }
+  }
+  if (!(pooled && lo < hi)) {
+    const s = plan.source.bounds;
+    const t = plan.target.bounds;
+    const fromAlong = plan.forward
+      ? messageAlongStart(s, axis) + messageAlongSize(s, axis)
+      : messageAlongStart(s, axis);
+    const toAlong = plan.forward
+      ? messageAlongStart(t, axis)
+      : messageAlongStart(t, axis) + messageAlongSize(t, axis);
+    lo = Math.min(fromAlong, toAlong);
+    hi = Math.max(fromAlong, toAlong);
+  }
+  if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo < hi)) return [];
+
+  const lanes = [];
+  const limit = Math.ceil((hi - lo) / MESSAGE_LANE_STEP);
+  for (let k = 0; k <= limit; k++) {
+    const value = plan.forward
+      ? lo + 9 + k * MESSAGE_LANE_STEP
+      : hi - 9 - k * MESSAGE_LANE_STEP;
+    if (value <= lo || value >= hi) break;
+    lanes.push(value);
+  }
+  return lanes;
+}
+
+/**
+ * Точка выхода из источника: грань, от которой прямой отрезок до полосы
+ * свободен. Сначала центр грани (историческая колонка связи), затем —
+ * ближайшая к анкеру цели свободная точка: поперечный отрезок короткий,
+ * сгибов по-прежнему два.
+ */
+function pickMessageExitCross(plan, fromAlong, lane, blockers) {
+  const s = plan.source.bounds;
+  const axis = plan.axis;
+  const lo = messageCrossStart(s, axis) + 1;
+  const hi = messageCrossStart(s, axis) + messageCrossSize(s, axis) - 1;
+  const clear = (value) =>
+    segmentClearAlong(value, fromAlong, lane, blockers, axis, MESSAGE_EXIT_CLEARANCE);
+
+  if (plan.scross >= lo && plan.scross <= hi && clear(plan.scross)) return plan.scross;
+
+  let best = null;
+  for (let value = lo; value <= hi; value += 1) {
+    if (!clear(value)) continue;
+    if (best === null || Math.abs(value - plan.anchor) < Math.abs(best - plan.anchor)) {
+      best = value;
+    }
+  }
+  return best;
+}
+
+
+/**
+ * Аварийная полоса для поперечного отрезка, когда свободной не нашлось:
+ * середина зазора между пулами. Прежний L-обход остаётся ортогональным и
+ * связывает те же грани — линия не пропадает.
+ */
+function messageGapLane(model, flow, plan, c1, c2, obstacles) {
+  const axis = plan.axis;
+  const sourcePool = poolFrameOf(model, flow.sourceRef);
+  const targetPool = poolFrameOf(model, flow.targetRef);
+
+  let lo = -Infinity;
+  let hi = Infinity;
+  if (sourcePool && targetPool && sourcePool !== targetPool) {
+    if (plan.forward) {
+      lo = messageAlongStart(sourcePool, axis) + messageAlongSize(sourcePool, axis);
+      hi = messageAlongStart(targetPool, axis);
+    } else {
+      lo = messageAlongStart(targetPool, axis) + messageAlongSize(targetPool, axis);
+      hi = messageAlongStart(sourcePool, axis);
+    }
+  }
+  if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo < hi)) return null;
+
+  const cLo = Math.min(c1, c2);
+  const cHi = Math.max(c1, c2);
+  const rects = obstacles.map(node => node.bounds).filter(Boolean);
+  const free = (value) => !rects.some(rect => {
+    const a0 = messageAlongStart(rect, axis);
+    const a1 = a0 + messageAlongSize(rect, axis);
+    const rLo = messageCrossStart(rect, axis);
+    const rHi = rLo + messageCrossSize(rect, axis);
+    return value > a0 - 1 && value < a1 + 1 && cLo < rHi && cHi > rLo;
+  });
+
+  const limit = Math.ceil((hi - lo) / MESSAGE_LANE_STEP);
+  for (let k = 0; k <= limit; k++) {
+    const value = plan.forward
+      ? lo + 9 + k * MESSAGE_LANE_STEP
+      : hi - 9 - k * MESSAGE_LANE_STEP;
+    if (value <= lo || value >= hi) break;
+    if (free(value)) return value;
+  }
+  return (lo + hi) / 2;
+}
+
+
+function buildMessageRoute(model, plan, obstacles, takenLanes) {
+  const flow = plan.flow;
   const s = plan.source.bounds;
   const t = plan.target.bounds;
+  const axis = plan.axis;
+  const anchor = plan.anchor;
 
-  if (plan.axis === null) {
-    return participantFlowWaypoints(plan.source, plan.target);
+  const fromAlong = plan.forward
+    ? messageAlongStart(s, axis) + messageAlongSize(s, axis)
+    : messageAlongStart(s, axis);
+  const toAlong = plan.forward
+    ? messageAlongStart(t, axis)
+    : messageAlongStart(t, axis) + messageAlongSize(t, axis);
+  const blockers = obstacles
+    .filter(node => node.id !== flow.sourceRef && node.id !== flow.targetRef)
+    .map(node => node.bounds);
+
+  const sLo = messageCrossStart(s, axis);
+  const sHi = sLo + messageCrossSize(s, axis);
+  const anchorInsideSource = anchor > sLo + 1 && anchor < sHi - 1;
+
+  // Прямая: анкер лежит на грани источника и путь свободен.
+  if (anchorInsideSource &&
+      segmentClearAlong(anchor, fromAlong, toAlong, blockers, axis)) {
+    return [
+      messagePoint(anchor, fromAlong, axis),
+      messagePoint(anchor, toAlong, axis),
+    ];
   }
 
-  const down = t.y >= s.y + s.height / 2;
-  const fromY = down ? s.y + s.height : s.y;
-  const toY = down ? t.y : t.y + t.height;
-  const departure = plan.straight ? plan.axis : s.x + s.width / 2;
-
-  if (Math.abs(departure - plan.axis) < 0.5) {
-    return [[departure, fromY], [plan.axis, toY]];
+  // Ломаная: прямой выход из источника за габарит (или за границу процесса),
+  // поворот в свободной полосе, вход в цель по её анкеру.
+  const taken = takenLanes || [];
+  for (const lane of messageLaneCandidates(model, flow, plan)) {
+    if (taken.some(value => Math.abs(value - lane) < 1)) continue;
+    if (!segmentClearAlong(anchor, lane, toAlong, blockers, axis)) continue;
+    const exit = pickMessageExitCross(plan, fromAlong, lane, blockers);
+    if (exit === null) continue;
+    if (!segmentClearAcross(lane, exit, anchor, blockers, axis)) continue;
+    return [
+      messagePoint(exit, fromAlong, axis),
+      messagePoint(exit, lane, axis),
+      messagePoint(anchor, lane, axis),
+      messagePoint(anchor, toAlong, axis),
+    ];
   }
 
-  // L-обход: вертикаль на концах, горизонталь — в зазоре между пулами.
-  const y = messageGapLaneY(model, flow, down, departure, plan.axis, nodesById);
-  return [[departure, fromY], [departure, y], [plan.axis, y], [plan.axis, toY]];
+  // Свободной полосы нет — прежний L-обход по центру источника.
+  const departure = plan.scross;
+  const lane = messageGapLane(model, flow, plan, departure, anchor, obstacles);
+  const value = lane === null ? (fromAlong + toAlong) / 2 : lane;
+  return [
+    messagePoint(departure, fromAlong, axis),
+    messagePoint(departure, value, axis),
+    messagePoint(anchor, value, axis),
+    messagePoint(anchor, toAlong, axis),
+  ];
 }
 
 
