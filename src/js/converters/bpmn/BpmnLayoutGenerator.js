@@ -109,6 +109,7 @@ export class BpmnLayoutGenerator {
    */
   collectMessageCorridors() {
     this.messageCorridors = new Map();
+    this.messageTargetCorridors = new Map();
     this.messageProcessOf = new Map();
     this.messageProcessIndex = new Map();
     const collab = this.model.collaboration;
@@ -135,6 +136,10 @@ export class BpmnLayoutGenerator {
       if (!from || !to || from === to) continue;
       const dir = (indexOf.get(to) || 0) > (indexOf.get(from) || 0) ? 'down' : 'up';
       this.messageCorridors.set(flow.sourceRef, { dir, targetRef: flow.targetRef });
+      if (!this.messageTargetCorridors.has(flow.targetRef)) {
+        this.messageTargetCorridors.set(flow.targetRef, []);
+      }
+      this.messageTargetCorridors.get(flow.targetRef).push({ dir, sourceRef: flow.sourceRef });
     }
   }
 
@@ -611,6 +616,7 @@ export class BpmnLayoutGenerator {
    * связи свой свободный коридор, и раскладка повторяется.
    */
   scanMessageCorridors(victims) {
+    this.scanMessageTargetCorridors(victims);
     if (!this.messageCorridors || !this.messageCorridors.size) return;
 
     for (const nodeId of this.messageCorridors.keys()) {
@@ -672,6 +678,81 @@ export class BpmnLayoutGenerator {
         if (sourceBranch === undefined) continue;
         if (victim.branch === sourceBranch) continue;
         victims.add((container || '') + ':' + sourceBranch);
+      }
+    }
+  }
+
+
+  /**
+   * Полосы глубины под коридоры связей у ПРИЁМНИКА.
+   *
+   * Связь входит в узел-цель с грани, обращённой к источнику: вертикаль идёт
+   * от этой грани до края контента пула. Если в столбце цели стоит фигура
+   * соседней ветки (ловящие события двух ветвей событийного шлюза лежат друг
+   * под другом в одном столбце), вертикаль перечёркивала бы её. Ветка-жертва
+   * получает свою полосу глубины и уезжает из столбца — у каждой ветви
+   * появляется свой свободный коридор. Это зеркало `scanMessageCorridors`:
+   * там полосу получает ветка-источник, здесь — ветка, чья фигура загородила
+   * вход цели. По той же причине, что и там, своей ветке полоса не даётся:
+   * сдвиг ветки цели утащил бы загородившую фигуру вместе с целью.
+   */
+  scanMessageTargetCorridors(victims) {
+    if (!this.messageTargetCorridors || !this.messageTargetCorridors.size) return;
+
+    for (const [targetId, corridors] of this.messageTargetCorridors) {
+      const target = this.elemParams.get(targetId);
+      if (!target || target.x === undefined || target.spec) continue;
+      const container = target.p || null;
+      const repr = container === null ? this.repr
+        : (this.subprocesses.find(sp => sp.id === container) || {}).repr;
+      if (!repr) continue;
+      const targetElem = repr.get(targetId);
+      if (!targetElem || targetElem.branch === undefined) continue;
+      const targetBranch = targetElem.branch;
+
+      const x = target.x + (target.w || 0) / 2;
+      const targetTop = target.y;
+      const targetBottom = target.y + (target.realH || target.h || 0);
+
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const params of this.elemParams.values()) {
+        if (params.x === undefined) continue;
+        if ((params.p || null) !== container) continue;
+        top = Math.min(top, params.y);
+        bottom = Math.max(bottom, params.y + (params.realH || params.h || 0));
+      }
+      if (top === Infinity) continue;
+
+      for (const corridor of corridors) {
+        // dir — направление самой связи: 'up' — источник ниже, вход в НИЖНЮЮ
+        // грань цели, вертикаль идёт вниз до края пула; 'down' — вход в
+        // верхнюю грань, вертикаль идёт вверх.
+        const y1 = corridor.dir === 'up' ? targetBottom : top - 0.5;
+        const y2 = corridor.dir === 'up' ? bottom + 0.5 : targetTop;
+        if (y2 - y1 <= 1) continue;
+        const thin = { x: x - 0.5, y: y1, width: 1, height: y2 - y1 };
+
+        for (const params of this.elemParams.values()) {
+          if (!params.id || params.x === undefined) continue;
+          if (params.id === targetId) continue;
+          if ((params.p || null) !== container) continue;
+          if (isSubProcessTag(params.node && params.node.tag)) continue;
+
+          const rect = {
+            x: params.x + 1,
+            y: params.y + 1,
+            width: (params.w || 0) - 2,
+            height: (params.realH || params.h || 0) - 2,
+          };
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (!overlaps(rect, thin)) continue;
+
+          const victim = repr.get(params.id);
+          if (!victim || victim.branch === undefined) continue;
+          if (victim.branch === targetBranch) continue;
+          victims.add((container || '') + ':' + victim.branch);
+        }
       }
     }
   }
