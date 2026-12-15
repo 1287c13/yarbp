@@ -121,4 +121,16 @@ export class IdGenerator {
     this.counters[prefix] = (this.counters[prefix] || 0) + 1;
     return `${prefix}_${this.counters[prefix]}`;
   }
+
+  // Занять имя, выданное автором (`#id` в ключе или `.ид`): счётчик префикса
+  // поднимается до номера занятого id, чтобы следующий автоматический id не
+  // совпал с ним. `Process_1` → следующий `next('Process')` даст `Process_2`.
+  reserve(id) {
+    const match = /^(.*)_(\d+)$/.exec(String(id ?? '').trim());
+    if (!match) return;
+    const prefix = match[1];
+    const value = parseInt(match[2], 10);
+    if (!Number.isFinite(value)) return;
+    if ((this.counters[prefix] || 0) < value) this.counters[prefix] = value;
+  }
 }

@@ -50,6 +50,18 @@ function isFlagOff(value) {
   return value === false || value === 'нет' || value === 'no';
 }
 
+// Идентификатор узла с учётом явного (`.ид` или `#id` в ключе). Явный id
+// занимает своё имя в генераторе: иначе следующий автоматический id того же
+// префикса совпал бы с ним (`процесс#Process_1` → второй процесс тоже
+// `Process_1`).
+function claimId(ctx, explicitId, prefix) {
+  if (explicitId) {
+    ctx.idGen.reserve(explicitId);
+    return explicitId;
+  }
+  return ctx.idGen.next(prefix);
+}
+
 // Все значения ключа по порядку (`resolveEventDefinitions` собирает так
 // повторные `.тип`: одно событие — несколько определений).
 function childValues(node, key) {
@@ -172,7 +184,7 @@ export function buildModel(ast, options = {}) {
 // У него нет процесса, только имя и явный id, на который ссылается `связь`.
 function buildBlackBoxPool(node, ctx) {
   const name = nodeName(node);
-  const id = extractExplicitId(node) || ctx.idGen.next('Participant');
+  const id = claimId(ctx, extractExplicitId(node), 'Participant');
   if (ctx.nodesById.has(id)) {
     warn(ctx, node, 'идентификатор «' + id + '» уже занят — пул перезаписан');
   }
@@ -376,7 +388,7 @@ function validateCompensations(nodes, ctx) {
 function buildProcess(node, ctx) {
   const process = new BpmnProcess();
   // B-7: `.ид` у процесса нужен, чтобы на него можно было ссылаться из `задача .тип вызов .вызывает = <ид>`.
-  process.id = extractExplicitId(node) || ctx.idGen.next('Process');
+  process.id = claimId(ctx, extractExplicitId(node), 'Process');
   process.name = nodeName(node);
   // Схема ЯРБП — всегда исполняемый процесс: флаг `.исполняемый` из языка убран,
   // а `isExecutable="false"` в чужом просмотрщике только вводил в заблуждение.
@@ -432,7 +444,7 @@ function buildLaneTree(process, node, ctx) {
       return byName.get(name);
     }
 
-    const id = extractExplicitId(roleNode) || ctx.idGen.next('Lane');
+    const id = claimId(ctx, extractExplicitId(roleNode), 'Lane');
     const lane = new BpmnLane(id, name);
     byName.set(name, lane);
 
@@ -576,7 +588,7 @@ function buildEvent(node, ctx, process, opts) {
     tag = catching ? 'intermediateCatchEvent' : 'intermediateThrowEvent';
   }
 
-  const id = explicitId || ctx.idGen.next(idPrefixForEvent(tag));
+  const id = claimId(ctx, explicitId, idPrefixForEvent(tag));
   const self = new BpmnFlowNode({ id, tag, name });
   self.eventDefinitions = eventDefs;
   self.parallelMultiple = parallelMultiple;
@@ -826,7 +838,7 @@ function buildTask(node, ctx, process, opts) {
 
   applyRole(node, ctx, process, opts);
 
-  const id = explicitId || ctx.idGen.next('Activity');
+  const id = claimId(ctx, explicitId, 'Activity');
   const self = new BpmnFlowNode({ id, tag, name });
   self.bounds = readBounds(node);
   self.position = node.position;
@@ -1196,7 +1208,7 @@ function buildBoundaryBranches(node, parentTask, ctx, process, opts) {
     const boundaryNode = segment[0];
     const name = nodeName(boundaryNode);
     const explicitId = extractExplicitId(boundaryNode);
-    const id = explicitId || ctx.idGen.next('BoundaryEvent');
+    const id = claimId(ctx, explicitId, 'BoundaryEvent');
     const boundary = new BpmnFlowNode({ id, tag: 'boundaryEvent', name });
     boundary.bounds = readBounds(boundaryNode);
     boundary.position = boundaryNode.position;
@@ -1249,7 +1261,7 @@ function buildGateway(node, ctx, process, opts) {
     warn(ctx, node, 'неизвестный тип шлюза «' + typeValue + '» — исключающий по умолчанию');
   }
 
-  const id = explicitId || ctx.idGen.next('Gateway');
+  const id = claimId(ctx, explicitId, 'Gateway');
   const fork = new BpmnFlowNode({ id, tag, name });
   // `событийный-параллельный` — тот же `eventBasedGateway`, но с
   // `eventGatewayType="Parallel"` (bpmn.io рисует плюс).
@@ -1536,7 +1548,7 @@ function buildSubProcess(node, ctx, process, opts) {
   const tag = typeSpec.tag;
   const triggeredByEvent = !!typeSpec.triggeredByEvent;
 
-  const id = explicitId || ctx.idGen.next('Activity');
+  const id = claimId(ctx, explicitId, 'Activity');
   const self = new BpmnFlowNode({ id, tag, name });
   self.bounds = readBounds(node);
   self.position = node.position;
@@ -1665,7 +1677,7 @@ function buildSubProcess(node, ctx, process, opts) {
 function buildSubProcessBoundary(boundaryNode, subprocess, ctx, process, opts) {
   const name = nodeName(boundaryNode);
   const explicitId = extractExplicitId(boundaryNode);
-  const id = explicitId || ctx.idGen.next('BoundaryEvent');
+  const id = claimId(ctx, explicitId, 'BoundaryEvent');
 
   const boundary = new BpmnFlowNode({ id, tag: 'boundaryEvent', name });
   boundary.bounds = readBounds(boundaryNode);

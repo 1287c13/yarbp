@@ -518,8 +518,14 @@ export class YarbpXPMConverter {
       [rightArrow, downArrow, leftArrow, topArrow] = arrows.map(getArrowConfig);
     }
 
+    // Идентификатор точки: `.ид` (свойство конвертера) или `#id` в ключе
+    // (`точка#точка-1-4 = ...` — парсер кладёт его в поле AST `id`).
     const idNode = findChildrenByKeyValue(tile, 'key', 'ид')[0];
-    const id = idNode ? ( '' + idNode.value || '').trim() : null;
+    const explicitId = idNode && idNode.value !== undefined && idNode.value !== null
+      ? String(idNode.value).trim()
+      : '';
+    const keyId = tile.id !== undefined && tile.id !== null ? String(tile.id).trim() : '';
+    const id = explicitId || keyId || null;
 
     const decisionTableNode = findChildrenByKeyValue(tile, 'key', 'таблица-решений')[0];
     const decisionTable = decisionTableNode ? this._extractDecisionTable(decisionTableNode) : null;

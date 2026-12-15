@@ -11,9 +11,16 @@ export function childValue(node, key) {
   return found.length ? found[0].value : null;
 }
 
+// Явный идентификатор узла: свойство конвертера `.ид` (перекрывает) или
+// стандартный `#id` в ключе (`задача#WaitConfirm = ...` — парсер кладёт его в
+// поле AST `id`).
 export function extractExplicitId(node) {
   const value = childValue(node, 'ид');
-  return value === null ? null : String(value);
+  if (value !== null && String(value).trim() !== '') return String(value).trim();
+  const keyId = node && node.id !== undefined && node.id !== null
+    ? String(node.id).trim()
+    : '';
+  return keyId === '' ? null : keyId;
 }
 
 // Имя узла: явное `.имя` (а также `.лэйбл`/`.название`) важнее значения после «=».

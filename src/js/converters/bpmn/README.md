@@ -92,7 +92,7 @@ XML
 > `bpmn_procurement`, `bpmn_layout_hard`, `bpmn_full_language` и прочие
 > `bpmn_*.yarbp` — файлы УДАЛЁННОГО набора `tests/converters/cases/`
 > (удалён коммитом 8fb833f). В репозитории их нет: единственный набор —
-> `notes/cases/bpmn-golden/1..8.txt`, единственный тест — `tests/bpmn_golden.py`.
+> `notes/cases/bpmn-golden/1..9.txt`, единственный тест — `tests/bpmn_golden.py`.
 > Имена оставлены как исторические обозначения решений; нынешние соответствия:
 > `2.txt` — закупка по заявке, `4.txt` — командировка, `6.txt` — возврат товара.
 > Историю файлов можно посмотреть в `git show 8fb833f^:tests/converters/cases/`.
