@@ -409,9 +409,10 @@ export class BpmnLayoutGenerator {
     if (this.compactRows) {
       for (let round = 0; round < 2; round++) {
         const movedX = this.pullColumnsLeft();
+        const movedDead = this.pullDeadEndNodes();
         const movedY = this.pullRowsTopDown(process);
         const movedJoints = this.pullGatewayFlowTargetsX();
-        if (!movedX && !movedJoints && !movedY) break;
+        if (!movedX && !movedJoints && !movedY && !movedDead) break;
       }
       // Финальное выравнивание зазоров дорожек: `pullRowsUp` вызывает его
       // только при ведущем сдвиге, поэтому 6.txt держал 54 px вместо 36.
@@ -421,6 +422,12 @@ export class BpmnLayoutGenerator {
       for (const sp of this.subprocesses) this.compactSubprocessRows(sp);
       this.compactLaneGaps(process);
     }
+
+    // Конец процесса — к правому краю контента: `pullColumnsLeft` и прочие
+    // пассы сжатия могут сдвинуть правый столбец отдельно от конца, поэтому
+    // выравнивание повторяется ПОСЛЕ сжатия (до финальных трасс и подписей).
+    this.alignEndEventRight(null, this.repr);
+    for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
 
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
     // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
@@ -4465,6 +4472,62 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * Подтяжка тупикового узла ветки влево (`.прервать-поток да` / нет
+   * исходящего потока).
+   *
+   * Тупик не продолжает поток, но колонку делит с остальным суффиксом:
+   * `pullColumnsLeft` двигает суффикс целиком, и конечное событие соседнего
+   * ряда (стоящее на `columnGap` от предыдущей фигуры) блокирует сдвиг — узел
+   * остаётся в глубине от своего шлюза. Здесь такой узел подтягивается сам,
+   * по фактической геометрии: до ближайшего препятствия в своём ряду и до
+   * плашки своего входящего потока; конечные события не двигаются.
+   */
+  pullDeadEndNodes() {
+    if (!this.compactRows) return false;
+    let moved = false;
+
+    for (const [id, elem] of this.repr) {
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'endEvent' || elem.tag === 'startEvent' || elem.tag === 'boundaryEvent') continue;
+      if (elem.outgoing && elem.outgoing.length) continue;
+      if (!this.branchSlotShiftOf(elem, null)) continue;
+      const p = this.elemParams.get(id);
+      if (!p || p.x === undefined || p.p) continue;
+      const box = this.pullBoxes([p])[0];
+      if (!box) continue;
+
+      let shift = Infinity;
+      for (const other of this.elemParams.values()) {
+        if (!other.id || other.spec || other.p || other.id === id) continue;
+        if (other.node && other.node.tag === 'boundaryEvent') continue;
+        for (const ob of this.pullBoxes([other])) {
+          const overlapY = Math.min(box.y2, ob.y2) - Math.max(box.y1, ob.y1);
+          if (overlapY <= 0.5) continue;
+          if (ob.x2 > box.x1 + 0.5) continue;
+          const need = ob.label ? LABEL_STROKE_TOUCH : LAYOUT.columnGap;
+          shift = Math.min(shift, box.x1 - ob.x2 - need);
+        }
+      }
+      for (const [, felem] of this.repr) {
+        if (felem.tag !== 'sequenceFlow' || felem.targetRef !== id) continue;
+        if (!felem.name) continue;
+        const source = this.elemParams.get(felem.sourceRef);
+        if (!source || source.x === undefined) continue;
+        const need = edgeLabelSize(felem.name).width + 2 * LAYOUT.edgeLabelGapX;
+        shift = Math.min(shift,
+          box.x1 - (source.x + (source.w || 0)) - need);
+      }
+      if (!(shift > 0.5)) continue;
+      this.shiftParamX(p, -shift);
+      moved = true;
+    }
+
+    if (moved) this.pullRefreshAll();
+    return moved;
+  }
+
+
   pullShiftParamsX(params, dx) {
     for (const p of params) {
       // Развёрнутая рамка подпроцесса не двигается этим пассом: её содержимое
@@ -4517,7 +4580,12 @@ export class BpmnLayoutGenerator {
         continue;
       }
 
-      const need = this.pullTargetX(k);
+      // Зазор считается по СВОЕМУ ребру: плашка «нет» соседней ветки не
+      // должна запрещать подтяжку колонки из-за неразмеченного потока.
+      const need = elem.name
+        ? Math.max(LAYOUT.columnGap,
+            edgeLabelSize(elem.name).width + 2 * LAYOUT.edgeLabelGapX)
+        : LAYOUT.columnGap;
       const sourceRight = source.x + (source.w || 0);
       const targetRight = target.x + (target.w || 0);
       if (sourcePrefix && target.x >= sourceRight - 0.5) {
@@ -5913,19 +5981,18 @@ export class BpmnLayoutGenerator {
     const owner = processId || null;
 
     const ends = [];
+    let right = -Infinity;
     for (const [id, elem] of repr) {
-      if (elem.tag !== 'endEvent') continue;
-
+      if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+      if (elem.tag === 'boundaryEvent') continue;
       const p = this.elemParams.get(id);
       if (!p || p.x === undefined || p.spec) continue;
       if ((p.p || null) !== owner) continue;
-      ends.push(p);
+      if (elem.tag === 'endEvent') ends.push(p);
+      right = Math.max(right, p.x + (p.w || 0));
     }
 
-    if (ends.length < 2) return;
-
-    let right = -Infinity;
-    for (const p of ends) right = Math.max(right, p.x + (p.w || 0));
+    if (!ends.length || right === -Infinity) return;
     for (const p of ends) p.x = right - (p.w || 0);
   }
 
