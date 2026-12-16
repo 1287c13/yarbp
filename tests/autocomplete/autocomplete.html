@@ -452,6 +452,53 @@ check('стенд: поле ввода и меню подсказок созда
   check('BPMN: на верхнем уровне предлагается пул-чёрный-ящик',
     rootLabels.includes('пул'), rootLabels.join(' | '));
 
+  // Директивы конвертера (`suggestions.directives`): движок добавляет их к
+  // общим, только когда выбран BPMN. Директива `! алгоритм-автораскладки`
+  // должна быть в меню — иначе о переключателе раскладки не узнать.
+  const layoutDirectiveLabels = bpmnSuggest('! как бпмн\n! ');
+  check('BPMN: в директивах конвертера — «алгоритм-автораскладки»',
+    layoutDirectiveLabels.includes('алгоритм-автораскладки') &&
+    layoutDirectiveLabels.includes('как') &&
+    layoutDirectiveLabels.includes('импорт'),
+    layoutDirectiveLabels.join(' | '));
+
+  const layoutDocDirectiveLabels = bpmnSuggest('! как бпмн\n!');
+  check('BPMN: на строке «!» директива конвертера — с «!» в подписи',
+    layoutDocDirectiveLabels.includes('! алгоритм-автораскладки'),
+    layoutDocDirectiveLabels.join(' | '));
+
+  const layoutAlgorithmLabels = bpmnSuggest(
+    '! как бпмн\n! алгоритм-автораскладки ');
+  check('BPMN: у директивы автораскладки — значения алгоритмов',
+    layoutAlgorithmLabels.includes('yarbp') &&
+    layoutAlgorithmLabels.includes('bpmn-io-2') &&
+    !layoutAlgorithmLabels.includes('bpmn-io'),
+    layoutAlgorithmLabels.join(' | '));
+
+  const layoutAliasLabels = bpmnSuggest(
+    '! как бпмн\n! алгоритм-автораскладки бпмн-ио-2');
+  check('BPMN: алиас «бпмн-ио-2» поднимает «bpmn-io-2»',
+    layoutAliasLabels[0] === 'bpmn-io-2', layoutAliasLabels.join(' | '));
+
+  const foreignText = '! как форма-тсд\nформа\n! ';
+  const foreignLexer = new YarbpLexer();
+  foreignLexer.setInitialState(foreignText);
+  foreignLexer.tokenize();
+  const foreignResult = provider.update({
+    tokens: foreignLexer.tokens,
+    ast: new YarbpParser(foreignLexer).getAST(),
+    cursorOffset: foreignText.length,
+    text: foreignText,
+    flavor: new YarbpFlavor('как форма-тсд'),
+    force: true,
+  });
+  const foreignLabels = (foreignResult?.suggestions || [])
+    .map(item => item.label);
+  check('директивы конвертера не протекают в чужой конвертер',
+    foreignLabels.includes('как') &&
+    !foreignLabels.includes('алгоритм-автораскладки'),
+    foreignLabels.join(' | '));
+
   const roleLabels = bpmnSuggest([
     '! как бпмн',
     'процесс = Заказ',
@@ -1240,6 +1287,48 @@ check('после «! as » нет лишних английских синон�
   !items.includes('form') && !items.includes('protobuf') &&
   !items.includes('swagger') && items.filter(item => item === 'ui').length === 1,
   items.join(' | '));
+
+/* Директивы конвертера: при `! как бпмн` в меню появляется переключатель
+   раскладки, а после его имени — значения алгоритмов. */
+editor.value = '';
+editor.setSelectionRange(0, 0);
+fireInput();
+await wait(220);
+await type('! как бпмн\n');
+await wait(250);
+await type('! ');
+opened = await revealMenu();
+await waitLabels('как');
+items = labels();
+check('BPMN: в меню директив — «алгоритм-автораскладки»',
+  opened && items.includes('алгоритм-автораскладки') && items.includes('как'),
+  menuState() + ': ' + items.join(' | '));
+
+await type('алг');
+await wait(300);
+items = labels();
+check('BPMN: ввод «алг» поднимает «алгоритм-автораскладки»',
+  items[0] === 'алгоритм-автораскладки', items.join(' | '));
+
+await press('Tab', {}, 250);
+expectText('директива автораскладки вставлена целиком',
+  '! как бпмн\n! алгоритм-автораскладки ');
+
+opened = await waitState('list');
+items = labels();
+check('BPMN: после директивы предложены алгоритмы раскладки',
+  opened && items.includes('yarbp') && items.includes('bpmn-io-2') &&
+  !items.includes('bpmn-io'), items.join(' | '));
+
+await type('bpmn-io-2');
+await wait(300);
+items = labels();
+check('BPMN: ввод «bpmn-io-2» поднимает свой алгоритм',
+  items[0] === 'bpmn-io-2', items.join(' | '));
+
+await press('Tab', {}, 250);
+expectText('алгоритм вставлен с переводом строки',
+  '! как бпмн\n! алгоритм-автораскладки bpmn-io-2\n');
 
 /* Латиница в начале документа оставляет только латинские директивы. */
 editor.value = '';

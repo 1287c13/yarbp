@@ -5,76 +5,70 @@
 //   - метод `generate()` заполняет ГЕОМЕТРИЮ BpmnModel, не меняя семантику:
 //     `node.bounds`, `node.labelPos`, `flow.waypoints`, `flow.labelPos`,
 //     `lane.bounds`, `process.bounds`;
-//   - `options.processes` — подмножество процессов документа, если в нём
-//     смешаны алгоритмы (`.алгоритм-автораскладки` у процесса).
+//   - `options.processes` — подмножество процессов документа (по умолчанию все).
 //
-// Модули:
-//   - `yarbp`   — собственная раскладка ЯРБП (`yarbp/BpmnLayoutGenerator.js`),
-//                 алгоритм по умолчанию;
-//   - `bpmn.io` — порт `bpmn-io/bpmn-auto-layout` 1.3.0
-//                 (`bpmnio/BpmnIoLayoutGenerator.js`).
-//
-// Выбор модуля — по `process.layoutAlgorithm` (канонический id из
-// `shared/bpmnModel/definitions.js`); без атрибута — `yarbp`.
+// Выбор модуля — директивой конвертера `! алгоритм-автораскладки <значение>`
+// (доступна при `! как БПМН`):
+//   без директивы — `yarbp` (собственная раскладка ЯРБП);
+//   `bpmn-io-2`   — порт `bpmn-io/bpmn-auto-layout` 2.0.0-alpha.2 (`bpmnio2/`).
+// Неизвестное значение — предупреждение конвертера и раскладка ЯРБП.
 
+import { BpmnLayoutGenerator } from './yarbp/BpmnLayoutGenerator.js';
+import { BpmnIo2LayoutGenerator } from './bpmnio2/BpmnIo2LayoutGenerator.js';
 import {
   DEFAULT_LAYOUT_ALGORITHM,
+  LAYOUT_ALGORITHM_TITLES,
   normalizeLayoutAlgorithm,
-} from '../../shared/bpmnModel/definitions.js';
-import { BpmnLayoutGenerator } from './yarbp/BpmnLayoutGenerator.js';
-import { BpmnIoLayoutGenerator } from './bpmnio/BpmnIoLayoutGenerator.js';
+} from './algorithms.js';
 
-export { DEFAULT_LAYOUT_ALGORITHM };
+// Словарь директивы — отдельным лёгким модулем (`algorithms.js`): им пользуются
+// подсказки, а этот файл тянет тяжёлые генераторы и грузится с рендерером BPMN.
+export {
+  DEFAULT_LAYOUT_ALGORITHM,
+  LAYOUT_DIRECTIVE_NAME,
+  LAYOUT_ALGORITHM_ALIASES,
+  LAYOUT_ALGORITHM_TITLES,
+  LAYOUT_ALGORITHM_VALUES,
+  normalizeLayoutAlgorithm,
+  readLayoutDirective,
+} from './algorithms.js';
 
+// `pipeline: true` — модуль раскладывает только граф процесса (узлы, потоки,
+// дорожки, пул), а артефакты, message flow, стек пулов, группы и ассоциации
+// достраивает общий конвейер `layout/pipeline/` (раскладка ЯРБП).
+// `pipeline: false` — модуль отдаёт геометрию схемы целиком (порт 2.0:
+// подписи, артефакты, message flow, пулы), конвейер его вывод не трогает.
 export const LAYOUT_MODULES = Object.freeze([
   {
     id: 'yarbp',
-    title: 'Раскладка ЯРБП',
+    title: LAYOUT_ALGORITHM_TITLES['yarbp'],
+    pipeline: true,
     create: (model, options) => new BpmnLayoutGenerator(model, options),
   },
   {
-    id: 'bpmn.io',
-    title: 'Алгоритм bpmn-auto-layout (bpmn.io)',
-    create: (model, options) => new BpmnIoLayoutGenerator(model, options),
+    id: 'bpmn-io-2',
+    title: LAYOUT_ALGORITHM_TITLES['bpmn-io-2'],
+    pipeline: false,
+    create: (model, options) => new BpmnIo2LayoutGenerator(model, options),
   },
 ]);
 
-const MODULE_BY_ID = new Map(LAYOUT_MODULES.map(module => [module.id, module]));
+const MODULE_BY_ID = new Map(LAYOUT_MODULES.map(module => [ module.id, module ]));
 
-/** Канонический id алгоритма процесса (по умолчанию — алгоритм ЯРБП). */
-export function layoutAlgorithmOf(process) {
-  const value = process && process.layoutAlgorithm;
-  if (!value) return DEFAULT_LAYOUT_ALGORITHM;
-  return normalizeLayoutAlgorithm(value) || DEFAULT_LAYOUT_ALGORITHM;
+function moduleFor(algorithm) {
+  const id = normalizeLayoutAlgorithm(algorithm) || DEFAULT_LAYOUT_ALGORITHM;
+  return MODULE_BY_ID.get(id) || MODULE_BY_ID.get(DEFAULT_LAYOUT_ALGORITHM);
 }
 
-/** Модуль раскладки процесса (описание из `LAYOUT_MODULES`). */
-export function layoutModuleFor(process) {
-  return MODULE_BY_ID.get(layoutAlgorithmOf(process))
-    || MODULE_BY_ID.get(DEFAULT_LAYOUT_ALGORITHM);
+/** Разложить модель выбранным модулем раскладки (по умолчанию — ЯРБП). */
+export function generateLayout(model, algorithm = DEFAULT_LAYOUT_ALGORITHM) {
+  const module = moduleFor(algorithm);
+  const generator = module.create(model, { processes: model.processes });
+  generator.generate();
+  return module.id;
 }
 
-/**
- * Разложить модель: процессы группируются по модулю раскладки, и каждый модуль
- * получает только свои процессы.
- *
- * Один алгоритм на документ — прежний путь: группа одна, `processes` совпадает
- * с `model.processes`. Смешанный документ (у одного процесса
- * `.алгоритм-автораскладки bpmn.io`, у другого нет) раскладывается двумя
- * модулями, каждый — в своих процессах; общие пост-пассы DI (`BpmnDiGenerator`)
- * работают уже по итоговой геометрии модели.
- */
-export function generateLayout(model) {
-  const groups = new Map();
-
-  for (const process of model.processes) {
-    const module = layoutModuleFor(process);
-    if (!groups.has(module)) groups.set(module, []);
-    groups.get(module).push(process);
-  }
-
-  for (const [module, processes] of groups) {
-    const generator = module.create(model, { processes });
-    generator.generate();
-  }
+/** Нужны ли после модуля этапы общего конвейера (`layout/pipeline/`). */
+export function layoutUsesPipeline(algorithm = DEFAULT_LAYOUT_ALGORITHM) {
+  return moduleFor(algorithm).pipeline !== false;
 }

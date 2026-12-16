@@ -55,26 +55,31 @@ export class SuggestionProvider {
     if (this.isInsideCodeBlock(tokens, cursorOffset)) return null;
 
     const language = this.detectLanguage(tokens, source);
+    const config = flavor?.flavorData?.suggestions;
 
-    // Уже распознанная директива: подсказки по директивам работают при любом конвертере, в том числе без собственного словаря.
+    // Уже распознанная директива: подсказки по директивам работают при любом
+    // конвертере, в том числе без собственного словаря. Свои директивы
+    // конвертер описывает в `suggestions.directives` — движок добавляет их к
+    // общим (`commonDirectives.js`), когда этот конвертер выбран.
     const directive = this.findDirectiveAt(tokens, cursorOffset, source);
     if (directive) {
-      return this.resolveDirectiveContext(directive, cursorOffset, source, language);
+      return this.resolveDirectiveContext(
+        directive, cursorOffset, source, language, config);
     }
-
-    const config = flavor?.flavorData?.suggestions;
 
     // Набран `!` — директива уже начата, даже если лексер ещё не собрал `DIRECTIVE` (без пробела после `!` есть только…
     const lineStart = source.lastIndexOf('\n', cursorOffset - 1) + 1;
     const lineBefore = source.slice(lineStart, cursorOffset);
     if (/^\s*!/.test(lineBefore)) {
-      return this.resolveDocumentContext(cursorOffset, source, force, language);
+      return this.resolveDocumentContext(
+        cursorOffset, source, force, language, config);
     }
 
     // У конвертера нет словаря контекстных подсказок (`json`, `xml`, `ast`, `openapi`, `мермейд`, …).
     if (!config) {
       if (!this.isAtEmptyFileStart(source, cursorOffset)) return null;
-      return this.resolveDocumentContext(cursorOffset, source, force, language);
+      return this.resolveDocumentContext(
+        cursorOffset, source, force, language, config);
     }
 
     if (ast) {
@@ -84,7 +89,46 @@ export class SuggestionProvider {
     // AST не собрался — контекст недоступен.
     if (!this.isAtEmptyFileStart(source, cursorOffset)) return null;
 
-    return this.resolveDocumentContext(cursorOffset, source, force, language);
+    return this.resolveDocumentContext(
+      cursorOffset, source, force, language, config);
+  }
+
+  /**
+   * Словарь директив: общие (`commonDirectives.js`) плюс директивы выбранного
+   * конвертера. Конвертер описывает в `suggestions.directives` только своё:
+   * `{ names: [...], values: { '<имя>': { blockDoc, variants } } }` — формат
+   * тот же, что у `COMMON_DIRECTIVES`. Без `directives` словарь не меняется, и
+   * чужие директивы в меню не протекают.
+   */
+  directiveCatalog(config) {
+    const own = config && config.directives;
+    if (!own) return COMMON_DIRECTIVES;
+
+    return {
+      names: [...COMMON_DIRECTIVES.names, ...(own.names || [])],
+      values: { ...COMMON_DIRECTIVES.values, ...(own.values || {}) },
+    };
+  }
+
+  // Варианты для строки, начинающейся с `!`: общие (`! как`, `! импорт`, …)
+  // плюс директивы конвертера — с тем же `!` в подписи, как у общей ветки.
+  documentDirectiveVariants(config) {
+    const own = config && config.directives;
+    const names = (own && own.names) || [];
+    if (!names.length) return DOCUMENT_DIRECTIVES.variants;
+
+    return [
+      ...DOCUMENT_DIRECTIVES.variants,
+      ...names.map(name => ({
+        label: '! ' + name.label,
+        insert: '! ' + name.insert,
+        ...(name.aliases
+          ? { aliases: name.aliases.map(alias => '! ' + alias) }
+          : {}),
+        ...(name.language ? { language: name.language } : {}),
+        doc: name.doc,
+      })),
+    ];
   }
 
   /**
@@ -155,10 +199,11 @@ export class SuggestionProvider {
     return i;
   }
 
-  resolveDirectiveContext(token, cursorOffset, text, language = null) {
+  resolveDirectiveContext(token, cursorOffset, text, language = null, config = null) {
     const valueStart = this.directiveValueStart(token, text);
     const valueUpToCursor = text.slice(valueStart, cursorOffset);
     const parts = valueUpToCursor.split(' ').filter(Boolean);
+    const catalog = this.directiveCatalog(config);
 
     const charBefore = cursorOffset > 0 ? text[cursorOffset - 1] : '';
     const endsWithSpace = charBefore === ' ' || charBefore === '\n' || charBefore === '\t';
@@ -167,7 +212,7 @@ export class SuggestionProvider {
 
     if (parts.length === 0 || (parts.length === 1 && !endsWithSpace)) {
       const prefix = parts[0] ?? '';
-      const variants = this.matchVariants(COMMON_DIRECTIVES.names, prefix, language);
+      const variants = this.matchVariants(catalog.names, prefix, language);
       if (!variants.length) return null;
 
       // Пользователь мог набрать `!к` без пробела.
@@ -190,7 +235,7 @@ export class SuggestionProvider {
       return this.resolveImportDirectiveContext(token, cursorOffset, text);
     }
 
-    const entry = COMMON_DIRECTIVES.values[directiveKey];
+    const entry = catalog.values[directiveKey];
     if (!entry) return null;
 
     const entryLanguage = directiveKey === 'as'
@@ -250,7 +295,7 @@ export class SuggestionProvider {
     };
   }
 
-  resolveDocumentContext(cursorOffset, text, force, language = null) {
+  resolveDocumentContext(cursorOffset, text, force, language = null, config = null) {
     const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
     const lineBefore = text.slice(lineStart, cursorOffset);
     const isLineStart = !lineBefore.trim();
@@ -270,7 +315,8 @@ export class SuggestionProvider {
     if (!force && !/^\s*!/.test(lineBefore)) return null;
 
     const { from, word } = this.currentWord(text, cursorOffset);
-    const variants = this.matchVariants(DOCUMENT_DIRECTIVES.variants, word, language);
+    const variants = this.matchVariants(
+      this.documentDirectiveVariants(config), word, language);
     if (!variants.length) return null;
 
     // Варианты этой ветки включают `!` («! как»).

@@ -286,8 +286,8 @@ export const ATTRIBUTE_KEYS = Object.freeze(new Set([
   'свернутый',
   'метод',
   'порядок',
-  // Граничное событие подпроцесса: `.граничное да` — ветка подпроцесса
-  // прикреплена к его границе; по умолчанию `нет` (событие внутри потока).
+  // Граничное событие: `.граничное да` — явная метка второго/следующего
+  // граничного события задачи; по умолчанию `нет`.
   'граничное',
   // Множественное событие: `.срабатывание все` (parallelMultiple) или `любое`.
   'срабатывание',
@@ -312,39 +312,7 @@ export const ATTRIBUTE_KEYS = Object.freeze(new Set([
   'ошибка',
   'сигнал',
   'эскалация',
-  // `.алгоритм-автораскладки bpmn.io` у процесса — выбор модуля раскладки
-  // (см. `converters/bpmn/layout/index.js`). Без ключа — раскладка ЯРБП.
-  'алгоритм-автораскладки',
 ]));
-
-// Алгоритмы автораскладки: канонический id <- значения атрибута процесса
-// `.алгоритм-автораскладки` (латиница/кириллица, точка/дефис — как удобно).
-export const DEFAULT_LAYOUT_ALGORITHM = 'yarbp';
-
-export const LAYOUT_ALGORITHM_ALIASES = Object.freeze({
-  'yarbp':      'yarbp',
-  'ярбп':       'yarbp',
-  'bpmn.io':    'bpmn.io',
-  'bpmn-io':    'bpmn.io',
-  'bpmnio':     'bpmn.io',
-  'бпмн.ио':    'bpmn.io',
-  'бпмн-ио':    'bpmn.io',
-});
-
-// Канонические значения для подсказок (редактор).
-export const LAYOUT_ALGORITHM_VALUES = Object.freeze(['yarbp', 'bpmn.io']);
-
-/**
- * Нормализовать значение `.алгоритм-автораскладки`.
- * Пустое значение — алгоритм по умолчанию; неизвестное — `null` (будет
- * предупреждение, как у неизвестного `.тип`).
- */
-export function normalizeLayoutAlgorithm(value) {
-  const text = String(value === null || value === undefined ? '' : value)
-    .trim().toLowerCase();
-  if (!text) return DEFAULT_LAYOUT_ALGORITHM;
-  return LAYOUT_ALGORITHM_ALIASES[text] || null;
-}
 
 export const ENTITY_KEYS = Object.freeze(new Set([
   'комментарий',

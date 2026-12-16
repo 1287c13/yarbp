@@ -22,7 +22,6 @@ import {
   LOCATION, LOOP, ARTIFACT_OFFSETS,
   ARTIFACT_SIDE_MAP, ARTIFACT_DEFAULT_SIDE, ARTIFACT_DEFAULT_INSIDE,
   KNOWN_NODE_KEYS,
-  LAYOUT_ALGORITHM_ALIASES, normalizeLayoutAlgorithm,
   isFlowNode, isArtifact,
 } from './definitions.js';
 
@@ -137,16 +136,6 @@ export function buildModel(ast, options = {}) {
     const proc = buildProcess(pNode, ctx);
     pruneEmptyLanes(proc, ctx);
     definitions.processes.push(proc);
-  }
-
-  // `.алгоритм-автораскладки` наследуется между процессами, как `.роль` между
-  // узлами: объявленный у первого процесса, он действует на все следующие
-  // процессы без своего атрибута; явный атрибут переключает алгоритм со своего
-  // процесса. Не объявлен нигде — алгоритм по умолчанию (ЯРБП).
-  let inheritedAlgorithm = null;
-  for (const proc of definitions.processes) {
-    if (proc.layoutAlgorithm) inheritedAlgorithm = proc.layoutAlgorithm;
-    else proc.layoutAlgorithm = inheritedAlgorithm;
   }
 
   const blackBoxes = poolNodes.map(pNode => buildBlackBoxPool(pNode, ctx));
@@ -412,20 +401,6 @@ function buildProcess(node, ctx) {
   process.isExecutable = true;
   // B-7: `.пул = <имя>` → имя пула-участника.
   process.poolName = childValue(node, 'пул') || nodeName(node) || null;
-  // `.алгоритм-автораскладки bpmn.io` — модуль раскладки этого процесса.
-  // Пустое значение — алгоритм ЯРБП; неизвестное — предупреждение и
-  // алгоритм по умолчанию (как у неизвестного `.тип`).
-  const algorithmValue = childValue(node, 'алгоритм-автораскладки');
-  if (algorithmValue !== null && String(algorithmValue).trim() !== '') {
-    const algorithm = normalizeLayoutAlgorithm(algorithmValue);
-    if (algorithm === null) {
-      warn(ctx, node, 'неизвестный алгоритм автораскладки «' + algorithmValue +
-        '»: допустимо ' + Object.keys(LAYOUT_ALGORITHM_ALIASES).join(', ') +
-        ' — раскладка ЯРБП по умолчанию');
-    } else {
-      process.layoutAlgorithm = algorithm;
-    }
-  }
   process.bounds = readBounds(node);
   process.position = node.position;
   process._pendingArtifacts = {
