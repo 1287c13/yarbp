@@ -22,8 +22,9 @@
 //   - раскладка ВСЕХ процессов документа (в bpmn-auto-layout — только первый
 //     участник collaboration).
 //
-// Числа клетки — часть алгоритма и не вынесены в `layoutConfig.js` (там числа
-// нашего алгоритма ЯРБП): 150×140, фигура 100×80 / 50×50 / 36×36.
+// Числа клетки — часть алгоритма: фигуры 100×80 / 50×50 / 36×36; в оригинале
+// клетка 150×140, у нас шаг колонки/ряда = фигура + зазор из `layoutConfig.js`
+// (`bpmnioColumnGap`, `bpmnioRowGap`).
 
 import { isSubProcessTag } from '../../../shared/bpmnModel/definitions.js';
 import {
@@ -34,12 +35,9 @@ import {
 import { LAYOUT } from '../layoutConfig.js';
 import { Grid } from './Grid.js';
 import {
-  CELL_WIDTH, CELL_HEIGHT,
+  TASK_WIDTH, TASK_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
   connectElements, ensureExitBottom,
 } from './connectElements.js';
-
-const TASK_WIDTH = 100;
-const TASK_HEIGHT = 80;
 
 const GATEWAY_TAGS = new Set([
   'exclusiveGateway', 'parallelGateway', 'inclusiveGateway',
@@ -131,6 +129,14 @@ export class BpmnIoLayoutGenerator {
       scope.grid = grid;
       this.grids.set(item.container, grid);
 
+      // Дорожки (`.роль`) — слой ЯРБП: в bpmn-auto-layout 1.3.0 их нет.
+      // После DFS ряды режутся по дорожкам и собираются полосами в порядке
+      // объявления ролей — иначе узлы разных исполнителей стоят в одном ряду
+      // и полосы дорожек режут их пополам.
+      if (item.level === 0 && item.container.lanes && item.container.lanes.length) {
+        this.normalizeLaneRows(item.container, grid);
+      }
+
       this.expandGridHorizontally(grid);
       this.expandGridVertically(grid);
 
@@ -142,7 +148,9 @@ export class BpmnIoLayoutGenerator {
     }
 
     // drawProcesses: корневая сетка задаёт рамку подпроцесса, дочерняя
-    // рисуется уже внутри неё — начало координат сдвинуто от рамки на 50/40.
+    // рисуется уже внутри неё. Сдвиг — половина фигуры (`width / 2`,
+    // `height / 2`): при исходной клетке 150×140 это ровно 50/40 оригинала
+    // (`CELL_WIDTH / 2 - width / 4`, `CELL_HEIGHT - height - height / 4`).
     const smallestFirst = [ ...containers ].sort((a, b) => a.level - b.level);
     for (const item of smallestFirst) {
       const grid = this.grids.get(item.container);
@@ -158,8 +166,8 @@ export class BpmnIoLayoutGenerator {
 
       const { width, height } = getDefaultSize(node);
       this.generateDi(item.container, grid, {
-        x: node.bounds.x + CELL_WIDTH / 2 - width / 4,
-        y: node.bounds.y + CELL_HEIGHT - height - height / 4,
+        x: node.bounds.x + width / 2,
+        y: node.bounds.y + height / 2,
       });
     }
 
@@ -443,6 +451,69 @@ export class BpmnIoLayoutGenerator {
   }
 
   /**
+   * Дорожки: строки сетки → полосы дорожек (слой ЯРБП).
+   *
+   * bpmn-auto-layout@1.3.0 дорожек не знает: цепочка одной строкой проходит
+   * через всех исполнителей, и узлы разных `.роль` оказываются в одном ряду.
+   * Полосы дорожек, выведенные из вертикального габарита узлов, в этом случае
+   * режут ряд пополам (и дают нулевые высоты). Поэтому после DFS каждая строка
+   * режется на серии подряд идущих узлов одной дорожки, серии собираются по
+   * дорожкам в порядке `process.lanes` (сверху вниз) — каждая дорожка занимает
+   * свои строки, и `layoutLanes` получает непересекающиеся габариты.
+   */
+  normalizeLaneRows(process, grid) {
+    const laneOrder = process.lanes.map(lane => lane.id);
+    if (!laneOrder.length) return;
+    const laneRank = new Map(laneOrder.map((id, index) => [ id, index ]));
+    const defaultLaneId = laneOrder[0];
+
+    const runs = [];
+
+    grid.grid.forEach((row, rowIndex) => {
+      if (!row || !row.length) return;
+
+      const cells = [];
+      row.forEach((element, col) => {
+        if (element) cells.push({ col, element });
+      });
+      if (!cells.length) return;
+
+      let current = null;
+      let lastLaneId = defaultLaneId;
+
+      for (const cell of cells) {
+        let laneId = cell.element.laneId || lastLaneId;
+        if (!laneRank.has(laneId)) laneId = defaultLaneId;
+
+        if (!current || current.laneId !== laneId) {
+          current = { laneId, rowIndex, cells: [] };
+          runs.push(current);
+        }
+        current.cells.push(cell);
+        lastLaneId = laneId;
+      }
+    });
+
+    const rows = [];
+
+    for (const laneId of laneOrder) {
+      const laneRuns = runs
+        .filter(run => run.laneId === laneId)
+        .sort((a, b) => (a.rowIndex - b.rowIndex) || (a.cells[0].col - b.cells[0].col));
+
+      for (const run of laneRuns) {
+        const line = [];
+        for (const { col, element } of run.cells) {
+          line[col] = element;
+        }
+        rows.push(line);
+      }
+    }
+
+    grid.grid = rows;
+  }
+
+  /**
    * Развёрнутые подпроцессы в столбце: вставить столько пустых столбцов,
    * сколько нужно их дочерней сетке (не меньше двух).
    */
@@ -517,6 +588,9 @@ export class BpmnIoLayoutGenerator {
       attachers.forEach((attacher, index) => {
         attacher.bounds = this.getAttacherBounds(attacher, element, index, attachers.length);
         this.positions.set(attacher, { row, col });
+        // Подпись граничного события ставим до маршрутизации: `ensureExitBottom`
+        // опускает выход ветки ниже подписи, если она ниже дна клетки.
+        if (attacher.name) attacher.labelPos = this.boundaryLabelPos(attacher, 'r');
       });
     }
 
@@ -540,6 +614,31 @@ export class BpmnIoLayoutGenerator {
         }
       }
     }
+
+    // Подпись граничного события — после трасс: если коридор его ветки идёт
+    // справа (вертикаль на `sourceMid.x + CELL_WIDTH / 2`), подпись уходит
+    // влево от кружка, чтобы линия не шла сквозь текст.
+    for (const { element } of grid.elementsByPosition()) {
+      const attachers = scope.attachersOf.get(element.id) || [];
+      for (const attacher of attachers) {
+        if (attacher.labelPos) this.adjustBoundaryLabelSide(attacher, scope);
+      }
+    }
+  }
+
+  /**
+   * Сторона подписи граничного события: справа по умолчанию; если трасса
+   * ветки пересекает правую рамку подписи — пробуем левую.
+   */
+  adjustBoundaryLabelSide(node, scope) {
+    const flows = this.outgoingEdges(node, scope);
+    if (!flows.length) return;
+
+    const right = this.boundaryLabelPos(node, 'r');
+    if (!labelCrossedByFlows(right, flows)) return;
+
+    const left = this.boundaryLabelPos(node, 'l');
+    if (!labelCrossedByFlows(left, flows)) node.labelPos = left;
   }
 
   getBounds(element, row, col, shift) {
@@ -590,6 +689,28 @@ export class BpmnIoLayoutGenerator {
    * шлюз — сверху, событие — под кружком, граничное — справа, задача и
    * подпроцесс — внутри фигуры (`labelPos` не нужен).
    */
+  /**
+   * Подпись граничного события: справа от кружка и ниже его центра.
+   *
+   * Центр кружка — это нижняя грань владельца, куда входит линия сообщения
+   * (и выходит ветка); подпись по центру кружка ложилась на эту линию и на
+   * границу владельца. Сдвиг `bpmnioBoundaryLabelOffsetY` опускает её ниже,
+   * `bpmnioBoundaryLabelGap` уводит вправо от наконечника стрелки.
+   */
+  boundaryLabelPos(node, side = 'r') {
+    const size = eventLabelSize(node.name);
+    const gap = LAYOUT.bpmnioBoundaryLabelGap;
+    const x = side === 'l'
+      ? node.bounds.x - gap - size.width
+      : node.bounds.x + node.bounds.width + gap;
+    return {
+      x,
+      y: node.bounds.y + node.bounds.height / 2 + LAYOUT.bpmnioBoundaryLabelOffsetY,
+      width: size.width,
+      height: size.height,
+    };
+  }
+
   attachNodeLabels(process) {
     for (const node of collectAllNodes(process.flowNodes)) {
       if (!node.bounds) continue;
@@ -616,14 +737,8 @@ export class BpmnIoLayoutGenerator {
           height: size.height,
         };
       } else if (node.tag === 'boundaryEvent') {
-        const size = eventLabelSize(node.name);
-        const gap = 2.25 * LAYOUT.eventLabelGap;
-        node.labelPos = {
-          x: node.bounds.x + node.bounds.width + gap,
-          y: node.bounds.y + (node.bounds.height - size.height) / 2,
-          width: size.width,
-          height: size.height,
-        };
+        // Подпись уже поставлена при отрисовке (`boundaryLabelPos`) и при
+        // необходимости уведена влево от коридора ветки — не перетираем.
       } else {
         node.labelPos = null;
       }
@@ -827,6 +942,31 @@ export class BpmnIoLayoutGenerator {
       }
     }
   }
+}
+
+/**
+ * Пересекает ли трасса (ортогональные отрезки) рамку подписи.
+ * Касание рамки не считается пересечением текста.
+ */
+function labelCrossedByFlows(box, flows) {
+  for (const flow of flows) {
+    const points = flow.waypoints || [];
+    for (let i = 0; i + 1 < points.length; i++) {
+      const [ x1, y1 ] = points[i];
+      const [ x2, y2 ] = points[i + 1];
+
+      if (Math.abs(x1 - x2) < 0.01) {
+        const yLo = Math.max(Math.min(y1, y2), box.y);
+        const yHi = Math.min(Math.max(y1, y2), box.y + box.height);
+        if (x1 > box.x && x1 < box.x + box.width && yHi > yLo) return true;
+      } else if (Math.abs(y1 - y2) < 0.01) {
+        const xLo = Math.max(Math.min(x1, x2), box.x);
+        const xHi = Math.min(Math.max(x1, x2), box.x + box.width);
+        if (y1 > box.y && y1 < box.y + box.height && xHi > xLo) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**

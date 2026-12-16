@@ -139,6 +139,16 @@ export function buildModel(ast, options = {}) {
     definitions.processes.push(proc);
   }
 
+  // `.алгоритм-автораскладки` наследуется между процессами, как `.роль` между
+  // узлами: объявленный у первого процесса, он действует на все следующие
+  // процессы без своего атрибута; явный атрибут переключает алгоритм со своего
+  // процесса. Не объявлен нигде — алгоритм по умолчанию (ЯРБП).
+  let inheritedAlgorithm = null;
+  for (const proc of definitions.processes) {
+    if (proc.layoutAlgorithm) inheritedAlgorithm = proc.layoutAlgorithm;
+    else proc.layoutAlgorithm = inheritedAlgorithm;
+  }
+
   const blackBoxes = poolNodes.map(pNode => buildBlackBoxPool(pNode, ctx));
 
   definitions.rootElements = ctx.rootElements;

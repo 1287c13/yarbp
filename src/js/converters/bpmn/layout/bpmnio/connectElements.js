@@ -7,9 +7,15 @@
 //   `element.gridPosition`     → `env.positionOf(element)`;
 //   `source.grid`/`attachedToRef.grid` → `env.gridOf(node)` (сетка подпроцесса).
 
-export const CELL_WIDTH = 150;
-export const CELL_HEIGHT = 140;
-const TASK_HEIGHT = 80;
+import { LAYOUT } from '../layoutConfig.js';
+
+export const TASK_WIDTH = 100;
+export const TASK_HEIGHT = 80;
+
+// Клетка сетки: фигура задачи + зазор `bpmnioColumnGap`/`bpmnioRowGap` из
+// `layoutConfig.js` (в оригинале 150×140 — константы шага, здесь вынесены).
+export const CELL_WIDTH = TASK_WIDTH + LAYOUT.bpmnioColumnGap;
+export const CELL_HEIGHT = TASK_HEIGHT + LAYOUT.bpmnioRowGap;
 
 export function getMid(bounds) {
   return {
@@ -330,9 +336,19 @@ export function ensureExitBottom(source, waypoints, [ row, col ], env) {
   }
 
   const baseSourceGrid = baseGridOf(source, env);
-  const bottomY = baseSourceGrid
+  let bottomY = baseSourceGrid
     ? (row + baseSourceGrid.getGridDimensions()[0] + 1) * CELL_HEIGHT
     : (row + 1) * CELL_HEIGHT;
+
+  // Подпись граничного события — наш слой (в bpmn-auto-layout подписей нет):
+  // горизонталь выхода не должна идти сквозь текст, поэтому опускаем её ниже
+  // подписи, если та оказалась ниже дна клетки.
+  if (source.labelPos) {
+    const labelBottom = source.labelPos.y + source.labelPos.height
+      + LAYOUT.bpmnioBoundaryLabelClearance;
+    if (labelBottom > bottomY) bottomY = labelBottom;
+  }
+
   const rightX = baseSourceGrid
     ? (col + baseSourceGrid.getGridDimensions()[1] + 1) * CELL_WIDTH
     : (col + 1) * CELL_WIDTH;
