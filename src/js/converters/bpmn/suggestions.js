@@ -3,6 +3,7 @@ import {
   EVENT_DIRECTION,
   LOCATION, LOOP, SUBPROCESS_TYPE_MAP,
   MULTIPLE_TRIGGER,
+  LAYOUT_ALGORITHM_VALUES,
 } from '../shared/bpmnModel/definitions.js';
 import {
   roles,
@@ -117,6 +118,19 @@ const YES_NO = [
   { label: 'нет', insert: 'нет', doc: 'Выключить' },
 ];
 
+// Модули автораскладки процесса (`.алгоритм-автораскладки`): значения — из
+// словаря конвертера, подписи человеческие.
+const LAYOUT_ALGORITHM_DOCS = {
+  'yarbp':   'Раскладка ЯРБП (по умолчанию): дорожки, подписи, коридоры',
+  'bpmn.io': 'Алгоритм bpmn-auto-layout (bpmn.io): сетка 150×140 как в bpmn.io',
+};
+
+const LAYOUT_ALGORITHMS = LAYOUT_ALGORITHM_VALUES.map(value => ({
+  label: value,
+  insert: value,
+  doc: LAYOUT_ALGORITHM_DOCS[value] || value,
+}));
+
 // Свободный текст: словаря значений нет, но и список соседних ключей здесь
 // показывать нельзя — он заставляет пользователя гадать, что тут писать.
 const FREE_TEXT = { blockDoc: '', variants: [] };
@@ -191,6 +205,8 @@ export const bpmnSuggestions = {
     'процесс': {
       blockDoc: 'Элементы процесса',
       variants: [
+        { label: '.алгоритм-автораскладки', insert: '.алгоритм-автораскладки ',
+          doc: 'Модуль автораскладки процесса: yarbp (по умолчанию) или bpmn.io' },
         childNode('задача',     'Задача'),
         childNode('событие',    'Событие'),
         childNode('шлюз',       'Шлюз'),
@@ -201,6 +217,7 @@ export const bpmnSuggestions = {
       values: {
         '.ид':  FREE_TEXT,
         '.имя': FREE_TEXT,
+        '.алгоритм-автораскладки': { blockDoc: 'Модуль автораскладки', variants: LAYOUT_ALGORITHMS },
       },
     },
     'пул': {

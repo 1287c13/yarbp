@@ -1,5 +1,5 @@
-import { BpmnLayoutGenerator } from './BpmnLayoutGenerator.js';
-import { LAYOUT } from './layoutConfig.js';
+import { generateLayout, layoutAlgorithmOf, DEFAULT_LAYOUT_ALGORITHM } from './layout/index.js';
+import { LAYOUT } from './layout/layoutConfig.js';
 import { isSubProcessTag } from '../shared/bpmnModel/definitions.js';
 import {
   collectAllNodes, collectNodesById, collectNodeIds,
@@ -7,7 +7,7 @@ import {
   assocWaypoints,
   annotationSize, artifactLabelSide, artifactJointSide, eventLabelSize,
   LABELED_EVENT_TAGS,
-} from './layoutUtils.js';
+} from './layout/layoutUtils.js';
 
 // Переиспользование раскладки (B-6).
 //
@@ -75,7 +75,10 @@ function structuralKey(model) {
     : '');
 
   for (const process of model.processes) {
-    parts.push('p:' + process.id + ':' +
+    // Алгоритм раскладки входит в ключ: две схемы с одинаковой структурой, но
+    // разными `.алгоритм-автораскладки` дают разную геометрию, и снимок одного
+    // алгоритма не должен применяться к другому.
+    parts.push('p:' + process.id + ':' + (process.layoutAlgorithm || '') + ':' +
       process.lanes.map(l => l.id + '[' + l.flowNodeRefs.join(',') + ']').join(','));
 
     const walk = (nodes) => {
@@ -236,8 +239,9 @@ export function recalculateDi(model) {
   if (cached && applyGeometry(model, cached)) {
     layoutStats.hits++;
   } else {
-    const layout = new BpmnLayoutGenerator(model);
-    layout.generate();
+    // Выбор алгоритма — по процессу (`.алгоритм-автораскладки`), реестр
+    // модулей раскладки сам группирует процессы и вызывает нужный модуль.
+    generateLayout(model);
     layoutStats.runs++;
     rememberLayout(key, model);
   }
@@ -260,6 +264,10 @@ export function recalculateDi(model) {
   syncParticipantBounds(model);
 
   for (const process of model.processes) {
+    // Позиция кружка граничного события — часть раскладки: у алгоритма ЯРБП
+    // это `attachBoundaryParams` (`boundaryUp`, правый сдвиг 12.5), у порта
+    // bpmn.io кружок уже поставлен портом по центру нижней грани владельца.
+    if (layoutAlgorithmOf(process) !== DEFAULT_LAYOUT_ALGORITHM) continue;
     fixBoundaryBounds(process);
   }
 

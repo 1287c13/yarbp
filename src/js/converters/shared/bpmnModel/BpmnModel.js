@@ -87,6 +87,9 @@ export class BpmnProcess {
     this.name           = null;
     this.isExecutable   = true;      // схема ЯРБП — всегда исполняемый процесс
     this.poolName       = null;      // B-7: имя пула-участника (по умолчанию = имя процесса)
+    // `.алгоритм-автораскладки` — канонический id модуля раскладки (`yarbp`
+    // или `bpmn.io`); `null` — алгоритм по умолчанию.
+    this.layoutAlgorithm = null;
     this.laneSetId      = null;
     this.lanes          = [];        // листья: в них лежат flowNodeRefs и полосы раскладки
     this.laneRoots      = [];        // верхний уровень дерева `..дорожки`

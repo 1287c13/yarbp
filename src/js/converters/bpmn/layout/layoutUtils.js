@@ -1,4 +1,4 @@
-import { sizeFor, LABEL_CHAR_WIDTH } from '../shared/bpmnModel/definitions.js';
+import { sizeFor, LABEL_CHAR_WIDTH } from '../../shared/bpmnModel/definitions.js';
 import { LAYOUT } from './layoutConfig.js';
 
 // Поля подписи внутри задачи: эталонные координаты — в кейсах
