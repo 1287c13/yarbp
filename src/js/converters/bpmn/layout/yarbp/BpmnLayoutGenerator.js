@@ -153,12 +153,14 @@ export class BpmnLayoutGenerator {
         dir = 'up';
       }
       if (!dir) continue;
-      this.messageCorridors.set(flow.sourceRef, { dir, targetRef: flow.targetRef });
+      this.messageCorridors.set(flow.sourceRef, { dir, targetRef: flow.targetRef, flowId: flow.id });
       if (to) {
         if (!this.messageTargetCorridors.has(flow.targetRef)) {
           this.messageTargetCorridors.set(flow.targetRef, []);
         }
-        this.messageTargetCorridors.get(flow.targetRef).push({ dir, sourceRef: flow.sourceRef });
+        this.messageTargetCorridors.get(flow.targetRef).push({
+          dir, sourceRef: flow.sourceRef, flowId: flow.id,
+        });
       }
     }
   }
@@ -564,10 +566,14 @@ export class BpmnLayoutGenerator {
    * на всём отрезке вертикали от грани узла до края пула полосу не пересекает
    * ни одна фигура, подпись или артефакт.
    *
-   * Для источника полоса пишется в `messageCorridorX`, для приёмника — в
-   * `messageTargetCorridorX` (и сторону — `...Side`): конвейер выравнивает
-   * пул-приёмник по этим осям (`alignMessageFlowTargets`) и строит маршрут
-   * «полка → вертикаль по коридору → полка → анкер грани».
+   * Для источника полоса пишется в `messageCorridorX` (канал сбоку колонки).
+   * Для приёмника ось — АНКЕР ЕГО ГРАНИ (D82-fix): центр грани, а при
+   * нескольких связях в одну грань — точки, разведённые по ней с шагом
+   * `messageAnchorGap`. Тогда после выравнивания пула-приёмника
+   * (`alignMessageFlowTargets`) вертикаль входит в грань по нормали, без
+   * «полки» у цели. Каналом сбоку приёмник считается только как запасной
+   * вариант — если анкер грани перечёркнут фигурой и раздвинуть не вышло.
+   * Ось каждой связи приёмника лежит в `messageTargetCorridorXByFlow`.
    */
   resolveMessageCorridorAxes(process) {
     const collab = this.model.collaboration;
@@ -710,26 +716,116 @@ export class BpmnLayoutGenerator {
             (p.c !== undefined && p.c <= maxCol)));
         for (const p of moving) this.shiftParamX(p, -chosen.dx);
       }
+      // `shiftParamX` намеренно не двигает `labelPos` (его переставляют пассы
+      // подписей), но `boxes` уже сейчас считает попадания по подписям. Без
+      // пересчёта подпись соседа остаётся на старом месте, и канал выглядит
+      // занятым: источник `Activity_21` в КАСКО не получал ось (в обоих
+      // каналах «висели» старые подписи `EndEvent_7` и
+      // `IntermediateThrowEvent_1`).
+      this.attachNodeLabels(this.repr);
+      for (const sp of this.subprocesses) this.attachNodeLabels(sp.repr);
       rebuild();
       return true;
     };
 
+    // D82-fix: анкеры входа цели. Ось цели — точка на её грани: центр грани,
+    // а для нескольких связей в одну грань — ряд точек с шагом не меньше
+    // `messageAnchorGap`. Тогда вертикаль входит в грань по нормали и «полка»
+    // у цели не нужна.
+    const targetAnchors = new Map();
+    const anchorsFor = (nodeId, dir) => {
+      const key = nodeId + '|' + dir;
+      if (targetAnchors.has(key)) return targetAnchors.get(key);
+      const p = this.elemParams.get(nodeId);
+      if (!p || p.p || p.spec || p.x === undefined || p.y === undefined) {
+        targetAnchors.set(key, []);
+        return [];
+      }
+      const list = ((this.messageTargetCorridors &&
+        this.messageTargetCorridors.get(nodeId)) || [])
+        .filter(item => item.dir === dir);
+      const ordered = [...list].sort((a, b) =>
+        String(a.flowId || a.sourceRef).localeCompare(String(b.flowId || b.sourceRef)));
+      const n = ordered.length;
+      const w = p.w || 0;
+      const gap = LAYOUT.messageAnchorGap || 4;
+      let inset = Math.min(LAYOUT.messageAxisInset, Math.max(1, w / 2 - 1));
+      let step = 0;
+      if (n > 1) {
+        step = (w - 2 * inset) / (n - 1);
+        if (step < gap - 0.01) {
+          inset = Math.min(LAYOUT.messageAxisInsetMin, Math.max(1, w / 2 - 1));
+          step = (w - 2 * inset) / (n - 1);
+        }
+      }
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const item = ordered[i];
+        const axis = n === 1 ? p.x + w / 2 : p.x + inset + step * i;
+        out.push({ flowId: item.flowId, sourceRef: item.sourceRef, axis });
+      }
+      targetAnchors.set(key, out);
+      return out;
+    };
+
+    const anchorClear = (nodeId, dir, axis) => {
+      const p = this.elemParams.get(nodeId);
+      if (!p) return false;
+      const realH = p.realH || p.h || 0;
+      const y1 = dir === 'up' ? p.y + realH : poolTop;
+      const y2 = dir === 'up' ? poolBottom : p.y;
+      if (y2 < y1) return false;
+      return hitsOf(axis - width / 2, axis + width / 2, y1, y2)
+        .every(b => b.id === nodeId);
+    };
+
+    const targetEntry = (e) => {
+      const anchors = anchorsFor(e.nodeId, e.dir);
+      const anchor = anchors.find(a => a.flowId === e.flowId) ||
+        (anchors.length === 1 ? anchors[0] : null);
+      if (!anchor) return null;
+      if (!anchorClear(e.nodeId, e.dir, anchor.axis)) return null;
+      const p = this.elemParams.get(e.nodeId);
+      return { axis: anchor.axis, side: 'center', width, col: p.c };
+    };
+
+    const entryFor = (e) => {
+      if (e.role === 'target') {
+        const entry = targetEntry(e);
+        if (entry) return entry;
+      }
+      return plain(e.nodeId, e.dir, e.role);
+    };
+
     const endpoints = [];
     for (const [nodeId, item] of this.messageCorridors) {
-      endpoints.push({ nodeId, dir: item.dir, role: 'source' });
+      endpoints.push({ nodeId, dir: item.dir, role: 'source', flowId: item.flowId });
     }
     if (this.messageTargetCorridors) {
       for (const [nodeId, list] of this.messageTargetCorridors) {
         for (const item of list) {
-          endpoints.push({ nodeId, dir: item.dir, role: 'target' });
+          endpoints.push({
+            nodeId, dir: item.dir, role: 'target',
+            flowId: item.flowId, sourceRef: item.sourceRef,
+          });
         }
       }
     }
 
     let widened = false;
     for (const e of endpoints) {
-      if (plain(e.nodeId, e.dir, e.role)) continue;
-      if (widen(e.nodeId, e.dir, e.role)) widened = true;
+      if (entryFor(e)) continue;
+      // Ширина может не сойтись с первого раза: `widen` считает dx по
+      // подписям, а после сдвига подпись переставляется по центру новой
+      // позиции фигуры. Повтор берёт уже пересчитанные подписи и добивает
+      // канал (в КАСКО `Activity_21`: правый канал очищался только вторым
+      // проходом — подпись `EndEvent_7` после первого сдвига ещё заходила
+      // на 3.5 px в полосу).
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (entryFor(e)) break;
+        if (!widen(e.nodeId, e.dir, e.role)) break;
+        widened = true;
+      }
     }
 
     if (widened) {
@@ -746,12 +842,12 @@ export class BpmnLayoutGenerator {
 
     const assigned = new Map();
     for (const e of endpoints) {
-      const entry = plain(e.nodeId, e.dir, e.role);
+      const entry = entryFor(e);
       if (!entry) continue;
       const p = this.elemParams.get(e.nodeId);
       if (!p) continue;
       if (!assigned.has(e.nodeId)) assigned.set(e.nodeId, []);
-      assigned.get(e.nodeId).push({ ...entry, role: e.role });
+      assigned.get(e.nodeId).push({ ...entry, role: e.role, flowId: e.flowId });
       if (e.role === 'source') {
         p.messageCorridorX = entry.axis;
         p.messageCorridorSide = entry.side;
@@ -760,13 +856,17 @@ export class BpmnLayoutGenerator {
         p.messageTargetCorridorX = entry.axis;
         p.messageTargetCorridorSide = entry.side;
         p.messageTargetCorridorWidth = entry.width;
+        if (e.flowId !== undefined) {
+          if (!p.messageTargetCorridorXByFlow) p.messageTargetCorridorXByFlow = {};
+          p.messageTargetCorridorXByFlow[e.flowId] = entry.axis;
+        }
       }
     }
     for (const [nodeId, list] of assigned) {
       for (const item of list) {
         this._corridorEntries.push({
           nodeId, role: item.role, side: item.side,
-          width: item.width, col: item.col,
+          width: item.width, col: item.col, flowId: item.flowId,
         });
       }
     }
@@ -781,9 +881,14 @@ export class BpmnLayoutGenerator {
     for (const item of this._corridorEntries || []) {
       const p = this.elemParams.get(item.nodeId);
       if (!p) continue;
-      const axis = item.role === 'source'
+      let axis = item.role === 'source'
         ? p.messageCorridorX
         : p.messageTargetCorridorX;
+      if (item.role === 'target' && item.flowId !== undefined &&
+          p.messageTargetCorridorXByFlow &&
+          p.messageTargetCorridorXByFlow[item.flowId] !== undefined) {
+        axis = p.messageTargetCorridorXByFlow[item.flowId];
+      }
       if (axis === undefined) continue;
       const flows = collab.messageFlows
         .filter(f => f.sourceRef === p.id || f.targetRef === p.id)
@@ -823,6 +928,7 @@ export class BpmnLayoutGenerator {
    */
   reserveCrossedBands() {
     const victims = new Set();
+    this._messageTargetCols = new Map();
 
     const scan = (repr) => {
       for (const [id, elem] of repr) {
@@ -877,11 +983,46 @@ export class BpmnLayoutGenerator {
     // плана): их снятие меняет колонки ветвей и даёт новые пересечения
     // sequence flow (`Flow_12/15/42` в КАСКО). Коридор при этом — пустой
     // канал сетки (`resolveMessageCorridorAxes`), а не центр фигуры.
-    this.scanMessageCorridors(victims);
+    const messageTargetVictims = new Set();
+    this.scanMessageCorridors(victims, messageTargetVictims);
+    for (const key of messageTargetVictims) victims.add(key);
 
     let changed = false;
     for (const key of victims) {
       const current = this.branchSlotShift.get(key) || 0;
+      if (messageTargetVictims.has(key)) {
+        // D82-fix: ось приёмника — анкер его грани (центр), поэтому из столбца
+        // приёмника обязана уйти ВСЯ ветка-жертва: если её фигуры стоят в
+        // столбце приёмника, шаг на одну полосу просто ставит на анкер
+        // следующую фигуру ветки. Сразу берём минимальный сдвиг, при котором
+        // ни одна фигура ветки не попадает в столбец приёмника.
+        const idx = key.lastIndexOf(':');
+        const container = key.slice(0, idx);
+        const branch = Number(key.slice(idx + 1));
+        const repr = container === ''
+          ? this.repr
+          : (this.subprocesses.find(sp => sp.id === container) || {}).repr;
+        if (!repr) continue;
+        const targetCols = this._messageTargetCols.get(key) || new Set();
+        const forbidden = new Set();
+        for (const [, elem] of repr) {
+          if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+          if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+          if (elem.tag === 'endEvent' || elem.col === undefined) continue;
+          if (elem.branch !== branch) continue;
+          const baseCol = elem.col - current;
+          for (const col of targetCols) {
+            const step = col - baseCol;
+            if (step > current) forbidden.add(step);
+          }
+        }
+        let next = current + 1;
+        while (forbidden.has(next)) next++;
+        if (next <= current) continue;
+        this.branchSlotShift.set(key, next);
+        changed = true;
+        continue;
+      }
       if (current >= 2) continue;
       this.branchSlotShift.set(key, current + 1);
       changed = true;
@@ -903,8 +1044,8 @@ export class BpmnLayoutGenerator {
    * коридор, получает свою полосу глубины и уезжает из столбца. Тогда у каждой
    * связи свой свободный коридор, и раскладка повторяется.
    */
-  scanMessageCorridors(victims) {
-    this.scanMessageTargetCorridors(victims);
+  scanMessageCorridors(victims, targetVictims) {
+    this.scanMessageTargetCorridors(targetVictims || victims);
     if (!this.messageCorridors || !this.messageCorridors.size) return;
 
     for (const nodeId of this.messageCorridors.keys()) {
@@ -1039,7 +1180,12 @@ export class BpmnLayoutGenerator {
           const victim = repr.get(params.id);
           if (!victim || victim.branch === undefined) continue;
           if (victim.branch === targetBranch) continue;
-          victims.add((container || '') + ':' + victim.branch);
+          const key = (container || '') + ':' + victim.branch;
+          victims.add(key);
+          if (!this._messageTargetCols.has(key)) {
+            this._messageTargetCols.set(key, new Set());
+          }
+          if (target.c !== undefined) this._messageTargetCols.get(key).add(target.c);
         }
       }
     }
@@ -6672,6 +6818,11 @@ export class BpmnLayoutGenerator {
       p.y += shiftY;
       if (p.messageCorridorX !== undefined) p.messageCorridorX += shiftX;
       if (p.messageTargetCorridorX !== undefined) p.messageTargetCorridorX += shiftX;
+      if (p.messageTargetCorridorXByFlow) {
+        for (const id of Object.keys(p.messageTargetCorridorXByFlow)) {
+          p.messageTargetCorridorXByFlow[id] += shiftX;
+        }
+      }
     }
 
     for (const [, elem] of this.repr) {
@@ -6967,6 +7118,9 @@ export class BpmnLayoutGenerator {
     if (p.messageTargetCorridorX !== undefined) {
       node.messageTargetCorridorX = p.messageTargetCorridorX;
       node.messageTargetCorridorSide = p.messageTargetCorridorSide || null;
+    }
+    if (p.messageTargetCorridorXByFlow) {
+      node.messageTargetCorridorXByFlow = { ...p.messageTargetCorridorXByFlow };
     }
   }
 

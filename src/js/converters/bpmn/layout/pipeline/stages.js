@@ -819,9 +819,15 @@ function corridorMessageRoute(model, flow, source, target) {
   if (messageAxisOf(direction) !== 'v') return null;
 
   const targetIsPool = target.tag === 'participant';
+  let targetAxis = target.messageTargetCorridorX;
+  if (!targetIsPool && flow && flow.id !== undefined &&
+      target.messageTargetCorridorXByFlow &&
+      target.messageTargetCorridorXByFlow[flow.id] !== undefined) {
+    targetAxis = target.messageTargetCorridorXByFlow[flow.id];
+  }
   if (!targetIsPool) {
-    if (!Number.isFinite(target.messageTargetCorridorX)) return null;
-    if (Math.abs(target.messageTargetCorridorX - axis) > 0.5) return null;
+    if (!Number.isFinite(targetAxis)) return null;
+    if (Math.abs(targetAxis - axis) > 0.5) return null;
   }
 
   const forward = messageForwardOf(direction);
@@ -841,13 +847,29 @@ function corridorMessageRoute(model, flow, source, target) {
     ];
   }
 
+  const toAlong = forward ? tb.y : tb.y + tb.height;
+
+  // D82-fix: ось цели — анкер её грани (`messageTargetCorridorSide === 'center'`),
+  // а пул-приёмник выровнен так, что анкер стоит на оси источника. Значит
+  // вертикаль входит в грань цели по нормали: полка только у источника,
+  // затем одна вертикаль до грани (2–3 точки, без «полки» у цели).
+  if (target.messageTargetCorridorSide === 'center') {
+    const points = [
+      [srcCross, fromAlong],
+      [axis, fromAlong],
+      [axis, toAlong],
+    ];
+    return points.filter((p, i) => i === 0 ||
+      Math.abs(p[0] - points[i - 1][0]) > 0.01 ||
+      Math.abs(p[1] - points[i - 1][1]) > 0.01);
+  }
+
+  // Запасной вариант — цель получила канал сбоку колонки: полка перед гранью
+  // на `messageAxisInset` от неё, последний отрезок входит в грань по нормали.
   const tInset = Math.min(MESSAGE_AXIS_INSET, Math.max(1, tb.width - 1));
   const tgtCross = target.messageTargetCorridorSide === 'left'
     ? tb.x + tInset
     : tb.x + tb.width - tInset;
-  const toAlong = forward ? tb.y : tb.y + tb.height;
-  // Полка перед гранью цели — на `messageAxisInset` от неё: последний отрезок
-  // входит в грань вертикально (по нормали), а не скользит вдоль неё.
   const shelfAlong = forward
     ? toAlong - MESSAGE_AXIS_INSET
     : toAlong + MESSAGE_AXIS_INSET;
@@ -1683,7 +1705,11 @@ function alignMessageFlowTargets(model) {
     // Старое выравнивание по центрам узлов вело вертикаль сквозь соседей по
     // столбцу цели.
     const sourceAxis = source.messageCorridorX;
-    const targetAxis = target.messageTargetCorridorX;
+    let targetAxis = target.messageTargetCorridorX;
+    if (flow.id !== undefined && target.messageTargetCorridorXByFlow &&
+        target.messageTargetCorridorXByFlow[flow.id] !== undefined) {
+      targetAxis = target.messageTargetCorridorXByFlow[flow.id];
+    }
     const dx = Number.isFinite(sourceAxis) && Number.isFinite(targetAxis)
       ? sourceAxis - targetAxis
       : (source.bounds.x + source.bounds.width / 2) -
@@ -1759,6 +1785,11 @@ function shiftProcessBy(process, dx, dy) {
     // D82: ось коридора message flow — координата процесса, едет вместе с ним.
     if (node.messageCorridorX !== undefined) node.messageCorridorX += dx;
     if (node.messageTargetCorridorX !== undefined) node.messageTargetCorridorX += dx;
+    if (node.messageTargetCorridorXByFlow) {
+      for (const id of Object.keys(node.messageTargetCorridorXByFlow)) {
+        node.messageTargetCorridorXByFlow[id] += dx;
+      }
+    }
   }
   for (const flow of process.sequenceFlows) {
     if (flow.waypoints) {
