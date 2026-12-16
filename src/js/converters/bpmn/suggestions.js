@@ -8,6 +8,11 @@ import {
   roles,
   namesToVariants,
 } from './suggestionSources.js';
+import {
+  LAYOUT_DIRECTIVE_NAME,
+  LAYOUT_ALGORITHM_ALIASES,
+  LAYOUT_ALGORITHM_TITLES,
+} from './layout/algorithms.js';
 
 // Словарь подсказок BPMN. Списки типов не пишутся руками: они строятся из тех
 // же словарей, которыми пользуется конвертер (`definitions.js`). Раньше копия
@@ -173,7 +178,40 @@ const ASSOCIATION_LINKS = [
   { label: 'ассоциация --',  insert: 'ассоциация = -- ',  doc: 'Ассоциация без направления (впишите «.ид»)', child: true },
 ];
 
+// Директива `! алгоритм-автораскладки`: значения — канонические id модулей
+// раскладки (`layout/algorithms.js`), один источник с конвертером. Алиасы
+// участвуют в поиске по набранному префиксу, но в меню не показываются.
+const LAYOUT_ALGORITHM_VARIANTS = Object.entries(LAYOUT_ALGORITHM_TITLES)
+  .map(([ value, title ]) => ({
+    label: value,
+    insert: value + '\n',
+    aliases: Object.keys(LAYOUT_ALGORITHM_ALIASES)
+      .filter(alias => alias !== value && LAYOUT_ALGORITHM_ALIASES[alias] === value),
+    language: 'both',
+    doc: title,
+  }));
+
 export const bpmnSuggestions = {
+  // Директивы конвертера BPMN (в дополнение к общим `! как`, `! импорт`, … из
+  // `suggestions/commonDirectives.js`): движок подсказок добавляет их, только
+  // когда выбран этот конвертер. Директива документная — доступна при
+  // `! как БПМН` и действует на все процессы схемы.
+  directives: {
+    names: [
+      {
+        label: LAYOUT_DIRECTIVE_NAME,
+        insert: LAYOUT_DIRECTIVE_NAME + ' ',
+        language: 'both',
+        doc: 'Алгоритм автораскладки: yarbp, bpmn-io-2',
+      },
+    ],
+    values: {
+      [LAYOUT_DIRECTIVE_NAME]: {
+        blockDoc: 'Алгоритм автораскладки',
+        variants: LAYOUT_ALGORITHM_VARIANTS,
+      },
+    },
+  },
   // Значение потокового узла — это его имя (`шлюз = Согласовано?`): каретка
   // «после имени» всё ещё внутри значения, но пользователь уже назвал узел и
   // ждёт свойства. Словарь разрешает отдать их по явному вызову меню, дописав
@@ -221,7 +259,7 @@ export const bpmnSuggestions = {
         { label: '.тип',          insert: '.тип ',          doc: 'Определение события (маркер на кружке)' },
         { label: '.направление', insert: '.направление ', doc: 'Ловящее или бросающее' },
         { label: '.срабатывание', insert: '.срабатывание ', doc: 'Множественное событие: любое или все триггеры' },
-        { label: '.граничное',   insert: '.граничное ',   doc: 'Граница подпроцесса: да/нет (по умолчанию нет)' },
+        { label: '.граничное',   insert: '.граничное ',   doc: 'Явная метка второго граничного события задачи: да/нет (по умолчанию нет)' },
         { label: '.прерывающее', insert: '.прерывающее ', doc: 'Прерывающее (у события внутри задачи)' },
         { label: '.прервать-поток', insert: '.прервать-поток ', doc: 'Оборвать поток: после события нет исходящей линии' },
         { label: '.роль',        insert: '.роль ',        doc: 'Роль-дорожка: в какой дорожке стоит узел' },
@@ -235,7 +273,7 @@ export const bpmnSuggestions = {
         '.тип':          { blockDoc: 'Определение события',  variants: EVENT_TYPES },
         '.направление':  { blockDoc: 'Направление события',  variants: DIRECTIONS },
         '.срабатывание': { blockDoc: 'Множественное событие', variants: MULTIPLE_TRIGGERS },
-        '.граничное':    { blockDoc: 'Граница подпроцесса',   variants: YES_NO },
+        '.граничное':    { blockDoc: 'Граничное событие задачи', variants: YES_NO },
         '.прерывающее':  { blockDoc: 'Прерывающее событие',  variants: YES_NO },
         '.прервать-поток': { blockDoc: 'Оборвать поток', variants: YES_NO },
         '.роль':         { blockDoc: 'Роль-дорожка',         variants: roleValues },
@@ -319,7 +357,7 @@ export const bpmnSuggestions = {
         { label: '.ид',          insert: '.ид ',          doc: 'Идентификатор' },
         { label: '.имя',         insert: '.имя ',         doc: 'Подпись' },
         ...ASSOCIATION_LINKS,
-        childNode('событие', 'Дочернее событие (`.граничное да` — граница подпроцесса)'),
+        childNode('событие', 'Дочернее событие потока подпроцесса'),
         childNode('задача',  'Дочерняя задача'),
         childNode('шлюз',    'Дочерний шлюз'),
       ],

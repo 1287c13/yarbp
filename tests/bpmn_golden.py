@@ -314,10 +314,32 @@ def describe(text, index):
     return 'строка %d, столбец %d' % (line, column)
 
 
+def non_finite(xml):
+    """Нечисловая геометрия в DI (`NaN`, `Infinity`, `undefined`).
+
+    Сверка с эталоном такие значения не ловит: эталон мог быть снят с того же
+    сломанного вывода. А bpmn-js на `dc:Bounds x="NaN"` вешает вкладку
+    намертво, поэтому нечисловая раскладка — отдельный отказ кейса.
+    """
+    found = []
+    for token in ('NaN', 'Infinity', 'undefined'):
+        if token in xml:
+            found.append(token)
+    return found
+
+
 def report(case, actual, log):
     warnings = [line for line in log.splitlines() if line.startswith('WARN')]
     if log.startswith('ERR'):
         print('%-8s СБОЙ  %s' % (case['name'], log.splitlines()[0][:200]))
+        return False
+
+    bad = non_finite(actual or '')
+    if bad:
+        print('%-8s СБОЙ  нечисловая геометрия в DI: %s'
+              % (case['name'], ', '.join(bad)))
+        for line in warnings:
+            print('         %s' % line)
         return False
 
     if case['expected'] is None:

@@ -135,8 +135,18 @@ function serializeProcess(process, definitions, lines, depth) {
     serializeLaneSet(process, lines, depth + 1);
   }
 
+  // Членство в группе — ссылки `categoryValueRef` на узлах-членах (в BPMN 2.0
+  // группа сама по себе состав не описывает). Раскладка 2.0 идёт по этим
+  // ссылкам, поэтому без них группа в XML оставалась пустой.
+  const groupRefs = new Map();
+  for (const group of process.groups || []) {
+    if (!group.ownerId || !group.categoryValueId) continue;
+    if (!groupRefs.has(group.ownerId)) groupRefs.set(group.ownerId, []);
+    groupRefs.get(group.ownerId).push(group.categoryValueId);
+  }
+
   for (const node of process.flowNodes) {
-    serializeFlowNode(node, lines, depth + 1);
+    serializeFlowNode(node, lines, depth + 1, groupRefs);
   }
 
   for (const ref of process.dataObjectRefs) {
@@ -219,7 +229,7 @@ function collectLaneShapes(process) {
   return result;
 }
 
-function serializeFlowNode(node, lines, depth) {
+function serializeFlowNode(node, lines, depth, groupRefs) {
   const ind = INDENT.repeat(depth);
   const tag = `bpmn:${node.tag}`;
 
@@ -251,6 +261,7 @@ function serializeFlowNode(node, lines, depth) {
   const outputAssocs = node.dataOutputAssocs || [];
   const hasAssocs = inputAssocs.length > 0 || outputAssocs.length > 0;
   const ioSpecXml = ioSpecificationXml(node, inputAssocs, outputAssocs, ind + INDENT);
+  const groupRefList = (groupRefs && groupRefs.get(node.id)) || [];
 
   const hasBody =
     node.incoming.length ||
@@ -258,7 +269,8 @@ function serializeFlowNode(node, lines, depth) {
     eventDefs.length ||
     loopLines ||
     hasInner ||
-    hasAssocs;
+    hasAssocs ||
+    groupRefList.length;
 
   if (!hasBody) {
     lines.push(`${ind}<${tag} ${attrs.join(' ')} />`);
@@ -269,6 +281,10 @@ function serializeFlowNode(node, lines, depth) {
 
   for (const id of node.incoming) lines.push(`${ind}${INDENT}<bpmn:incoming>${escapeHtml(id)}</bpmn:incoming>`);
   for (const id of node.outgoing) lines.push(`${ind}${INDENT}<bpmn:outgoing>${escapeHtml(id)}</bpmn:outgoing>`);
+
+  for (const id of groupRefList) {
+    lines.push(`${ind}${INDENT}<bpmn:categoryValueRef>${escapeHtml(id)}</bpmn:categoryValueRef>`);
+  }
 
   if (eventDefs.length) {
     for (const definition of eventDefs) {
@@ -301,7 +317,7 @@ function serializeFlowNode(node, lines, depth) {
 
   if (hasInner) {
     for (const child of node.children) {
-      serializeFlowNode(child, lines, depth + 1);
+      serializeFlowNode(child, lines, depth + 1, groupRefs);
     }
     for (const flow of node.sequenceFlows || []) {
       serializeSequenceFlow(flow, lines, depth + 1);
@@ -477,7 +493,9 @@ function serializeDiagram(definitions, lines, depth) {
       serializeTextAnnotationShape(ta, lines, depth + 2);
     }
     for (const a of definitions.collaboration.associations) {
-      serializeEdge(a.id, a.waypoints, lines, depth + 2, false, null);
+      if (a.waypoints && a.waypoints.length) {
+        serializeEdge(a.id, a.waypoints, lines, depth + 2, false, null);
+      }
     }
     for (const mf of definitions.collaboration.messageFlows) {
       serializeEdge(mf.id, mf.waypoints, lines, depth + 2, !!mf.name, mf.labelPos);
@@ -501,7 +519,9 @@ function serializeDiagram(definitions, lines, depth) {
       serializeGroupShape(group, lines, depth + 2);
     }
     for (const assoc of process.associations || []) {
-      serializeEdge(assoc.id, assoc.waypoints, lines, depth + 2, false, null);
+      if (assoc.waypoints && assoc.waypoints.length) {
+        serializeEdge(assoc.id, assoc.waypoints, lines, depth + 2, false, null);
+      }
     }
 
     for (const flow of process.sequenceFlows) {
@@ -526,10 +546,14 @@ function serializeFlowNodesShapes(nodes, lines, depth) {
 function serializeFlowNodesAssocs(nodes, lines, depth) {
   for (const node of nodes) {
     for (const a of node.dataOutputAssocs || []) {
-      serializeEdge(a.id, a.waypoints, lines, depth, false, null);
+      if (a.waypoints && a.waypoints.length) {
+        serializeEdge(a.id, a.waypoints, lines, depth, false, null);
+      }
     }
     for (const a of node.dataInputAssocs || []) {
-      serializeEdge(a.id, a.waypoints, lines, depth, false, null);
+      if (a.waypoints && a.waypoints.length) {
+        serializeEdge(a.id, a.waypoints, lines, depth, false, null);
+      }
     }
     if (node.children && node.children.length) {
       serializeFlowNodesAssocs(node.children, lines, depth);
@@ -620,7 +644,13 @@ function serializeGroupShape(group, lines, depth) {
 
   lines.push(`${ind}<bpmndi:BPMNShape id="${escapeHtml(group.id)}_di" bpmnElement="${escapeHtml(group.id)}">`);
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" />`);
-  lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel />`);
+  if (group.labelPos) {
+    lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel>`);
+    lines.push(`${ind}${INDENT}${INDENT}${labelBounds(group.labelPos)}`);
+    lines.push(`${ind}${INDENT}</bpmndi:BPMNLabel>`);
+  } else {
+    lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel />`);
+  }
   lines.push(`${ind}</bpmndi:BPMNShape>`);
 }
 

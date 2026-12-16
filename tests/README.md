@@ -15,7 +15,7 @@ python tests/run_all.py --json report.json --junit report.xml
 `run_all.py` — 13 наборов. Раннеры самостоятельные; `--` передаёт аргументы
 выбранному набору. Общая обвязка браузерных проверок — `tests/_harness.py`.
 BPMN проверяется отдельно: `tests/bpmn_golden.py` — побуквенная сверка XML
-на шести кейсах из `notes/cases/bpmn-golden` (в `run_all.py` не входит).
+на двенадцати кейсах из `notes/cases/bpmn-golden` (в `run_all.py` не входит).
 
 | Папка | Что проверяет |
 | --- | --- |

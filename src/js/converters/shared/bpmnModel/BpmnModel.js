@@ -108,6 +108,7 @@ export class BpmnGroup {
     this.categoryValueId = categoryValueId;
     this.ownerId         = ownerId;
     this.bounds          = null;
+    this.labelPos        = null;   // внешняя подпись (порт bpmn-io-2)
   }
 }
 

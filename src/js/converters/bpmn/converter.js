@@ -2,8 +2,21 @@ import { nodeTypes } from '../../core/YarbpParser.js';
 import { buildModel } from '../shared/bpmnModel/buildModel.js';
 import { serializeBpmn } from './serializeBpmn.js';
 import { recalculateDi, getLayoutStats, resetLayoutStats, clearLayoutCache } from './BpmnDiGenerator.js';
+import {
+  readLayoutDirective, DEFAULT_LAYOUT_ALGORITHM, LAYOUT_ALGORITHM_VALUES,
+} from './layout/index.js';
 
 export { getLayoutStats, resetLayoutStats, clearLayoutCache };
+
+/** Номер строки (1-based) по смещению в исходнике — как в предупреждениях buildModel. */
+function lineAt(source, offset) {
+  if (!source || !Number.isFinite(offset)) return 0;
+  let line = 1;
+  for (let i = 0; i < offset && i < source.length; i++) {
+    if (source[i] === '\n') line++;
+  }
+  return line;
+}
 
 export class YarbpBPMNConverter {
   constructor(ast, options = {}) {
@@ -16,9 +29,25 @@ export class YarbpBPMNConverter {
   }
 
   convert() {
-    const model = buildModel(this.ast, { source: this.options.source || '' });
-    this.warnings = model.warnings || [];
-    recalculateDi(model);
+    const source = this.options.source || '';
+    const layoutDirective = readLayoutDirective(this.ast);
+
+    const model = buildModel(this.ast, { source });
+    this.warnings = [ ...(model.warnings || []) ];
+
+    if (layoutDirective.unknown !== null) {
+      const position = layoutDirective.directive && layoutDirective.directive.position;
+      this.warnings.push({
+        line: position ? lineAt(source, position.start) : 0,
+        message: 'неизвестный алгоритм автораскладки «' + layoutDirective.unknown +
+          '»: допустимо ' + LAYOUT_ALGORITHM_VALUES.join(', ') +
+          ' — раскладка ЯРБП по умолчанию',
+      });
+    }
+
+    recalculateDi(model, {
+      algorithm: layoutDirective.algorithm || DEFAULT_LAYOUT_ALGORITHM,
+    });
     return serializeBpmn(model);
   }
 }

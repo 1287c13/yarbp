@@ -1,12 +1,12 @@
 // Порт BpmnLayoutGenerator с Python.
 
-import { LAYOUT } from './layoutConfig.js';
-import { sizeFor, isTaskTag, isSubProcessTag, LABEL_CHAR_WIDTH } from '../shared/bpmnModel/definitions.js';
+import { LAYOUT } from '../layoutConfig.js';
+import { sizeFor, isTaskTag, isSubProcessTag, LABEL_CHAR_WIDTH } from '../../../shared/bpmnModel/definitions.js';
 import {
   findAssocOwner, annotationSize,
   edgeLabelSize, gatewayLabelSize, eventLabelSize, simplifyWaypoints,
   taskLabelHeight, poolNameHeight, splitPoolName, LABELED_EVENT_TAGS,
-} from './layoutUtils.js';
+} from '../layoutUtils.js';
 
 /**
  * Допуск «касание не считается пересечением» для подписи события и вертикали
@@ -65,8 +65,13 @@ function labelGrowsFigure(elem) {
 
 
 export class BpmnLayoutGenerator {
-  constructor(model) {
+  constructor(model, options = {}) {
     this.model = model;
+
+    // Контракт модуля раскладки (см. `layout/index.js`): `options.processes` —
+    // подмножество процессов документа, если в нём смешаны алгоритмы. Без
+    // опции раскладываются все процессы модели — прежнее поведение.
+    this.processes = (options && options.processes) || model.processes;
 
     this.branchCounter = 1;
     this.numOfBrunches = 0;
@@ -92,7 +97,7 @@ export class BpmnLayoutGenerator {
 
   generate() {
     this.collectMessageCorridors();
-    for (const process of this.model.processes) {
+    for (const process of this.processes) {
       this.generateForProcess(process);
     }
   }

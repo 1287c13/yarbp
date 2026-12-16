@@ -137,4 +137,10 @@ export const LAYOUT = Object.freeze({
   // Шаг перебора полос обхода и отступ первой полосы от края пула.
   messageLaneStep:        6,
   messageLaneInset:       9,
+
+
+  // Порт bpmn-auto-layout@2.0.0-alpha.2 (`layout/bpmnio2/upstream.js`) держит
+  // свои константы в самом исходнике (100/80/80/40/40, ROUTING_MARGIN 20):
+  // от них зависит совпадение раскладки с оригиналом, поэтому в общий
+  // конфиг они не выносятся.
 });

@@ -23,7 +23,7 @@ suggestions/
   SuggestionProvider.js  контекстные подсказки и ранжирование
   SuggestionUI.js        DOM-меню и вставка
   contextResolver.js     контекст AST: ключ, значение, тип, вложенность
-  commonDirectives.js    общие директивы
+  commonDirectives.js    общие директивы (свои — `directives` в словаре конвертера)
 
 converters/              см. converters/README.md
   registry.js            CONVERTER_DEFINITIONS → карта «директива → конвертер»
