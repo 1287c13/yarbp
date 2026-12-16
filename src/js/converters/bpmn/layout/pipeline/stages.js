@@ -1720,20 +1720,35 @@ function shiftProcessBy(process, dx, dy) {
 }
 
 
-// Группа — рамка вокруг задачи.
+// Группа — рамка вокруг задачи (D81: вокруг ОБЪЕДИНЕНИЯ всех владельцев
+// группы одного имени; отсутствующих владельцев пропускаем).
 function applyGroupBounds(process) {
   const nodesById = new Map();
   collectNodesById(process.flowNodes, nodesById);
 
   for (const group of process.groups || []) {
-    const owner = nodesById.get(group.ownerId);
-    if (!owner || !owner.bounds) continue;
+    const ownerIds = group.owners && group.owners.length
+      ? group.owners
+      : (group.ownerId ? [group.ownerId] : []);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const id of ownerIds) {
+      const owner = nodesById.get(id);
+      if (!owner || !owner.bounds) continue;
+      minX = Math.min(minX, owner.bounds.x);
+      minY = Math.min(minY, owner.bounds.y);
+      maxX = Math.max(maxX, owner.bounds.x + owner.bounds.width);
+      maxY = Math.max(maxY, owner.bounds.y + owner.bounds.height);
+    }
+    if (!Number.isFinite(minX)) continue;
     const pad = LAYOUT.groupPadding;
     group.bounds = {
-      x: owner.bounds.x - pad,
-      y: owner.bounds.y - pad,
-      width: owner.bounds.width + 2 * pad,
-      height: owner.bounds.height + 2 * pad,
+      x: minX - pad,
+      y: minY - pad,
+      width: maxX - minX + 2 * pad,
+      height: maxY - minY + 2 * pad,
     };
   }
 }

@@ -102,11 +102,16 @@ export class BpmnProcess {
 }
 
 export class BpmnGroup {
-  constructor({ id, name, categoryValueId, ownerId }) {
+  constructor({ id, name, categoryValueId, ownerId, owners }) {
     this.id              = id;
     this.name            = name || null;
     this.categoryValueId = categoryValueId;
-    this.ownerId         = ownerId;
+    // D81: одна группа на имя — у неё может быть НЕСКОЛЬКО владельцев
+    // (все задачи с этим `.группа`); `ownerId` — первый из них.
+    this.owners          = Array.isArray(owners) && owners.length
+      ? owners.slice()
+      : (ownerId ? [ownerId] : []);
+    this.ownerId         = ownerId || this.owners[0] || null;
     this.bounds          = null;
     this.labelPos        = null;   // внешняя подпись (порт bpmn-io-2)
   }

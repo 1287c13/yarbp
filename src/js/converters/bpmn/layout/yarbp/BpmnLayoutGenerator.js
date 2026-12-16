@@ -982,10 +982,35 @@ export class BpmnLayoutGenerator {
     return result;
   }
 
+  // Ловящие события-ссылки без входящего потока: начало своей ветки.
+  // Идут ПОСЛЕ стартовых событий — их ветки получают свои номера рядов
+  // (порядок обхода задаёт и порядок рядов).
+  getLinkEntryNodesIds(repr) {
+    const result = [];
+    for (const [id, elem] of repr) {
+      if (elem.tag !== 'intermediateCatchEvent') continue;
+      if (elem.incoming && elem.incoming.length) continue;
+      const node = elem.node;
+      const link = !!node && (node.eventDefinitions || [])
+        .some(item => item.definition === 'linkEventDefinition');
+      if (link) result.push(id);
+    }
+    return result;
+  }
+
   // Узлы, с которых начинается сетка.
+  //
+  // Входов может быть несколько: кроме стартовых событий — ловящие события-
+  // ссылки (`.тип ссылка`, `.направление ловящее`). Пара «бросающее →
+  // ловящее» не соединяется sequence flow (`buildModel`, D80), поэтому
+  // ловящая ссылка остаётся корнем графа. Пока она не попадала в волну BFS,
+  // ни она, ни её цепочка не получали колонки: `c: elem.col || 1` сажал всю
+  // цепочку в клетку старта — фигуры ложились друг на друга (кейс «КАСКО»,
+  // блок «Выплаты» после «Блок расчёта»).
   getEntryNodesIds(repr) {
     const starts = this.getStartEventsIds(repr);
-    if (starts.length) return starts;
+    const links = this.getLinkEntryNodesIds(repr);
+    if (starts.length) return starts.concat(links);
 
     const entries = [];
     for (const [id, elem] of repr) {

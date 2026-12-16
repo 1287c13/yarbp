@@ -140,9 +140,16 @@ function serializeProcess(process, definitions, lines, depth) {
   // ссылкам, поэтому без них группа в XML оставалась пустой.
   const groupRefs = new Map();
   for (const group of process.groups || []) {
-    if (!group.ownerId || !group.categoryValueId) continue;
-    if (!groupRefs.has(group.ownerId)) groupRefs.set(group.ownerId, []);
-    groupRefs.get(group.ownerId).push(group.categoryValueId);
+    if (!group.categoryValueId) continue;
+    const ownerIds = group.owners && group.owners.length
+      ? group.owners
+      : (group.ownerId ? [group.ownerId] : []);
+    for (const ownerId of ownerIds) {
+      if (!groupRefs.has(ownerId)) groupRefs.set(ownerId, []);
+      if (!groupRefs.get(ownerId).includes(group.categoryValueId)) {
+        groupRefs.get(ownerId).push(group.categoryValueId);
+      }
+    }
   }
 
   for (const node of process.flowNodes) {
