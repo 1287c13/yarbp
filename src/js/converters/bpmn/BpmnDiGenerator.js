@@ -126,7 +126,9 @@ function structuralKey(model, algorithm) {
       .map(ref => artifactKey(ref) + '>' + ref.dataObjectRef).join(','));
     parts.push('s:' + process.dataStores.map(ref => artifactKey(ref)).join(','));
     parts.push('g:' + (process.groups || [])
-      .map(group => group.id + '>' + (group.ownerId || '') + ':' + (group.name || '')).join(','));
+      .map(group => group.id + '>' +
+        (group.owners && group.owners.length ? group.owners : (group.ownerId ? [group.ownerId] : [])).join('+') +
+        ':' + (group.name || '')).join(','));
   }
 
   return parts.join('|');

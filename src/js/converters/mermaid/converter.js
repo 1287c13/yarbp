@@ -238,8 +238,11 @@ export class YarbpMermaidConverter {
     const ind = INDENT.repeat(depth);
 
     for (const group of process.groups || []) {
+      const ownerIds = group.owners && group.owners.length
+        ? group.owners
+        : (group.ownerId ? [group.ownerId] : []);
       lines.push(ind + '%% группа "' + label(group.name, '') + '": ' +
-        safeId(group.ownerId));
+        ownerIds.map(safeId).join(', '));
     }
   }
 

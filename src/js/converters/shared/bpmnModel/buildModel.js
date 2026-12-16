@@ -1123,6 +1123,18 @@ function buildDataInput(node, task, ctx, process) {
 function buildGroup(node, task, ctx, process) {
   const name = nodeName(node);
 
+  // D81: одна `<bpmn:group>` и одно `<bpmn:categoryValue>` на ИМЯ группы —
+  // все задачи с тем же именем становятся владельцами (членами) одной группы,
+  // а не отдельными рамками `Group_1`/`Group_2` с одинаковой подписью.
+  if (name !== null && name !== undefined && name !== '') {
+    const existing = (process.groups || []).find(group => (group.name || '') === name);
+    if (existing) {
+      if (!existing.owners.includes(task.id)) existing.owners.push(task.id);
+      if (!existing.ownerId) existing.ownerId = task.id;
+      return;
+    }
+  }
+
   let category = process._category;
   if (!category) {
     category = new BpmnCategory(ctx.idGen.next('Category'));
@@ -1137,6 +1149,7 @@ function buildGroup(node, task, ctx, process) {
     name,
     categoryValueId,
     ownerId: task.id,
+    owners: [task.id],
   }));
 }
 

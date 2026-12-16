@@ -438,10 +438,17 @@ function wrapModel(model) {
       wrapper.categoryValueRef = categoryValue;
       // Членство в группе: владелец ссылается на значение категории, как в
       // корректном BPMN XML (по этим ссылкам 2.0 и находит состав группы).
-      const owner = group.ownerId ? wrapperById.get(group.ownerId) : null;
-      if (owner) {
+      // D81: владельцев может быть несколько — ссылку получает каждый.
+      const ownerIds = group.owners && group.owners.length
+        ? group.owners
+        : (group.ownerId ? [group.ownerId] : []);
+      for (const ownerId of ownerIds) {
+        const owner = wrapperById.get(ownerId);
+        if (!owner) continue;
         if (!Array.isArray(owner.categoryValueRef)) owner.categoryValueRef = [];
-        owner.categoryValueRef.push(categoryValue);
+        if (!owner.categoryValueRef.includes(categoryValue)) {
+          owner.categoryValueRef.push(categoryValue);
+        }
       }
       processWrapper.artifacts.push(wrapper);
     }
