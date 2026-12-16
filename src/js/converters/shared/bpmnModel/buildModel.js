@@ -308,6 +308,7 @@ function checkIncoming(nodes, ctx, containerTag) {
     // свободный, и «нет входящего» здесь норма, а не ошибка разметки.
     if (node.tag !== 'startEvent' && node.tag !== 'boundaryEvent' &&
         !node.triggeredByEvent && containerTag !== 'adHocSubProcess' &&
+        !isCatchingLinkEvent(node) &&
         !node.incoming.length) {
       warn(ctx, node, 'у узла «' + (node.name || node.tag) + '» нет входящего потока');
     }
@@ -536,6 +537,10 @@ function buildChainOfNodes(nodes, ctx, process, opts) {
     if (!head) head = built.head;
 
     for (const tail of openTails) {
+      // Два события-ссылки подряд: между ними стрелки нет — пара связана
+      // `.связка` (linkEventDefinition), а не потоком управления. Поток тут
+      // был лишней линией и держал конец ветки в чужой колонке (D80).
+      if (isLinkEvent(tail) && isLinkEvent(built.head)) continue;
       addSequenceFlow(tail, built.head, ctx, opts.container || process);
     }
 
@@ -1752,6 +1757,22 @@ function registerNode(node, name, ctx, process, opts) {
     }
   }
 }
+
+// Ссылочное событие (`.тип ссылка`): пара «бросающее → ловящее» связана
+// определением ссылки (BPMN linkEventDefinition), а не потоком управления.
+function isLinkEvent(node) {
+  return !!node && (node.eventDefinitions || [])
+    .some(item => item.definition === 'linkEventDefinition');
+}
+
+
+// Ловящая ссылка — начало ветки: входящего потока у неё нет по смыслу,
+// как у старта; предупреждение «нет входящего потока» здесь ложное.
+function isCatchingLinkEvent(node) {
+  return isLinkEvent(node) &&
+    (node.tag === 'intermediateCatchEvent' || node.tag === 'startEvent');
+}
+
 
 function addSequenceFlow(source, target, ctx, container) {
   const id = ctx.idGen.next('Flow');
