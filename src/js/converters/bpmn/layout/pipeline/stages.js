@@ -797,6 +797,74 @@ function applyCollaborationArtifacts(model) {
 }
 
 
+/**
+ * D82: маршрут связи по выделенному коридору.
+ *
+ * Ось коридора даёт генератор раскладки (`node.messageCorridorX`): это
+ * середина пустого канала сбоку от колонки узла. Для связи между процессами
+ * пул-приёмник выровнен по этой же оси (`alignMessageFlowTargets`), поэтому
+ * вертикаль идёт по пустым каналам обоих пулов, а не сквозь фигуры.
+ * Форма — «полка от грани источника → вертикаль по коридору → полка к
+ * анкеру цели → вход в грань по нормали». Для пула-чёрного-ящика последняя
+ * полка заканчивается на его грани.
+ */
+function corridorMessageRoute(model, flow, source, target) {
+  const axis = source.messageCorridorX;
+  if (!Number.isFinite(axis)) return null;
+  const sb = source.bounds;
+  const tb = target && target.bounds;
+  if (!sb || !tb) return null;
+
+  const direction = messageDirection(source, target);
+  if (messageAxisOf(direction) !== 'v') return null;
+
+  const targetIsPool = target.tag === 'participant';
+  if (!targetIsPool) {
+    if (!Number.isFinite(target.messageTargetCorridorX)) return null;
+    if (Math.abs(target.messageTargetCorridorX - axis) > 0.5) return null;
+  }
+
+  const forward = messageForwardOf(direction);
+  const inset = Math.min(MESSAGE_AXIS_INSET, Math.max(1, sb.width - 1));
+  const srcCross = source.messageCorridorSide === 'left'
+    ? sb.x + inset
+    : sb.x + sb.width - inset;
+  const fromAlong = forward ? sb.y + sb.height : sb.y;
+
+  if (targetIsPool) {
+    const clamped = Math.min(Math.max(axis, tb.x + 10), tb.x + tb.width - 10);
+    const toAlong = forward ? tb.y : tb.y + tb.height;
+    return [
+      [srcCross, fromAlong],
+      [clamped, fromAlong],
+      [clamped, toAlong],
+    ];
+  }
+
+  const tInset = Math.min(MESSAGE_AXIS_INSET, Math.max(1, tb.width - 1));
+  const tgtCross = target.messageTargetCorridorSide === 'left'
+    ? tb.x + tInset
+    : tb.x + tb.width - tInset;
+  const toAlong = forward ? tb.y : tb.y + tb.height;
+  // Полка перед гранью цели — на `messageAxisInset` от неё: последний отрезок
+  // входит в грань вертикально (по нормали), а не скользит вдоль неё.
+  const shelfAlong = forward
+    ? toAlong - MESSAGE_AXIS_INSET
+    : toAlong + MESSAGE_AXIS_INSET;
+
+  const points = [
+    [srcCross, fromAlong],
+    [axis, fromAlong],
+    [axis, shelfAlong],
+    [tgtCross, shelfAlong],
+    [tgtCross, toAlong],
+  ];
+  return points.filter((p, i) => i === 0 ||
+    Math.abs(p[0] - points[i - 1][0]) > 0.01 ||
+    Math.abs(p[1] - points[i - 1][1]) > 0.01);
+}
+
+
 // Линия к пулу-чёрному-ящику: пул во всю ширину, и диагональ «из центра в
 // центр» читалась бы как сломанная — входим в ближайшую горизонтальную грань
 // по вертикали источника, с поправкой в пределы рамки приёмника.
@@ -905,6 +973,13 @@ function messageFlowRoutes(model, nodesById) {
     const source = nodesById.get(flow.sourceRef);
     const target = nodesById.get(flow.targetRef);
     if (!source || !target || !source.bounds || !target.bounds) continue;
+
+    // D82: связь по выделенному коридору (ось — свободный канал сетки).
+    const corridor = corridorMessageRoute(model, flow, source, target);
+    if (corridor) {
+      routes.set(flow.id, corridor);
+      continue;
+    }
 
     // Конец — пул-чёрный-ящик: ось задаёт его рамка, а не узел.
     if (source.tag === 'participant' || target.tag === 'participant') {
@@ -1603,8 +1678,16 @@ function alignMessageFlowTargets(model) {
     if (!source || !target || !source.bounds || !target.bounds) continue;
     if (!sourceProcess || !targetProcess || sourceProcess === targetProcess) continue;
 
-    const dx = (source.bounds.x + source.bounds.width / 2) -
-               (target.bounds.x + target.bounds.width / 2);
+    // D82: пул-приёмник встаёт по ОСИ КОРИДОРА: канал приёмника совпадает с
+    // каналом источника, и вертикаль связи идёт по пустой полосе обоих пулов.
+    // Старое выравнивание по центрам узлов вело вертикаль сквозь соседей по
+    // столбцу цели.
+    const sourceAxis = source.messageCorridorX;
+    const targetAxis = target.messageTargetCorridorX;
+    const dx = Number.isFinite(sourceAxis) && Number.isFinite(targetAxis)
+      ? sourceAxis - targetAxis
+      : (source.bounds.x + source.bounds.width / 2) -
+        (target.bounds.x + target.bounds.width / 2);
     if (Math.abs(dx) < 0.5) continue;
 
     shiftProcessBy(targetProcess, dx, 0);
@@ -1673,6 +1756,9 @@ function shiftProcessBy(process, dx, dy) {
       node.labelPos.x += dx;
       node.labelPos.y += dy;
     }
+    // D82: ось коридора message flow — координата процесса, едет вместе с ним.
+    if (node.messageCorridorX !== undefined) node.messageCorridorX += dx;
+    if (node.messageTargetCorridorX !== undefined) node.messageTargetCorridorX += dx;
   }
   for (const flow of process.sequenceFlows) {
     if (flow.waypoints) {
