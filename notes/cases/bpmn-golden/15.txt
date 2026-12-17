@@ -597,7 +597,7 @@
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Participant_Bank_di" bpmnElement="Participant_Bank" isHorizontal="true">
-        <dc:Bounds x="-30" y="1797.50927734375" width="2401" height="80" />
+        <dc:Bounds x="-30" y="1797.50927734375" width="2381" height="80" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="TextAnnotation_1_di" bpmnElement="TextAnnotation_1">
@@ -609,16 +609,16 @@
         <di:waypoint x="245" y="248" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_45_di" bpmnElement="Flow_45">
-        <di:waypoint x="1570" y="738.00927734375" />
-        <di:waypoint x="2359" y="738.009" />
-        <di:waypoint x="2359" y="1797.50927734375" />
+        <di:waypoint x="1520" y="806.00927734375" />
+        <di:waypoint x="1520" y="815.00927734375" />
+        <di:waypoint x="1751.25" y="815.00927734375" />
+        <di:waypoint x="1751.25" y="1797.50927734375" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_56_di" bpmnElement="Flow_56">
-        <di:waypoint x="628" y="1551.50927734375" />
-        <di:waypoint x="2367" y="1551.509" />
-        <di:waypoint x="2367" y="306" />
-        <di:waypoint x="875.5" y="306" />
-        <di:waypoint x="875.5" y="335" />
+        <di:waypoint x="590" y="1551.50927734375" />
+        <di:waypoint x="590" y="1542.50927734375" />
+        <di:waypoint x="869.5" y="1542.50927734375" />
+        <di:waypoint x="869.5" y="371" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="Lane_1_di" bpmnElement="Lane_1" isHorizontal="true">
         <dc:Bounds x="0" y="0" width="2351" height="93" />
@@ -689,7 +689,7 @@
       <bpmndi:BPMNShape id="WaitConclusion_di" bpmnElement="WaitConclusion">
         <dc:Bounds x="851.5" y="335" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="835.5" y="377" width="68" height="30" />
+          <dc:Bounds x="835.5" y="299" width="68" height="30" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Gateway_2_di" bpmnElement="Gateway_2">
