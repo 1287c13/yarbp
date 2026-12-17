@@ -3413,12 +3413,18 @@ export class BpmnLayoutGenerator {
         // подход обязан быть горизонтальным (см. `jointRoute`).
         waypoints = this.jointRoute(firstWaypoint, lastWaypoint, routeOwner, routeSkip);
       } else if (arrowType === 'bl') {
-        // Вертикаль от грани источника, затем горизонталь в грань цели.
-        waypoints = this.twoSegmentRoute(firstWaypoint, lastWaypoint, false, routeOwner, routeSkip);
+        // Ветка шлюза ВНИЗ (не первая ветка, цель ниже) — всегда уголок из двух
+        // звеньев: вертикаль от нижнего стыка ромба, горизонталь в левую грань
+        // цели. Обход подписей здесь запрещён, как и у ветки вверх: `corridorRoute`
+        // давал третье звено (КАСКО, «по рынку»: (1820,1195)→(1879.25,1195)→
+        // (1879.25,1310.5)→(1934,1310.5) из-за подписи граничного события под
+        // шлюзом). Перечёркивание подписи — задача её размещения, а не формы
+        // трассы.
+        waypoints = this.gatewayCornerRoute(firstWaypoint, lastWaypoint);
       } else if (arrowType === 'tl') {
         // Ветка шлюза вверх — всегда уголок «вверх → вправо», без обхода
-        // подписей (`gatewayUpRoute`).
-        waypoints = this.gatewayUpRoute(firstWaypoint, lastWaypoint);
+        // подписей (`gatewayCornerRoute`).
+        waypoints = this.gatewayCornerRoute(firstWaypoint, lastWaypoint);
       } else if (arrowType === 'rlv') {
         // Возврат в верхний ряд: три звена, вертикаль — в коридоре между
         // столбцами (`upShiftRoute`), вход в левый джойнт цели.
@@ -3516,21 +3522,22 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Ветка шлюза, ушедшая ВВЕРХ (в дорожку другой роли): уголок «вверх → вправо».
+   * Ветка шлюза (не первая, цель выше или ниже): строго уголок из двух звеньев —
+   * вертикаль от верхнего/нижнего стыка ромба перпендикулярно грани, затем
+   * горизонталь в левую грань цели.
    *
-   * Форма зафиксирована правилом: стрелка выходит из ВЕРХНЕГО стыка ромба
-   * перпендикулярно грани, идёт вверх и входит в левую грань цели. Обход
-   * подписей здесь запрещён: `corridorRoute` ставил вертикаль в свободный
-   * коридор за подписью события-соседа, и трасса получала две ступеньки по
-   * `columnGap`/2 у самого ромба — «вправо → вверх → вправо». Стрелка читалась
-   * как выходящая вбок, а не из верхней грани (`bpmn_travel_booking`: «нет» от
-   * «Согласовано?»).
+   * Форма зафиксирована правилом для ОБЕИХ сторон. Обход подписей здесь
+   * запрещён: `corridorRoute` ставил вертикаль в свободный коридор за подписью
+   * соседа, и трасса получала третье звено по `columnGap`/2 у самого ромба —
+   * «вправо → вверх → вправо» (`bpmn_travel_booking`: «нет» от «Согласовано?»)
+   * или «вправо → вниз → вправо» (КАСКО, «по рынку» от «Оценка достаточна?»).
+   * Стрелка читалась как выходящая вбок, а не из стыка ромба.
    *
    * Перечёркивание подписи, из-за которого включался обход, — задача размещения
    * подписей (`placeEventLabel`/`spreadEventLabelsFromStrokes`), а не трассы:
    * точки входа и выхода в фигуры не двигаются.
    */
-  gatewayUpRoute(firstWaypoint, lastWaypoint) {
+  gatewayCornerRoute(firstWaypoint, lastWaypoint) {
     return [
       firstWaypoint,
       [firstWaypoint[0], lastWaypoint[1]],
@@ -7529,17 +7536,33 @@ export class BpmnLayoutGenerator {
     if (needW > parent.w) parent.w = needW;
 
     const realH = parent.realH || parent.h;
+    let newH = realH;
     if (needH > realH) {
-      parent.realH = needH;
-      parent.h = needH + (parent.artifactsH || 0);
+      newH = needH;
     } else if (content.some(p => (p.artifactsBelow || 0) > 0.5) && needH < realH - 0.5) {
       // D94: рамка с нижним резервом (артефакт `.положение низ`) — derived по
       // низу: после снятия верхнего резерва ряды подтягиваются, и старая высота
       // рамки оставляла бы пустую полосу снизу.
       const tight = bottom - parent.y + LAYOUT.visualIndent + this.subProcessBottomPad(sp.node);
-      if (tight < realH - 0.5) {
-        parent.realH = tight;
-        parent.h = tight + (parent.artifactsH || 0);
+      if (tight < realH - 0.5) newH = tight;
+    }
+    if (Math.abs(newH - realH) > 0.5) {
+      // D95: рамка — фигура своей полосы ряда: `calcElemsCoords` ставит её центр
+      // на `rowCenter` вместе с соседями. Меняя высоту, верх сдвигаем так, чтобы
+      // центр остался на месте, и увозим с ним содержимое (`sp.originY` — чтобы
+      // `syncSubprocessContents` не сдвинул детей второй раз). Иначе поток из
+      // рамки в соседа по ряду идёт зигзагом (КАСКО: `Flow_30` от «Согласовать
+      // смету» к «Оценка достаточна?» после того, как рамка стала ниже).
+      const shiftY = (realH - newH) / 2;
+      parent.realH = newH;
+      parent.h = newH + (parent.artifactsH || 0);
+      if (Math.abs(shiftY) > 0.01) {
+        parent.y += shiftY;
+        for (const p of content) p.y += shiftY;
+        for (const [, elem] of sp.repr) {
+          if (elem && elem.node && elem.node.labelPos) elem.node.labelPos.y += shiftY;
+        }
+        sp.originY = parent.y;
       }
     }
   }
