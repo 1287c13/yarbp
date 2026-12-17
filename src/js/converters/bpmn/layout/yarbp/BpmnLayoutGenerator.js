@@ -280,6 +280,7 @@ export class BpmnLayoutGenerator {
     this.collectLaneIndexes(process);
     this.repr = this.buildRepr(process.flowNodes, process.sequenceFlows);
     this.collectSubprocesses(process.flowNodes, process);
+    this.applyDataStorePlacement(process);
     this.collectArtifactReserves(process);
 
     this.addStructureAttrs(this.repr);
@@ -1453,6 +1454,34 @@ export class BpmnLayoutGenerator {
       }
     }
   }
+
+  /**
+   * D92: база данных по умолчанию — под владельцем ВНУТРИ его дорожки, если
+   * владелец не в нижней дорожке и не внутри подпроцесса; иначе — как раньше,
+   * под пулом. Явное `.внутри-дорожки` сильнее: поле `insideLaneExplicit`.
+   *
+   * Так ассоциация «владелец → база» остаётся короткой вертикалью под задачей,
+   * а не тянется через весь пул к его нижнему борту (КАСКО: «Открыть случай» →
+   * «АИС Убытки» — 30 px вместо обхода через пол-схемы; нижележащие ряды
+   * дорожки раскладываются с учётом резерва под базу).
+   */
+  applyDataStorePlacement(process) {
+    const lanes = process.lanes || [];
+    if (lanes.length < 2) return;
+    const lastLaneId = lanes[lanes.length - 1].id;
+    const roots = new Set((process.flowNodes || []).map(node => node.id));
+    for (const ref of process.dataStores || []) {
+      if (!ref || ref.insideLane !== false) continue;
+      if (ref.insideLaneExplicit) continue;
+      if ((ref.side || 'b') !== 'b') continue;
+      const owner = findAssocOwner(process, ref.id);
+      if (!owner || !owner.id) continue;
+      if (!roots.has(owner.id)) continue;            // владелец в подпроцессе
+      if (!owner.laneId || owner.laneId === lastLaneId) continue;
+      ref.insideLane = true;
+    }
+  }
+
 
   /**
    * Резервы под артефакты вокруг владельца.

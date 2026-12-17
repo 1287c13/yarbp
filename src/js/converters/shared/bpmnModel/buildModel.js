@@ -99,17 +99,18 @@ function artifactPlacement(node, entityKey, ctx) {
   }
 
   let insideLane = ARTIFACT_DEFAULT_INSIDE[key] !== false;
+  let insideLaneExplicit = false;
   const rawInside = childValue(node, 'внутри-дорожки');
   if (rawInside !== undefined && rawInside !== null && String(rawInside).trim() !== '') {
-    if (isFlagOn(rawInside)) insideLane = true;
-    else if (isFlagOff(rawInside)) insideLane = false;
+    if (isFlagOn(rawInside)) { insideLane = true; insideLaneExplicit = true; }
+    else if (isFlagOff(rawInside)) { insideLane = false; insideLaneExplicit = true; }
     else {
       warn(ctx, node, 'неизвестное .внутри-дорожки «' + rawInside + '»: ' +
         'допустимо да или нет');
     }
   }
 
-  return { side, insideLane };
+  return { side, insideLane, insideLaneExplicit };
 }
 
 export function buildModel(ast, options = {}) {
