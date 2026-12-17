@@ -470,6 +470,7 @@ export class BpmnLayoutGenerator {
       // системе координат), затем двигаем дорожки — `syncSubprocessContents`
       // перенесёт детей вместе с рамкой.
       for (const sp of this.subprocesses) this.compactSubprocessRows(sp);
+      for (const sp of this.subprocesses) this.compactSubprocessColumns(sp);
       this.compactLaneGaps(process);
     }
 
@@ -5162,6 +5163,80 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * D88 (B-27): горизонтальное сжатие внутри развёрнутой рамки.
+   *
+   * Пасс включается для рамок с боковым артефактом внутри (`.положение лево /
+   * право`): его резерв — часть клетки, и по фигурам зазоры выглядят вдвое
+   * шире `columnGap`, а рамка держит лишнее поле справа (полу-канал последней
+   * колонки + отступ подписи). Сначала колонки детей подтягиваются до
+   * `columnGap` по фактическим коробкам контента, затем рамка ставится ровно
+   * по bbox фигур детей + `subProcessPaddingLeft/Right` (рамка derived, а не
+   * только растущая). Дети остаются на месте — `originX` синхронизируется,
+   * чтобы `syncSubprocessContents` не сдвинул их второй раз; подписи и
+   * граничные кружки переставляются следующими пассами. Эталоны без боковых
+   * артефактов внутри рамок (3.txt, 4.txt, 7.txt) не затрагиваются.
+   */
+  compactSubprocessColumns(sp) {
+    const params = [...this.elemParams.values()].filter(p =>
+      p.id && !p.spec && p.p === sp.id && p.x !== undefined && p.y !== undefined
+      && !(p.node && p.node.tag === 'boundaryEvent'));
+    if (params.length < 2) return;
+
+    const hasSideArtifact = params.some(p =>
+      (p.artifactsLeft || 0) > 0.5 || (p.artifactsRight || 0) > 0.5);
+    if (!hasSideArtifact) return;
+
+    const byCol = new Map();
+    for (const p of params) {
+      const key = p.c === undefined ? 'x' + Math.round(p.x) : p.c;
+      if (!byCol.has(key)) byCol.set(key, { key, items: [] });
+      byCol.get(key).items.push(p);
+    }
+    const groups = [...byCol.values()];
+    for (const group of groups) {
+      group.left = Math.min(...group.items.map(p => p.x));
+    }
+    groups.sort((a, b) => a.left - b.left || a.key - b.key);
+
+    for (let i = 1; i < groups.length; i++) {
+      const prefix = groups.slice(0, i).flatMap(g => g.items);
+      const suffix = groups.slice(i).flatMap(g => g.items);
+      const prefixBoxes = prefix.flatMap(p => this.pullBoxes([p]));
+      const suffixBoxes = suffix.flatMap(p => this.pullBoxes([p]));
+      let limit = Infinity;
+      for (const a of prefixBoxes) {
+        for (const b of suffixBoxes) {
+          const overlapY = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+          if (overlapY <= 0.5) continue;
+          limit = Math.min(limit, (b.x1 - a.x2) - LAYOUT.columnGap);
+        }
+      }
+      if (!(limit > 0.5)) continue;
+      for (const p of suffix) this.shiftParamX(p, -limit);
+      for (let k = i; k < groups.length; k++) groups[k].left -= limit;
+    }
+
+    const parent = this.elemParams.get(sp.id);
+    if (!parent) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const p of params) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x + (p.w || 0));
+    }
+    if (minX === Infinity) return;
+    const newX = minX - LAYOUT.subProcessPaddingLeft;
+    const newW = maxX + LAYOUT.subProcessPaddingRight - newX;
+    if (Math.abs(newX - parent.x) > 0.01 || Math.abs(newW - (parent.w || 0)) > 0.01) {
+      parent.x = newX;
+      parent.w = newW;
+      sp.originX = parent.x;
+      sp.compactFrame = true;
+    }
+  }
+
+
   /** Логические колонки корневого контейнера, слева-направо. */
   pullColumnGroups() {
     const byCol = new Map();
@@ -7412,21 +7487,26 @@ export class BpmnLayoutGenerator {
     // вместо `subProcessPaddingRight` 10). Коридор потока, выходящего из рамки,
     // после её роста держит `clearFrameColumns` — он же не даёт цели уехать под
     // правый край (`4.txt`: подпроцесс → «Согласовать командировку»).
-    for (const p of content) {
-      const node = p.node;
-      const label = node && node.labelPos;
-      if (!label || !label.width) continue;
-      right = Math.max(right, label.x + label.width);
-      // Ширину подписи события задаёт НЕ наш `dc:Bounds`, а рендерер: bpmn.io
-      // верстает её заново в коробке `eventLabelMaxWidth` (90 px) по центру кружка
-      // и пересчитывает размеры при импорте (D35). Если у нас текст перенесён на
-      // две строки, рендерер может уложить его в ОДНУ шириной до 90 px — тогда
-      // рамка обязана держать эту коробку: у «Поездка собрана» (48 px в две
-      // строки) на краю рамки оставалось 4 px, и подпись наезжала на контур.
-      // Однострочной подписи резерв не нужен — её ширина и есть ширина текста.
-      const wrapped = label.height > LAYOUT.labelLineHeight;
-      if (wrapped && LABELED_EVENT_TAGS.has(node.tag)) {
-        right = Math.max(right, p.x + (p.w || 0) / 2 + LAYOUT.eventLabelMaxWidth / 2);
+    // D88: сжатая рамка (compactSubprocessColumns) уже поставлена по bbox фигур
+    // детей; подписи событий шире кружка и в этот bbox не входят, иначе рамка
+    // снова вырастет и поле справа перестанет быть `subProcessPaddingRight`.
+    if (!sp.compactFrame) {
+      for (const p of content) {
+        const node = p.node;
+        const label = node && node.labelPos;
+        if (!label || !label.width) continue;
+        right = Math.max(right, label.x + label.width);
+        // Ширину подписи события задаёт НЕ наш `dc:Bounds`, а рендерер: bpmn.io
+        // верстает её заново в коробке `eventLabelMaxWidth` (90 px) по центру кружка
+        // и пересчитывает размеры при импорте (D35). Если у нас текст перенесён на
+        // две строки, рендерер может уложить его в ОДНУ шириной до 90 px — тогда
+        // рамка обязана держать эту коробку: у «Поездка собрана» (48 px в две
+        // строки) на краю рамки оставалось 4 px, и подпись наезжала на контур.
+        // Однострочной подписи резерв не нужен — её ширина и есть ширина текста.
+        const wrapped = label.height > LAYOUT.labelLineHeight;
+        if (wrapped && LABELED_EVENT_TAGS.has(node.tag)) {
+          right = Math.max(right, p.x + (p.w || 0) / 2 + LAYOUT.eventLabelMaxWidth / 2);
+        }
       }
     }
     const bottom = Math.max(...content.map(p => p.y + (p.realH || p.h || 0)));
