@@ -4601,7 +4601,7 @@ export class BpmnLayoutGenerator {
 
       const key = p.c !== undefined ? p.c : elem.col;
       if (!byCol.has(key)) byCol.set(key, []);
-      byCol.get(key).push(p);
+      byCol.get(key).push({ elem, p });
     }
 
     for (const [, elems] of byCol) {
@@ -4618,16 +4618,66 @@ export class BpmnLayoutGenerator {
       // `contentLeft` — это только отступ подписи, и их край и есть центр
       // столбца. Владелец артефакта подтягивается к этой линии, а не наоборот;
       // если артефакт есть у всех клеток подколонки — считаем по всем.
-      const plain = elems.filter(e => !e.artifactsLeft && !e.artifactsRight);
+      //
+      // D86: линию может задавать и рамка развёрнутого подпроцесса из соседней
+      // дорожки — она на порядок шире прочих фигур (КАСКО: `Activity_9` 624 px
+      // в столбце 10, где стоит и `Gateway_8`). Тогда выравнивание тянет узкую
+      // фигуру к левому краю рамки, а он после сжатия колонок оказывается ЛЕВЕЕ
+      // её источника по потоку: закрывающий шлюз «Клиент согласен?» уезжал на
+      // 337 px влево, под собственную задачу `Activity_20` (1289), и `Flow_43`
+      // шёл назад. Для такой линии увод влево ограничен правым краем
+      // источников по входящим потокам (`realignFlowFloorX`).
+      const plain = elems.filter(e => !e.p.artifactsLeft && !e.p.artifactsRight);
       const pool = plain.length ? plain : elems;
-      const target = Math.min(...pool.map(contentLeft));
+      let anchor = pool[0];
+      for (const item of pool) {
+        if (contentLeft(item.p) < contentLeft(anchor.p)) anchor = item;
+      }
+      const target = contentLeft(anchor.p);
+      const frameLine = this.isExpandedFrame(anchor.p);
 
-      for (const e of elems) {
-        const dx = target - contentLeft(e);
+      for (const item of elems) {
+        const e = item.p;
+        let dx = target - contentLeft(e);
+        if (Math.abs(dx) < 0.5) continue;
+        if (dx < 0 && frameLine) {
+          const floor = this.realignFlowFloorX(item.elem, e, repr);
+          if (floor - e.x < 0) dx = Math.max(dx, floor - e.x);
+        }
         if (Math.abs(dx) < 0.5) continue;
         e.x += dx;
       }
     }
+  }
+
+
+  /**
+   * D86: левый предел выравнивания по входящим потокам.
+   *
+   * `realignByLogicalColumns` сводит фигуры подколонки к общему левому краю
+   * клетки. Если линию задаёт развёрнутая рамка подпроцесса из соседней
+   * дорожки, левый край клетки оказывается левее источника фигуры по потоку —
+   * и фигура встаёт «до» своего источника (поток идёт назад). Предел — правый
+   * край содержимого источника плюс зазор. Шлюз-слияние
+   * (несколько входящих потоков) обязан стоять правее ВСЕХ своих ветвей,
+   * поэтому здесь это жёсткое правило; узел с одним входящим потоком колонка
+   * может подтянуть к общей линии без нарушения порядка (3.txt:
+   * `Activity_3` 148 при `Gateway_1` 122 — принятая эталонная геометрия).
+   * Источников нет — предела нет (`-Infinity`).
+   */
+  realignFlowFloorX(elem, p, repr) {
+    const flows = (elem.incoming || [])
+      .map(flowId => repr.get(flowId))
+      .filter(flow => flow && repr.get(flow.sourceRef));
+    if (flows.length < 2) return -Infinity;
+    let floor = -Infinity;
+    for (const flow of flows) {
+      const source = this.elemParams.get(flow.sourceRef);
+      if (!source || source.x === undefined) continue;
+      floor = Math.max(floor,
+        source.x + (source.w || 0) + (source.contentRight || 0) + LAYOUT.columnGap);
+    }
+    return floor;
   }
 
 
