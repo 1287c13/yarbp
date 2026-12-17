@@ -1538,6 +1538,30 @@ function assignMessageAnchors(items, target, blocked, axis) {
     }
   }
 
+  // Источники в одной колонке (общий сдвиг δ линии не разводит): анкеры —
+  // симметрично относительно их оси с шагом `2 * messageAxisInset`, а не
+  // пачкой у левого края свободной части грани. 7.txt `WaitConfirm`: две связи
+  // из Activity_16/Activity_17 слипались (1211 и 1215, зазор 4) — стало 1237 и
+  // 1261. Если грань тесная и симметрия не влезает — прежний жадный расклад.
+  const sameCross = items.every(item => Math.abs(item.scross - items[0].scross) < 0.5);
+  if (sameCross && items.length > 1) {
+    const symmetric = items.map(item => allowedAxisRange(item, target, blocked, axis));
+    if (symmetric.every(range => range)) {
+      const step = MESSAGE_AXIS_INSET * 2;
+      const center = items[0].scross;
+      const axes = items.map((item, index) => {
+        const wanted = center + (index - (items.length - 1) / 2) * step;
+        const range = symmetric[index];
+        return Math.min(Math.max(wanted, range[0]), range[1]);
+      });
+      const ordered = axes.every((value, index) => index === 0 || value > axes[index - 1] + 0.5);
+      if (ordered && distinctAxes(axes)) {
+        items.forEach((item, index) => anchors.set(item.flow.id, axes[index]));
+        return anchors;
+      }
+    }
+  }
+
   const ranges = items.map(item => allowedAxisRange(item, target, blocked, axis));
   if (ranges.every(range => range)) {
     const axes = [];
