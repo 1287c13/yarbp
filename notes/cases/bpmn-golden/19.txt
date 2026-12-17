@@ -962,8 +962,8 @@
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Association_2_di" bpmnElement="Association_2">
         <di:waypoint x="437" y="806.00927734375" />
-        <di:waypoint x="437" y="811.509" />
-        <di:waypoint x="219" y="811.509" />
+        <di:waypoint x="437" y="824.00927734375" />
+        <di:waypoint x="219" y="824.00927734375" />
         <di:waypoint x="219" y="806.00927734375" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">

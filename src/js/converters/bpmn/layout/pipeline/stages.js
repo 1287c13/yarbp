@@ -2174,9 +2174,40 @@ function routeAssociation(model, process, source, target, owner, extraRefs) {
   }));
   for (const clearance of [12, 6, 3, 1.5]) {
     const route = routeOrthogonal({ starts, ends, obstacles, clearance });
-    if (route && route.length >= 2) return route;
+    if (route && route.length >= 2) return widenAssociationDetour(route, obstacles);
   }
   return legacy;
+}
+
+/**
+ * D97: вылет «полки» обхода ассоциации.
+ *
+ * Обход «низ-лево-верх» (оба крайних звена вертикальны и в одну сторону —
+ * вниз; зеркальный «верх-лево-низ» — вверх) идёт полкой ПОД (над) обеими
+ * фигурами. Маршрутизатор минимизирует длину, поэтому полка встаёт на первую
+ * же линию сетки за контуром: в КАСКО это 5.5 px (`Association_2`
+ * `(437,806)→(437,811.5)→(219,811.5)→(219,806)`), и наконечник стрелки
+ * (~10 px) не помещается на последнем вертикальном звене. Полку отодвигаем от
+ * крайней точки не меньше чем на `assocDetourInset`; если на новом месте
+ * полка задевает препятствие — оставляем маршрут как есть.
+ */
+function widenAssociationDetour(points, obstacles) {
+  if (!points || points.length !== 4) return points;
+  const [p0, p1, p2, p3] = points;
+  const firstVertical = Math.abs(p0[0] - p1[0]) < 0.5;
+  const lastVertical = Math.abs(p2[0] - p3[0]) < 0.5;
+  const middleHorizontal = Math.abs(p1[1] - p2[1]) < 0.5;
+  if (!firstVertical || !lastVertical || !middleHorizontal) return points;
+  const fromStart = p1[1] - p0[1];
+  const fromEnd = p2[1] - p3[1];
+  if (fromStart * fromEnd <= 0) return points;            // крайние звенья в разные стороны
+  const dir = fromStart > 0 ? 1 : -1;                      // 1 — обход снизу, -1 — сверху
+  const edgeY = dir > 0 ? Math.max(p0[1], p3[1]) : Math.min(p0[1], p3[1]);
+  const lead = Math.abs(p1[1] - edgeY);
+  if (lead >= LAYOUT.assocDetourInset - 0.01) return points;
+  const y = edgeY + dir * LAYOUT.assocDetourInset;
+  const widened = [[p0[0], p0[1]], [p1[0], y], [p2[0], y], [p3[0], p3[1]]];
+  return polylineHitsRects(widened, obstacles) ? points : widened;
 }
 
 /**

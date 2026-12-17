@@ -910,8 +910,8 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataInputAssociation_2_di" bpmnElement="DataInputAssociation_2">
         <di:waypoint x="1265.5" y="1097.50927734375" />
-        <di:waypoint x="1265.5" y="1118.509" />
-        <di:waypoint x="1351.5" y="1118.509" />
+        <di:waypoint x="1265.5" y="1130.50927734375" />
+        <di:waypoint x="1351.5" y="1130.50927734375" />
         <di:waypoint x="1351.5" y="1112.50927734375" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataOutputAssociation_3_di" bpmnElement="DataOutputAssociation_3">
@@ -964,8 +964,8 @@
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Association_2_di" bpmnElement="Association_2">
         <di:waypoint x="437" y="806.00927734375" />
-        <di:waypoint x="437" y="811.509" />
-        <di:waypoint x="219" y="811.509" />
+        <di:waypoint x="437" y="824.00927734375" />
+        <di:waypoint x="219" y="824.00927734375" />
         <di:waypoint x="219" y="806.00927734375" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">

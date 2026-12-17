@@ -175,8 +175,8 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataOutputAssociation_3_di" bpmnElement="DataOutputAssociation_3">
         <di:waypoint x="284.5" y="23" />
-        <di:waypoint x="284.5" y="11" />
-        <di:waypoint x="683" y="11" />
+        <di:waypoint x="284.5" y="5" />
+        <di:waypoint x="683" y="5" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataOutputAssociation_4_di" bpmnElement="DataOutputAssociation_4">
         <di:waypoint x="500.5" y="139" />
@@ -197,9 +197,9 @@
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="DataStoreReference_3_di" bpmnElement="DataStoreReference_3">
-        <dc:Bounds x="683" y="-14" width="50" height="50" />
+        <dc:Bounds x="683" y="-20" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="680.5" y="38" width="55" height="15" />
+          <dc:Bounds x="680.5" y="32" width="55" height="15" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="DataStoreReference_4_di" bpmnElement="DataStoreReference_4">
