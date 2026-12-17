@@ -526,6 +526,12 @@ function applyArtifactBounds(model, process) {
     for (const assoc of collab.associations) {
       const ta = collab.textAnnotations.find(t => t.id === assoc.targetRef);
       if (!ta) continue;
+      // D89: резерв над задачей нужен только комментарию, который стоит НАД
+      // владельцем (`annotationSpace` поднимает объект данных выше текста).
+      // Комментарий сбоку (`.положение лево/право`) или снизу текст над
+      // задачей не занимает — иначе объект данных «Заявление» уезжал на 108 px
+      // вверх, в дорожку соседней роли (КАСКО).
+      if ((ta.side || 't') !== 't') continue;
       annotationSpace.set(assoc.sourceRef,
         LAYOUT.textAnnotationAbove + annotationSize(ta.text).height);
     }
