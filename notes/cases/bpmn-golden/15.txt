@@ -900,15 +900,20 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataOutputAssociation_2_di" bpmnElement="DataOutputAssociation_2">
         <di:waypoint x="313" y="288" />
-        <di:waypoint x="313" y="1413.50927734375" />
+        <di:waypoint x="313" y="323" />
+        <di:waypoint x="58.5" y="323" />
+        <di:waypoint x="58.5" y="1438.509" />
+        <di:waypoint x="288" y="1438.50927734375" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataInputAssociation_1_di" bpmnElement="DataInputAssociation_1">
         <di:waypoint x="437" y="178" />
         <di:waypoint x="437" y="208" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataInputAssociation_2_di" bpmnElement="DataInputAssociation_2">
-        <di:waypoint x="1283.5" y="1072.50927734375" />
-        <di:waypoint x="1301.5" y="1072.50927734375" />
+        <di:waypoint x="1265.5" y="1097.50927734375" />
+        <di:waypoint x="1265.5" y="1118.509" />
+        <di:waypoint x="1351.5" y="1118.509" />
+        <di:waypoint x="1351.5" y="1112.50927734375" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="DataOutputAssociation_3_di" bpmnElement="DataOutputAssociation_3">
         <di:waypoint x="437" y="726.00927734375" />
@@ -933,7 +938,7 @@
       <bpmndi:BPMNShape id="DataObjectReference_3_di" bpmnElement="DataObjectReference_3">
         <dc:Bounds x="1247.5" y="1047.50927734375" width="36" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1248.5" y="1099.50927734375" width="34" height="15" />
+          <dc:Bounds x="1268" y="1099.50927734375" width="34" height="15" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="DataObjectReference_4_di" bpmnElement="DataObjectReference_4">
@@ -959,8 +964,10 @@
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Association_2_di" bpmnElement="Association_2">
-        <di:waypoint x="387" y="766.00927734375" />
-        <di:waypoint x="269" y="766.00927734375" />
+        <di:waypoint x="437" y="806.00927734375" />
+        <di:waypoint x="437" y="811.509" />
+        <di:waypoint x="219" y="811.509" />
+        <di:waypoint x="219" y="806.00927734375" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
         <di:waypoint x="99" y="36" />
