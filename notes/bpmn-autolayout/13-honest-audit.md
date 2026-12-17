@@ -109,9 +109,24 @@
   `attachBoundaryParams` 12, `spreadEventLabelsFromStrokes` 4,
   `alignEndEventRight` 4, `syncSubprocessContents` 2.
 - Весь генератор: 7 515 строк, 176 методов, 2 118 строк комментариев (28 %),
-  15 циклов-петель, 51 строка `for (const sp of this.subprocesses)`,
-  **90 упоминаний кейсов/координат** в комментариях (`7.txt`, `КАСКО`,
-  `bpmn_*`).
+  15 циклов-петель, 51 строка `for (const sp of this.subprocesses)`.
+- **Подгонка — в комментариях и константах, а не в ветвлениях.** В
+  исполняемом коде конвертера (`layout/**.js`) нет ни одного строкового
+  литерала с именем кейса, id элемента (`Flow_*`, `Activity_*`) или `.txt`;
+  единственное — `node.tag === 'adHocSubProcess'` (2115, тег BPMN). В коде
+  генератора нет и сравнений с координатами/пикселями на равенство; числовые
+  литералы вне 0–3: 0.5 (÷2), 0.01/1e-6 (эпсилон), 4/6/10 (потолки
+  проходов/попыток), 200/1000 (`safety`), 1.5 (`LABEL_STROKE_TOUCH`),
+  2.25×`eventLabelGap`, 40 (порог `avail`). Геометрия — из `layoutConfig.js`
+  (`columnGap: 36`, `eventLabelGap`, `visualIndent` …).
+- Имена кейсов и координаты — **только в комментариях**: 68 строк называют
+  конкретный кейс/id (`7.txt`, `КАСКО`, `bpmn_layout_hard`, `Flow_30`),
+  84 — если считать и слово «кейс/случай»; в исполняемых строках — 0. Это
+  запись «правило появилось потому, что здесь сломалось»: например
+  «(1820,1195)→(1879.25,1195)→… (КАСКО, «по рынку»)» (3360).
+- Потолки (`pass < 4`, `attempt < 4`, `k < 4`, `i < 10`,
+  `branchSlotShift >= 2`) по форме общие, по величине подобраны под эталоны:
+  «4, а не 2: иначе `bpmn_layout_hard` +19 px».
 - Комментарии прямо фиксируют, что пасс живёт ради кейса:
   - 377: «Первый `resolveColumnOverlaps` восстановлен: без него в 7.txt
     ветка граничного события уходила влево (Flow_10)»;
@@ -170,6 +185,10 @@ git show 5b7eb6f^:tools/bpmn_invariants.py > _probe/inv_tools/bpmn_invariants.py
 python _inv/bpmn_invariants.py --known ..\_probe\inv_tools\known_violations.json
 # 3) проба мутаций (рендерит базу + 3 мутации 11.txt и 7.txt)
 python _probe/probe_mutation.py   # результат: _probe/probe_report.txt
+# 4) есть ли хардкод координат в коде: id/кейсы в строковых литералах и
+#    числовые литералы в исполняемых строках
+python _probe/probe_hardcode.py   # -> _probe/probe_hardcode.txt
+python _probe/probe_hardcode2.py  # -> _probe/probe_hardcode2.txt
 ```
 
 В `_probe/inv_tools/known_violations.json` — реестр из `5b7eb6f^`
