@@ -69,7 +69,7 @@ export function applyPipeline(model, algorithm) {
   }
 
   for (const process of model.processes) {
-    refreshAssocWaypoints(process);
+    refreshAssocWaypoints(process, model);
     keepArtifactLabelsOffStrokes(process);
   }
   refreshCollaborationWaypoints(model);
@@ -2024,7 +2024,171 @@ function applyGroupBounds(process) {
 }
 
 
-function refreshAssocWaypoints(process) {
+/** Контейнеры (предки) узла в дереве процесса. */
+function ancestorIdsOf(process, nodeId) {
+  const trail = [];
+  const walk = (nodes, ancestors) => {
+    for (const node of nodes) {
+      if (node.id === nodeId) {
+        for (const id of ancestors) trail.push(id);
+        return true;
+      }
+      if (node.children && node.children.length) {
+        if (walk(node.children, [...ancestors, node.id])) return true;
+      }
+    }
+    return false;
+  };
+  walk(process.flowNodes, []);
+  return trail;
+}
+
+/**
+ * D90: препятствия для ассоциации — фигуры, артефакты, подписи, рамки/группы
+ * (кроме источника, цели, владельца и их контейнеров) и отрезки sequenceFlow
+ * (тонкими прямоугольниками: на них нельзя лечь коллинеарно).
+ *
+ * Возвращает { solid, flows }: `solid` — прямоугольники, сквозь которые нельзя
+ * идти; `flows` — тонкие отрезки потоков для проверки коллинеарности и обхода.
+ */
+function associationObstacles(model, process, refs) {
+  const solid = [];
+  const flows = [];
+  const addBox = (box) => {
+    if (!box || !box.width || !box.height) return;
+    solid.push({ x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height });
+  };
+  const excluded = new Set();
+  const excludedFrames = new Set();
+  for (const ref of refs) {
+    if (!ref || !ref.id) continue;
+    excluded.add(ref.id);
+    for (const id of ancestorIdsOf(process, ref.id)) excludedFrames.add(id);
+  }
+  const allNodes = collectAllNodes(process.flowNodes);
+  for (const node of allNodes) {
+    if (excluded.has(node.id) || excludedFrames.has(node.id)) continue;
+    if (!node.bounds) continue;
+    addBox(node.bounds);
+    if (node.labelPos) addBox(node.labelPos);
+  }
+  for (const ref of [...(process.dataObjectRefs || []), ...(process.dataStores || [])]) {
+    if (excluded.has(ref.id)) continue;
+    addBox(ref.bounds);
+    if (ref.labelPos) addBox(ref.labelPos);
+  }
+  if (model.collaboration) {
+    for (const ta of model.collaboration.textAnnotations) {
+      if (excluded.has(ta.id)) continue;
+      addBox(ta.bounds);
+    }
+  }
+  for (const group of process.groups || []) {
+    if (!group.bounds) continue;
+    const owners = group.owners && group.owners.length
+      ? group.owners
+      : (group.ownerId ? [group.ownerId] : []);
+    if (owners.some(id => excluded.has(id))) continue;
+    addBox(group.bounds);
+  }
+  const addFlow = (sequenceFlow) => {
+    if (!sequenceFlow || !sequenceFlow.waypoints) return;
+    const points = sequenceFlow.waypoints;
+    for (let i = 0; i + 1 < points.length; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      flows.push({
+        x1: Math.min(a[0], b[0]) - 0.5, x2: Math.max(a[0], b[0]) + 0.5,
+        y1: Math.min(a[1], b[1]) - 0.5, y2: Math.max(a[1], b[1]) + 0.5,
+      });
+    }
+    if (sequenceFlow.labelPos) addBox(sequenceFlow.labelPos);
+  };
+  for (const sequenceFlow of process.sequenceFlows || []) addFlow(sequenceFlow);
+  for (const node of allNodes) {
+    for (const sequenceFlow of node.sequenceFlows || []) addFlow(sequenceFlow);
+  }
+  return { solid, flows };
+}
+
+/** D90: лежит ли отрезок ломаной коллинеарно на каком-либо отрезке потока. */
+function polylineColinearWithFlows(points, flows) {
+  if (!points || points.length < 2) return false;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const x1 = points[i][0];
+    const y1 = points[i][1];
+    const x2 = points[i + 1][0];
+    const y2 = points[i + 1][1];
+    if (Math.abs(y1 - y2) < 0.01) {
+      const xLo = Math.min(x1, x2);
+      const xHi = Math.max(x1, x2);
+      for (const f of flows) {
+        if (f.y2 - f.y1 > 2) continue;                    // вертикальный поток
+        if (Math.abs(y1 - (f.y1 + f.y2) / 2) >= 0.5) continue;
+        if (Math.min(xHi, f.x2) - Math.max(xLo, f.x1) > 1) return true;
+      }
+    } else if (Math.abs(x1 - x2) < 0.01) {
+      const yLo = Math.min(y1, y2);
+      const yHi = Math.max(y1, y2);
+      for (const f of flows) {
+        if (f.x2 - f.x1 > 2) continue;                    // горизонтальный поток
+        if (Math.abs(x1 - (f.x1 + f.x2) / 2) >= 0.5) continue;
+        if (Math.min(yHi, f.y2) - Math.max(yLo, f.y1) > 1) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * D90: трасса ассоциации. Если «прямая по центрам граней» чиста — остаётся
+ * прежней (`assocWaypoints`, эталоны без конфликтов не меняются). Если она
+ * режет фигуру/подпись/артефакт или ложится на sequenceFlow — ищется
+ * ортогональный обход `routeOrthogonal` (минимальное число изгибов, якоря —
+ * центры/отступы граней, вход в грань цели по нормали).
+ */
+function routeAssociation(model, process, source, target, owner, extraRefs) {
+  const legacy = assocWaypoints(source, target);
+  const refs = [source, target, owner, ...(extraRefs || [])];
+  const { solid, flows } = associationObstacles(model, process, refs);
+  const conflict = polylineHitsRects(legacy, solid) ||
+    polylineColinearWithFlows(legacy, flows);
+  if (!conflict) return legacy;
+  if (!source.bounds || !target.bounds) return legacy;
+  const boxRect = (box) => ({
+    x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height,
+  });
+  const obstacles = solid.concat(flows, [boxRect(source.bounds), boxRect(target.bounds)]);
+  // Якоря ассоциации — ЦЕНТРЫ граней (инвариант §4.5 п.10): обход строится
+  // полками от центра грани, а не сдвигом точки входа вдоль грани.
+  const faceCentersOf = (box) => [
+    { x: box.x + box.width / 2, y: box.y, side: 't' },
+    { x: box.x + box.width / 2, y: box.y + box.height, side: 'b' },
+    { x: box.x, y: box.y + box.height / 2, side: 'l' },
+    { x: box.x + box.width, y: box.y + box.height / 2, side: 'r' },
+  ];
+  const outwardDirOfSide = (side) => {
+    if (side === 't') return 'u';
+    if (side === 'b') return 'd';
+    if (side === 'l') return 'l';
+    return 'r';
+  };
+  // Выход из грани — по нормали наружу; иначе прямая «по нижней грани» шла бы
+  // вдоль контура фигуры и давала ложный маршрут в две точки.
+  const starts = faceCentersOf(source.bounds).map(point => ({
+    x: point.x, y: point.y, dir: outwardDirOfSide(point.side),
+  }));
+  const ends = faceCentersOf(target.bounds).map(point => ({
+    x: point.x, y: point.y, dir: arrivalDirOfSide(point.side),
+  }));
+  for (const clearance of [12, 6, 3, 1.5]) {
+    const route = routeOrthogonal({ starts, ends, obstacles, clearance });
+    if (route && route.length >= 2) return route;
+  }
+  return legacy;
+}
+
+function refreshAssocWaypoints(process, model) {
   const nodesById = new Map();
   collectNodesById(process.flowNodes, nodesById);
   for (const ref of process.dataObjectRefs) {
@@ -2039,13 +2203,13 @@ function refreshAssocWaypoints(process) {
       const source = nodesById.get(node.id);
       const target = nodesById.get(a.targetRef);
       if (!source || !target || !source.bounds || !target.bounds) continue;
-      a.waypoints = assocWaypoints(source, target);
+      a.waypoints = routeAssociation(model, process, source, target, source);
     }
     for (const a of node.dataInputAssocs || []) {
       const source = nodesById.get(a.sourceRef);
       const target = nodesById.get(node.id);
       if (!source || !target || !source.bounds || !target.bounds) continue;
-      a.waypoints = assocWaypoints(source, target);
+      a.waypoints = routeAssociation(model, process, source, target, target);
     }
   }
 
@@ -2054,7 +2218,7 @@ function refreshAssocWaypoints(process) {
     const source = nodesById.get(a.sourceRef);
     const target = nodesById.get(a.targetRef);
     if (!source || !target || !source.bounds || !target.bounds) continue;
-    a.waypoints = assocWaypoints(source, target);
+    a.waypoints = routeAssociation(model, process, source, target, null);
   }
 }
 
@@ -2176,11 +2340,28 @@ function refreshCollaborationWaypoints(model) {
     });
   }
 
+  const processOfNode = (nodeId) => {
+    for (const process of model.processes) {
+      const ids = new Set();
+      collectNodeIds(process.flowNodes, ids);
+      if (ids.has(nodeId)) return process;
+    }
+    return null;
+  };
+  const ownerOfNode = (node) => (node && node.tag !== 'textAnnotation' &&
+    node.tag !== 'participant') ? node : null;
   for (const a of collab.associations) {
     const s = nodesById.get(a.sourceRef);
     const t = nodesById.get(a.targetRef);
     if (!s || !t || !s.bounds || !t.bounds) continue;
-    a.waypoints = assocWaypoints(s, t);
+    const process = processOfNode(a.sourceRef) || processOfNode(a.targetRef) ||
+      model.processes[0] || null;
+    if (!process) {
+      a.waypoints = assocWaypoints(s, t);
+      continue;
+    }
+    const owner = ownerOfNode(s) || ownerOfNode(t);
+    a.waypoints = routeAssociation(model, process, s, t, owner);
   }
 
   const routes = messageFlowRoutes(model, nodesById);
