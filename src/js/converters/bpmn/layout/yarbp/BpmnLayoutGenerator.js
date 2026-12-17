@@ -222,6 +222,7 @@ export class BpmnLayoutGenerator {
    */
   generateForProcess(process) {
     this.branchSlotShift = new Map();
+    this.targetSlotShift = new Map();
 
     // Основные проходы идут БЕЗ вертикального сжатия (`pullRowsUp`): оно меняет
     // геометрию трасс, а `reserveCrossedBands` считает по ним полосы глубины
@@ -905,8 +906,16 @@ export class BpmnLayoutGenerator {
    * Полоса глубины, добавленная ветке (0 — обычная клетка логической колонки).
    */
   branchSlotShiftOf(elem, processId) {
-    if (!elem || elem.branch === undefined) return 0;
-    return this.branchSlotShift.get((processId || '') + ':' + elem.branch) || 0;
+    if (!elem) return 0;
+    const branchShift = elem.branch === undefined ? 0
+      : (this.branchSlotShift.get((processId || '') + ':' + elem.branch) || 0);
+    // D83: точечная полоса узла (ветка целиком остаётся на месте). Нужна для
+    // коридоров сообщений: в столбце приёмника уходит только фигура-жертва и
+    // её потомки (`enforceColumnOrder`), а префикс ветки сжимается левее.
+    const elemShift = this.targetSlotShift
+      ? (this.targetSlotShift.get((processId || '') + '|' + elem.id) || 0)
+      : 0;
+    return branchShift + elemShift;
   }
 
 
@@ -985,47 +994,41 @@ export class BpmnLayoutGenerator {
     // канал сетки (`resolveMessageCorridorAxes`), а не центр фигуры.
     const messageTargetVictims = new Set();
     this.scanMessageCorridors(victims, messageTargetVictims);
-    for (const key of messageTargetVictims) victims.add(key);
 
     let changed = false;
     for (const key of victims) {
       const current = this.branchSlotShift.get(key) || 0;
-      if (messageTargetVictims.has(key)) {
-        // D82-fix: ось приёмника — анкер его грани (центр), поэтому из столбца
-        // приёмника обязана уйти ВСЯ ветка-жертва: если её фигуры стоят в
-        // столбце приёмника, шаг на одну полосу просто ставит на анкер
-        // следующую фигуру ветки. Сразу берём минимальный сдвиг, при котором
-        // ни одна фигура ветки не попадает в столбец приёмника.
-        const idx = key.lastIndexOf(':');
-        const container = key.slice(0, idx);
-        const branch = Number(key.slice(idx + 1));
-        const repr = container === ''
-          ? this.repr
-          : (this.subprocesses.find(sp => sp.id === container) || {}).repr;
-        if (!repr) continue;
-        const targetCols = this._messageTargetCols.get(key) || new Set();
-        const forbidden = new Set();
-        for (const [, elem] of repr) {
-          if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
-          if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
-          if (elem.tag === 'endEvent' || elem.col === undefined) continue;
-          if (elem.branch !== branch) continue;
-          const baseCol = elem.col - current;
-          for (const col of targetCols) {
-            const step = col - baseCol;
-            if (step > current) forbidden.add(step);
-          }
-        }
-        let next = current + 1;
-        while (forbidden.has(next)) next++;
-        if (next <= current) continue;
-        this.branchSlotShift.set(key, next);
-        changed = true;
-        continue;
-      }
       if (current >= 2) continue;
       this.branchSlotShift.set(key, current + 1);
       changed = true;
+    }
+
+    // D83: коридор приёмника освобождается ТОЧЕЧНО — из столбца приёмника
+    // уходит только фигура-жертва (и её потомки по `enforceColumnOrder`), а не
+    // вся ветка. В КАСКО ветка 6 занимала столбец `WaitConclusion` шлюзом
+    // `Gateway_7`; сдвиг ветки целиком уводил вправо и её префикс (`Event_2`
+    // «Блок расчёта»), хотя слева от коридора было пусто.
+    for (const key of messageTargetVictims) {
+      const idx = key.lastIndexOf(':');
+      const container = key.slice(0, idx);
+      const branch = Number(key.slice(idx + 1));
+      const repr = container === ''
+        ? this.repr
+        : (this.subprocesses.find(sp => sp.id === container) || {}).repr;
+      if (!repr) continue;
+      const targetCols = this._messageTargetCols.get(key) || new Set();
+      for (const [id, elem] of repr) {
+        if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
+        if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
+        if (elem.tag === 'endEvent' || elem.col === undefined) continue;
+        if (elem.branch !== branch) continue;
+        if (!targetCols.has(elem.col)) continue;
+        const elemKey = (container || '') + '|' + id;
+        const current = this.targetSlotShift.get(elemKey) || 0;
+        if (current >= 4) continue;
+        this.targetSlotShift.set(elemKey, current + 1);
+        changed = true;
+      }
     }
     return changed;
   }
@@ -1054,7 +1057,13 @@ export class BpmnLayoutGenerator {
       if (source.spec) continue;
 
       const container = source.p || null;
-      const x = source.x + (source.w || 0) / 2;
+      // D82: ось уже может быть вынесена в свободный канал за колонкой
+      // (`resolveMessageCorridorAxes`); проверяем ту же вертикаль, что рисует
+      // трасса, а не центр фигуры — иначе ложная жертва уводит ветку.
+      const corridorAxis = this.messageCorridorOf(nodeId);
+      const x = corridorAxis
+        ? corridorAxis.x
+        : source.x + (source.w || 0) / 2;
       const sourceTop = source.y;
       const sourceBottom = source.y + (source.realH || source.h || 0);
 
@@ -1700,7 +1709,8 @@ export class BpmnLayoutGenerator {
    * личный сдвиг одного конца сломал бы общую границу.
    */
   applyBranchSlots(repr, processId) {
-    if (!this.branchSlotShift.size) return;
+    if (!this.branchSlotShift.size &&
+      !(this.targetSlotShift && this.targetSlotShift.size)) return;
 
     for (const [, elem] of repr) {
       if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
@@ -5541,9 +5551,11 @@ export class BpmnLayoutGenerator {
 
     const prefixBoxes = this.pullBoxes(prefix)
       .concat(this.pullBoundaryBoxes(prefixIds))
+      .concat(this.pullGroupBoxes(process, prefixIds))
       .concat(this.pullFlowBoxes('rows', prefixIds, process));
     const suffixBoxes = this.pullBoxes(suffix)
-      .concat(this.pullBoundaryBoxes(suffixIds));
+      .concat(this.pullBoundaryBoxes(suffixIds))
+      .concat(this.pullGroupBoxes(process, suffixIds));
 
     let limit = Infinity;
     for (const a of prefixBoxes) {
@@ -5635,6 +5647,50 @@ export class BpmnLayoutGenerator {
           y1: label.y, y2: label.y + label.height, laneNo, label: true,
         });
       }
+    }
+    return result;
+  }
+
+
+  /**
+   * Рамки групп, все владельцы которых лежат в наборе.
+   *
+   * `applyGroupBounds` строит рамку в конце раскладки по объединению владельцев
+   * плюс `groupPadding`; пассы сжатия о ней не знали и могли поднять чужую
+   * фигуру в эту рамку (КАСКО: подпроцесс `Activity_22` встал на 8 px в
+   * `Group_1`). Рамка группы здесь — такой же контент, как и её владельцы.
+   */
+  pullGroupBoxes(process, ownerIds) {
+    const result = [];
+    if (!process || !process.groups || !ownerIds || !ownerIds.size) return result;
+    for (const group of process.groups) {
+      const owners = group.owners && group.owners.length
+        ? group.owners
+        : (group.ownerId ? [group.ownerId] : []);
+      if (!owners.length || !owners.every(id => ownerIds.has(id))) continue;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let laneNo = null;
+      for (const id of owners) {
+        const p = this.elemParams.get(id);
+        if (!p || p.x === undefined || p.y === undefined) continue;
+        const w = p.w || 0;
+        const h = p.realH || p.h || 0;
+        minX = Math.min(minX, p.x);
+        minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x + w);
+        maxY = Math.max(maxY, p.y + h);
+        if (laneNo === null) laneNo = this.pullLaneNo(p);
+      }
+      if (!Number.isFinite(minX)) continue;
+      const pad = LAYOUT.groupPadding || 0;
+      result.push({
+        x1: minX - pad, x2: maxX + pad,
+        y1: minY - pad, y2: maxY + pad,
+        laneNo, group: true,
+      });
     }
     return result;
   }
