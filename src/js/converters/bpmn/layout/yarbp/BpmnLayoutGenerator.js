@@ -3172,6 +3172,17 @@ export class BpmnLayoutGenerator {
     // Выравниваем по центру общей полосы ряда: горизонтальная стрелка остаётся
     // горизонтальной при любой разнице высот фигур.
     const rowRealH = new Map();
+    // D94: полоса ряда ребёнка подпроцесса. Клетка несёт ВЕРХНИЙ резерв
+    // (`artifactsH`, `labelsAbove`, `labelsH`) и НИЖНИЙ (`artifactsBelow`,
+    // `labelsBelow`); полоса прижата к низу клетки, поэтому раньше нижний
+    // резерв поднимал фигуру на свою высоту и оставлял над ней пустую полосу
+    // (в «Согласовать смету» — 97 px над «Проверить смету»). В корневой сетке
+    // этот сдвиг снимает нормализация пула по контенту (`updatePool`), а рамка
+    // подпроцесса считается по сумме рядов и не нормализуется — поэтому для
+    // детей подпроцесса полосу ставит только верхний резерв, а нижний уходит
+    // под фигуру (`belowH`).
+    const rowAboveTop = new Map();
+    const rowContentH = new Map();
     for (const [id, elem] of repr) {
       if (elem.tag === 'sequenceFlow' || elem.tag === 'laneSet') continue;
       if (elem.tag === 'incoming' || elem.tag === 'outgoing') continue;
@@ -3181,6 +3192,12 @@ export class BpmnLayoutGenerator {
       if ((rowParams.p || null) !== (processId || null)) continue;
       const realH = rowParams.realH || rowParams.h;
       rowRealH.set(rowParams.r, Math.max(rowRealH.get(rowParams.r) || 0, realH));
+      const above = (rowParams.artifactsH || 0) + (rowParams.labelsAbove || 0) +
+        (rowParams.labelsH || 0);
+      rowAboveTop.set(rowParams.r,
+        Math.max(rowAboveTop.get(rowParams.r) || 0, above + realH));
+      rowContentH.set(rowParams.r,
+        Math.max(rowContentH.get(rowParams.r) || 0, rowParams.h || 0));
     }
 
     for (const [id, elem] of repr) {
@@ -3202,12 +3219,13 @@ export class BpmnLayoutGenerator {
       const taskH = params.realH || params.h;
       const rowH  = Math.max(rowRealH.get(params.r) || 0, taskH);
 
-      // центр полосы ряда: фигура прижата к низу клетки и отстоит от него на
-      // `visualIndent`, сверху остаётся резерв под артефакты и подписи ряда.
-      // Резерв под подписью события (`labelsBelow`) фигуру НЕ поднимает: подпись
-      // висит под ней и остаётся контентом, а поднятая фигура оставляла под
-      // собой пустую полосу — зазор между дорожками вырастал на её высоту.
-      const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - rowH / 2;
+      // D94: `belowH` — нижний резерв клетки ребёнка подпроцесса; он держит
+      // полосу сверху, а не поднимает фигуру. Остаток клетки (верхний резерв и
+      // добавка `padLaneRows` на зазор дорожек) по-прежнему двигает полосу вниз.
+      const maxContentH = rowContentH.get(params.r) || 0;
+      const aboveTop = Math.max(rowAboveTop.get(params.r) || 0, rowH);
+      const belowH = processId ? Math.max(0, maxContentH - aboveTop) : 0;
+      const rowCenter = accumulatedHeight + cellHeight - LAYOUT.visualIndent - belowH - rowH / 2;
 
       // Поля клетки: рамка подписи и место под артефакты сбоку. Остаток ширины
       // клетки (если сосед по колонке шире) делится поровну — фигура остаётся
@@ -7500,7 +7518,7 @@ export class BpmnLayoutGenerator {
         }
       }
     }
-    const bottom = Math.max(...content.map(p => p.y + (p.realH || p.h || 0)));
+    const bottom = Math.max(...content.map(p => this.contentBottom(p)));
 
     const needW = right - parent.x + LAYOUT.subProcessPaddingRight;
     // Низ — тем же полем, что и у сетки рамки: полоса под маркер, если он есть.
@@ -7514,6 +7532,15 @@ export class BpmnLayoutGenerator {
     if (needH > realH) {
       parent.realH = needH;
       parent.h = needH + (parent.artifactsH || 0);
+    } else if (content.some(p => (p.artifactsBelow || 0) > 0.5) && needH < realH - 0.5) {
+      // D94: рамка с нижним резервом (артефакт `.положение низ`) — derived по
+      // низу: после снятия верхнего резерва ряды подтягиваются, и старая высота
+      // рамки оставляла бы пустую полосу снизу.
+      const tight = bottom - parent.y + LAYOUT.visualIndent + this.subProcessBottomPad(sp.node);
+      if (tight < realH - 0.5) {
+        parent.realH = tight;
+        parent.h = tight + (parent.artifactsH || 0);
+      }
     }
   }
 
