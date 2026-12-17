@@ -69,6 +69,13 @@ export function applyPipeline(model, algorithm) {
     applyGroupBounds(process);
   }
 
+  // D93: артефакт, вынесенный ЗА пределы процесса (`.внутри-дорожки нет`),
+  // встаёт под стрелку ассоциации — последний отрезок «вдоль уровня артефакта»
+  // исчезает. Артефакты ВНУТРИ процесса этот пасс не трогает.
+  for (const process of model.processes) {
+    alignOutsideArtifacts(model, process);
+  }
+
   for (const process of model.processes) {
     refreshAssocWaypoints(process, model);
     keepArtifactLabelsOffStrokes(process);
@@ -202,19 +209,25 @@ function syncBlackBoxPools(model) {
  * подпись явными `Bounds` на противоположную сторону; сторона входа считается
  * той же функцией, что и в трассе (`artifactJointSide`).
  */
-function placeArtifactLabel(ref, owner) {
-  if (!ref.name || !ref.bounds || !owner || !owner.bounds) return;
-  const joint = artifactJointSide(ref.bounds, owner.bounds);
+function artifactLabelPos(ref, owner, box) {
+  if (!ref || !ref.name || !box || !owner || !owner.bounds) return null;
+  const joint = artifactJointSide(box, owner.bounds);
   const side = artifactLabelSide(joint);
   const size = eventLabelSize(ref.name);
-  ref.labelPos = {
-    x: ref.bounds.x + ref.bounds.width / 2 - size.width / 2,
+  return {
+    x: box.x + box.width / 2 - size.width / 2,
     y: side === 't'
-      ? ref.bounds.y - size.height - LAYOUT.artifactLabelGap
-      : ref.bounds.y + ref.bounds.height + LAYOUT.artifactLabelGap,
+      ? box.y - size.height - LAYOUT.artifactLabelGap
+      : box.y + box.height + LAYOUT.artifactLabelGap,
     width: size.width,
     height: size.height,
   };
+}
+
+function placeArtifactLabel(ref, owner) {
+  const label = artifactLabelPos(ref, owner, ref && ref.bounds);
+  if (!label) return;
+  ref.labelPos = label;
 }
 
 
@@ -2164,6 +2177,133 @@ function routeAssociation(model, process, source, target, owner, extraRefs) {
     if (route && route.length >= 2) return route;
   }
   return legacy;
+}
+
+/**
+ * Грань артефакта, обращённая к процессу: у вынесенного за пул артефакта это
+ * сторона, противоположная `.положение` (`b` — база под пулом — встречает
+ * стрелку ВЕРХНЕЙ гранью).
+ */
+const ARTIFACT_FACING_SIDE = Object.freeze({ t: 'b', b: 't', l: 'r', r: 'l' });
+
+/** Центр грани `side` прямоугольника `box` — якорь ассоциации. */
+function faceCenterOf(box, side) {
+  if (side === 't') return [box.x + box.width / 2, box.y];
+  if (side === 'b') return [box.x + box.width / 2, box.y + box.height];
+  if (side === 'l') return [box.x, box.y + box.height / 2];
+  return [box.x + box.width, box.y + box.height / 2];
+}
+
+/** Ассоциация артефакта и её владелец: `dataOutputAssocs` и `dataInputAssocs`. */
+function artifactAssocLink(process, refId) {
+  for (const node of collectAllNodes(process.flowNodes)) {
+    for (const assoc of node.dataOutputAssocs || []) {
+      if (assoc.targetRef === refId) return { owner: node, assoc, artifactIsSource: false };
+    }
+    for (const assoc of node.dataInputAssocs || []) {
+      if (assoc.sourceRef === refId) return { owner: node, assoc, artifactIsSource: true };
+    }
+  }
+  return null;
+}
+
+/**
+ * Не наезжает ли перенесённый артефакт (фигура или подпись) на другой
+ * артефакт/комментарий: вынесенные артефакты делят борт пула, и сдвиг одного
+ * не имеет права лечь на соседа.
+ */
+function artifactShiftBlocked(model, process, refId, box, label) {
+  const others = [];
+  for (const other of [...(process.dataObjectRefs || []), ...(process.dataStores || [])]) {
+    if (!other || other.id === refId || !other.bounds) continue;
+    others.push(other.bounds);
+    if (other.labelPos) others.push(other.labelPos);
+  }
+  if (model.collaboration) {
+    for (const ta of model.collaboration.textAnnotations || []) {
+      if (ta && ta.bounds) others.push(ta.bounds);
+    }
+  }
+  const rects = label ? [box, label] : [box];
+  const hit = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 &&
+    a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+  return rects.some(a => others.some(b => hit(a, b)));
+}
+
+/**
+ * D93: артефакт, вынесенный ЗА пределы процесса, встаёт туда, куда пришла
+ * стрелка ассоциации.
+ *
+ * Пока артефакт стоит под центром владельца, стрелка обходит препятствия и,
+ * выйдя на уровень артефакта, идёт вдоль его грани ещё одним отрезком
+ * (КАСКО: `DataOutputAssociation_2` — `… → (58.5;1535.5) → (288;1535.5)`).
+ * Вынесенный артефакт ничем не закреплён: сдвигаем его вдоль борта пула на ту
+ * ось, по которой пришла стрелка (угол `corner` перед последним отрезком:
+ * `x` для низа/верха, `y` для левого/правого борта). Последний отрезок
+ * исчезает — стрелка входит в грань, обращённую к процессу, по нормали.
+ *
+ * Артефакт ВНУТРИ процесса (`.внутри-дорожки да` — так ставятся данные и
+ * комментарий по умолчанию) пасс не трогает: там своё правило (D57).
+ */
+function alignOutsideArtifacts(model, process) {
+  if (!process || !process.bounds) return;
+  const nodeById = new Map();
+  for (const node of collectAllNodes(process.flowNodes)) nodeById.set(node.id, node);
+
+  const artifacts = [
+    ...(process.dataObjectRefs || []).map(ref => ({ ref, tag: 'dataObjectReference' })),
+    ...(process.dataStores || []).map(ref => ({ ref, tag: 'dataStoreReference' })),
+  ];
+
+  for (const { ref, tag } of artifacts) {
+    if (!ref || !ref.bounds || ref.insideLane !== false) continue;
+    const link = artifactAssocLink(process, ref.id);
+    if (!link || !link.owner || !link.owner.bounds) continue;
+
+    const side = ref.side || (tag === 'dataStoreReference' ? 'b' : 't');
+    const facing = ARTIFACT_FACING_SIDE[side];
+    if (!facing) continue;
+    const vertical = facing === 't' || facing === 'b';
+
+    const ownerNode = nodeById.get(link.owner.id) || link.owner;
+    const refNode = { id: ref.id, tag, bounds: ref.bounds };
+    const seen = new Set();
+
+    // До четырёх проб: сдвиг меняет сетку линий маршрутизатора, и стрелка
+    // может «вернуться» на другую полосу.
+    for (let step = 0; step < 4; step++) {
+      const box = ref.bounds;
+      seen.add(Math.round(box.x * 1000) + ':' + Math.round(box.y * 1000));
+      const source = link.artifactIsSource ? refNode : ownerNode;
+      const target = link.artifactIsSource ? ownerNode : refNode;
+      const route = routeAssociation(model, process, source, target, ownerNode);
+      if (!route || route.length < 2) break;
+
+      const end = link.artifactIsSource ? route[0] : route[route.length - 1];
+      const corner = link.artifactIsSource ? route[1] : route[route.length - 2];
+      const face = faceCenterOf(box, facing);
+      const onFace = Math.abs(end[0] - face[0]) < 0.5 && Math.abs(end[1] - face[1]) < 0.5;
+      const normal = vertical
+        ? Math.abs(corner[0] - end[0]) < 0.5
+        : Math.abs(corner[1] - end[1]) < 0.5;
+      if (onFace && normal) break;
+
+      // Ось, по которой стрелка пришла на уровень артефакта.
+      const dx = vertical ? corner[0] - (box.x + box.width / 2) : 0;
+      const dy = vertical ? 0 : corner[1] - (box.y + box.height / 2);
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) break;
+
+      const next = { x: box.x + dx, y: box.y + dy, width: box.width, height: box.height };
+      const key = Math.round(next.x * 1000) + ':' + Math.round(next.y * 1000);
+      if (seen.has(key)) break;
+      const label = artifactLabelPos(ref, ownerNode, next);
+      if (artifactShiftBlocked(model, process, ref.id, next, label)) break;
+
+      box.x = next.x;
+      box.y = next.y;
+      placeArtifactLabel(ref, ownerNode);
+    }
+  }
 }
 
 function refreshAssocWaypoints(process, model) {
