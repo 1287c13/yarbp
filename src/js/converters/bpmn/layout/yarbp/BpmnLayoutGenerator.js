@@ -2300,15 +2300,6 @@ export class BpmnLayoutGenerator {
     if (!collab || !collab.messageFlows.length) return false;
     if (!this.messageProcessOf) return false;
 
-    // D87: связь по вынесенному коридору подходит к событию-цели сверху (от
-    // правого края пула), поэтому подпись остаётся ПОД кружком.
-    if (this.messageEdge && this.messageEdge.size) {
-      for (const flow of collab.messageFlows) {
-        if (flow.targetRef !== elem.id) continue;
-        if (this.messageEdge.has(flow.id)) return false;
-      }
-    }
-
     for (const flow of collab.messageFlows) {
       if (flow.targetRef !== elem.id) continue;
       const fromProcess = this.messageProcessOf.get(flow.sourceRef);

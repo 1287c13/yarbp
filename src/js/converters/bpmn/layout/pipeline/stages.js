@@ -13,6 +13,7 @@ import {
   assocWaypoints,
   annotationSize, artifactLabelSide, artifactJointSide, eventLabelSize,
   routeOrthogonal, facePoints, arrivalDirOfSide, polylineHitsRects,
+  simplifyWaypoints,
 } from '../layoutUtils.js';
 import { DEFAULT_LAYOUT_ALGORITHM } from '../algorithms.js';
 
@@ -184,29 +185,10 @@ function syncBlackBoxPools(model) {
   const x = processPools.reduce((acc, p) => Math.min(acc, p.bounds.x), Infinity);
   const width = processPools.reduce((acc, p) => Math.max(acc, p.bounds.width), 0);
 
-  // D87: связь по вынесенной полосе входит в чёрный ящик по оси за бортом
-  // пула — ящик расширяется до анкера этой оси, чтобы вертикаль попала в его
-  // верхнюю грань.
-  const nodesById = new Map();
-  for (const process of model.processes) {
-    collectNodesById(process.flowNodes, nodesById);
-  }
-
   for (const participant of collab.participants) {
     if (participant.processRef || !participant.bounds) continue;
     participant.bounds.x = x;
     participant.bounds.width = width;
-    for (const flow of collab.messageFlows) {
-      if (flow.targetRef !== participant.id) continue;
-      const source = nodesById.get(flow.sourceRef);
-      if (!source || source.messageCorridorMode !== 'edge') continue;
-      const axis = source.messageCorridorX;
-      if (!Number.isFinite(axis)) continue;
-      const needRight = axis + LAYOUT.messageAxisInset;
-      if (needRight > participant.bounds.x + participant.bounds.width) {
-        participant.bounds.width = needRight - participant.bounds.x;
-      }
-    }
   }
 }
 
@@ -824,61 +806,33 @@ function applyCollaborationArtifacts(model) {
 
 
 /**
- * D87: препятствия для связи по вынесенному коридору.
- *
- * Фигуры и их подписи, артефакты и текстовые аннотации, а также отрезки ВСЕХ
- * sequenceFlow (вертикаль и полки не должны пересекать потоки). Пулы и дорожки —
- * контейнеры, не препятствия; развёрнутый подпроцесс — препятствие, только если
- * внутри него не стоит один из концов связи (тогда линия выходит из него).
- * Сами концы входят в список: маршрутизатор не пускает трассу сквозь них.
+ * D91: препятствия для выбора точки входа в пул-приёмник — фигуры (включая
+ * рамки подпроцессов), их подписи и подписи потоков. Пулы и дорожки — не
+ * препятствия; источник и цель исключены (линия начинается/кончается на их
+ * гранях).
  */
-function messageRouteObstacles(model, flow, source, target, nodesById) {
+function poolEntryObstacles(model, source, target, nodesById) {
   const rects = [];
   const addBox = (box) => {
     if (!box || !box.width || !box.height) return;
     rects.push({ x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height });
   };
-  const endpoints = [source, target].filter(node => node && node.bounds);
-  const contains = (outer, node) => node && node.bounds &&
-    node.bounds.x >= outer.x - 0.5 &&
-    node.bounds.x + node.bounds.width <= outer.x + outer.width + 0.5 &&
-    node.bounds.y >= outer.y - 0.5 &&
-    node.bounds.y + node.bounds.height <= outer.y + outer.height + 0.5;
-
   for (const node of nodesById.values()) {
     if (!node || !node.bounds) continue;
-    if (node === source || node === target) continue;
     if (node.id === source.id || node.id === target.id) continue;
     if (node.tag === 'participant') continue;
-    if (isSubProcessTag(node.tag) && node.isExpanded !== false) {
-      if (endpoints.some(endpoint => contains(node.bounds, endpoint))) continue;
-    }
     addBox(node.bounds);
     if (node.labelPos) addBox(node.labelPos);
   }
-  addBox(source.bounds);
-  addBox(target.bounds);
-  if (source.labelPos) addBox(source.labelPos);
-  if (target.labelPos) addBox(target.labelPos);
-
-  const addFlow = (sequenceFlow) => {
-    if (!sequenceFlow || !sequenceFlow.waypoints) return;
-    const points = sequenceFlow.waypoints;
-    for (let i = 0; i + 1 < points.length; i++) {
-      const a = points[i];
-      const b = points[i + 1];
-      rects.push({
-        x1: Math.min(a[0], b[0]) - 0.5, x2: Math.max(a[0], b[0]) + 0.5,
-        y1: Math.min(a[1], b[1]) - 0.5, y2: Math.max(a[1], b[1]) + 0.5,
-      });
-    }
-    if (sequenceFlow.labelPos) addBox(sequenceFlow.labelPos);
-  };
   for (const process of model.processes) {
-    for (const sequenceFlow of process.sequenceFlows) addFlow(sequenceFlow);
+    for (const sequenceFlow of process.sequenceFlows || []) {
+      if (sequenceFlow && sequenceFlow.labelPos) addBox(sequenceFlow.labelPos);
+    }
     const walk = (nodes) => {
       for (const node of nodes) {
-        for (const sequenceFlow of node.sequenceFlows || []) addFlow(sequenceFlow);
+        for (const sequenceFlow of node.sequenceFlows || []) {
+          if (sequenceFlow && sequenceFlow.labelPos) addBox(sequenceFlow.labelPos);
+        }
         if (node.children && node.children.length) walk(node.children);
       }
     };
@@ -888,57 +842,81 @@ function messageRouteObstacles(model, flow, source, target, nodesById) {
 }
 
 /**
- * D87: маршрут связи по вынесенной полосе у края пула.
- *
- * Ось полосы — `source.messageCorridorX`; маршрут обязан пройти по ней
- * вертикальным отрезком (`viaX`). Полка источника выходит в коридор в
- * свободной от подписей полосе: подписи — препятствия, их обходит
- * ортогональный маршрутизатор (как и фигуры, артефакты и sequenceFlow).
- * Вход в цель — по нормали к грани (D82-fix).
+ * D91: маршрут message flow — короткий вертикальный штырёк от нижней/верхней
+ * грани источника на половину стандартного отступа (`visualIndent / 2`) →
+ * горизонталь до оси приёмника → вертикаль в верхнюю или нижнюю грань
+ * приёмника. Для пула-приёмника (чёрный ящик во всю ширину) ось входа
+ * выбирается в ближайшей к источнику свободной от фигур и подписей полосе;
+ * для узла-приёмника — центр его грани.
  */
 function edgeMessageRoute(model, flow, source, target, nodesById) {
-  const axis = source.messageCorridorX;
-  if (!Number.isFinite(axis)) return null;
   if (!source.bounds || !target.bounds) return null;
+  const direction = messageDirection(source, target);
+  if (direction !== 'down' && direction !== 'up') return null;
+  const sb = source.bounds;
+  const tb = target.bounds;
+  const down = direction === 'down';
+  const stub = LAYOUT.visualIndent / 2;
+  const sx = sb.x + sb.width / 2;
+  const sy = down ? sb.y + sb.height : sb.y;
+  const stubY = down ? sy + stub : sy - stub;
+  const ty = down ? tb.y : tb.y + tb.height;
 
-  const obstacles = messageRouteObstacles(model, flow, source, target, nodesById);
-  const inset = LAYOUT.messageAxisInset;
-  const starts = [];
-  for (const point of facePoints(source.bounds, inset)) {
-    starts.push({ x: point.x, y: point.y });
+  let tx;
+  if (target.tag === 'participant') {
+    tx = choosePoolEntryX(model, source, target, nodesById, sx, stubY, ty);
+  } else {
+    tx = tb.x + tb.width / 2;
   }
-  const ends = [];
-  const addEnd = (point) => {
-    if (!point) return;
-    const duplicate = ends.some(item =>
-      Math.abs(item.x - point.x) < 0.01 && Math.abs(item.y - point.y) < 0.01 &&
-      item.dir === point.dir);
-    if (!duplicate) ends.push(point);
+
+  return simplifyWaypoints([
+    [sx, sy],
+    [sx, stubY],
+    [tx, stubY],
+    [tx, ty],
+  ]);
+}
+
+/**
+ * D91: X точки входа в пул-приёмник — ближайшая к оси источника полоса, где
+ * и штырёк/полка, и вертикаль не пересекают фигуры и подписи.
+ */
+function choosePoolEntryX(model, source, target, nodesById, sx, stubY, ty) {
+  const tb = target.bounds;
+  const obstacles = poolEntryObstacles(model, source, target, nodesById);
+  const clear = (x) => {
+    if (polylineHitsRects([[sx, stubY], [x, stubY]], obstacles, -0.5)) return false;
+    if (polylineHitsRects([[x, stubY], [x, ty]], obstacles, -0.5)) return false;
+    return true;
   };
-  for (const point of facePoints(target.bounds, inset)) {
-    addEnd({ x: point.x, y: point.y, dir: arrivalDirOfSide(point.side) });
-  }
-  // Точка точно на оси коридора, если ось пересекает верхнюю/нижнюю грань.
-  const addAxisPoints = (box, withDir) => {
-    if (axis <= box.x + 1 || axis >= box.x + box.width - 1) return;
-    if (withDir) {
-      addEnd({ x: axis, y: box.y, dir: 'd' });
-      addEnd({ x: axis, y: box.y + box.height, dir: 'u' });
-    } else {
-      starts.push({ x: axis, y: box.y });
-      starts.push({ x: axis, y: box.y + box.height });
+  const lo = tb.x + 1;
+  const hi = tb.x + tb.width - 1;
+  const clamp = (value) => Math.min(Math.max(value, lo), hi);
+  const runs = [];
+  let current = null;
+  for (let x = Math.ceil(lo * 2) / 2; x <= hi; x += 0.5) {
+    if (clear(x)) {
+      if (!current) current = { start: x, end: x };
+      else current.end = x;
+    } else if (current) {
+      runs.push(current);
+      current = null;
     }
-  };
-  addAxisPoints(source.bounds, false);
-  addAxisPoints(target.bounds, true);
-
-  for (const clearance of [3, 2, 1.5, 1]) {
-    const route = routeOrthogonal({
-      starts, ends, obstacles, viaX: axis, clearance,
-    });
-    if (route && route.length >= 2) return route;
   }
-  return null;
+  if (current) runs.push(current);
+  if (!runs.length) return clamp(sx);
+  let best = null;
+  let bestDist = Infinity;
+  for (const run of runs) {
+    const inside = sx >= run.start && sx <= run.end;
+    const dist = inside ? 0 : (sx < run.start ? run.start - sx : sx - run.end);
+    if (dist < bestDist - 1e-9) {
+      bestDist = dist;
+      best = run;
+    }
+  }
+  if (sx >= best.start && sx <= best.end) return sx;
+  return (best.start + best.end) / 2;
 }
 
 /**
