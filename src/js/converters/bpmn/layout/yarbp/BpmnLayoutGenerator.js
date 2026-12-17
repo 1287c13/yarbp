@@ -93,6 +93,12 @@ export class BpmnLayoutGenerator {
     // Полосы глубины, добавленные веткам, чью фигуру перечёркивала вертикаль
     // трассы (см. `reserveCrossedBands`): ключ `<контейнер>:<номер ветки>`.
     this.branchSlotShift = new Map();
+
+    // D87: вынесенные коридоры message flow. Если вертикаль связи в обычном
+    // канале режет sequenceFlow/фигуру/подпись, связь уводится в полосу у края
+    // пула: `messageEdge` — flowId → { processId, axis, side, width }.
+    this.messageEdge = new Map();
+    this.edgeCorridorProcesses = new Set();
   }
 
   generate() {
@@ -239,6 +245,19 @@ export class BpmnLayoutGenerator {
 
     this.compactRows = true;
     this.layoutProcess(process);
+
+    // D87: вертикаль message flow, которая в обычном канале режет sequenceFlow
+    // или фигуру, переводится в полосу у края пула — и раскладка повторяется,
+    // чтобы ось коридора и подпись события-цели считались уже по новой схеме.
+    if (this.reserveEdgeCorridors(process)) {
+      this.compactRows = false;
+      for (let pass = 0; pass < 3; pass++) {
+        this.layoutProcess(process);
+        if (!this.reserveCrossedBands()) break;
+      }
+      this.compactRows = true;
+      this.layoutProcess(process);
+    }
   }
 
   layoutProcess(process) {
@@ -550,6 +569,9 @@ export class BpmnLayoutGenerator {
 
     this.updatePool(process);
 
+    // D87: оси вынесенных коридоров — от борта пула (после нормализации).
+    this.applyEdgeCorridorAxes(process);
+
     // Оси сдвинулись вместе с нормализацией пула — публикуем в сетку.
     this.publishMessageCorridorCols();
 
@@ -815,6 +837,7 @@ export class BpmnLayoutGenerator {
 
     let widened = false;
     for (const e of endpoints) {
+      if (this.isEdgeFlow(e.flowId)) continue;   // D87: ось задаёт полоса у края пула
       if (entryFor(e)) continue;
       // Ширина может не сойтись с первого раза: `widen` считает dx по
       // подписям, а после сдвига подпись переставляется по центру новой
@@ -843,6 +866,7 @@ export class BpmnLayoutGenerator {
 
     const assigned = new Map();
     for (const e of endpoints) {
+      if (this.isEdgeFlow(e.flowId)) continue;   // D87
       const entry = entryFor(e);
       if (!entry) continue;
       const p = this.elemParams.get(e.nodeId);
@@ -868,6 +892,222 @@ export class BpmnLayoutGenerator {
         this._corridorEntries.push({
           nodeId, role: item.role, side: item.side,
           width: item.width, col: item.col, flowId: item.flowId,
+        });
+      }
+    }
+  }
+
+  /** D87: связь обслуживается вынесенной полосой у края пула. */
+  isEdgeFlow(flowId) {
+    return Boolean(flowId !== undefined && this.messageEdge && this.messageEdge.has(flowId));
+  }
+
+  /** D87: полоса-коридор у края пула — добавить запись для публикации в сетку. */
+  pushCorridorEntry(entry) {
+    if (!this._corridorEntries) this._corridorEntries = [];
+    const duplicate = this._corridorEntries.some(item =>
+      item.nodeId === entry.nodeId && item.role === entry.role &&
+      item.flowId === entry.flowId);
+    if (!duplicate) this._corridorEntries.push(entry);
+  }
+
+  /**
+   * D87: нужна ли связи вынесенная полоса у края пула.
+   *
+   * Обычный коридор — «первый свободный канал справа от колонки источника»
+   * (`resolveMessageCorridorAxes`). Если вертикаль по нему режет sequenceFlow,
+   * фигуру или подпись, связь получает полосу у правого края пула: там
+   * вертикаль не пересекает ничего — контент и подписи заканчиваются на
+   * `contentPadding` левее борта. Возвращает true, если набор связей вырос и
+   * раскладку процесса нужно повторить.
+   */
+  reserveEdgeCorridors(process) {
+    const collab = this.model.collaboration;
+    if (!collab || !collab.messageFlows.length) return false;
+    if (!process.bounds) return false;
+
+    const poolTop = process.bounds.y;
+    const poolBottom = process.bounds.y + process.bounds.height;
+    let changed = false;
+
+    for (const flow of collab.messageFlows) {
+      if (this.messageEdge.has(flow.id)) continue;
+
+      const sourceItem = this.messageCorridors && this.messageCorridors.get(flow.sourceRef);
+      const isSource = sourceItem && sourceItem.flowId === flow.id;
+      const targetList = (this.messageTargetCorridors &&
+        this.messageTargetCorridors.get(flow.targetRef)) || [];
+      const targetItem = targetList.find(item => item.flowId === flow.id);
+
+      let params = null;
+      let role = null;
+      let dir = null;
+      if (isSource && this.elemParams.get(flow.sourceRef)) {
+        params = this.elemParams.get(flow.sourceRef);
+        role = 'source';
+        dir = sourceItem.dir;
+      } else if (targetItem && this.elemParams.get(flow.targetRef)) {
+        params = this.elemParams.get(flow.targetRef);
+        role = 'target';
+        dir = targetItem.dir;
+      }
+      if (!params || params.x === undefined) continue;
+
+      const realH = params.realH || params.h || 0;
+      const centerX = params.x + (params.w || 0) / 2;
+      let axis = centerX;
+      if (role === 'source' && params.messageCorridorX !== undefined) {
+        axis = params.messageCorridorX;
+      } else if (role === 'target') {
+        const byFlow = params.messageTargetCorridorXByFlow &&
+          params.messageTargetCorridorXByFlow[flow.id];
+        if (byFlow !== undefined) axis = byFlow;
+        else if (params.messageTargetCorridorX !== undefined) {
+          axis = params.messageTargetCorridorX;
+        }
+      }
+
+      let y1 = null;
+      let y2 = null;
+      if (role === 'source') {
+        if (dir === 'down') { y1 = params.y + realH; y2 = poolBottom; }
+        else { y1 = poolTop; y2 = params.y; }
+      } else if (dir === 'up') { y1 = params.y + realH; y2 = poolBottom; }
+      else { y1 = poolTop; y2 = params.y; }
+      if (!(y2 - y1 > 1)) continue;
+
+      // Полосу у края пула получает связь, чья вертикаль режет несколько
+      // препятствий. Одиночное пересечение (принятые эталоны 3, 7, 8) и
+      // прямая по оси узла остаются в обычном коридоре — их геометрия не
+      // меняется.
+      const blockers = this.corridorVerticalBlocked(axis, y1, y2);
+      if (blockers < 2) continue;
+      if (role === 'source' && Math.abs(axis - centerX) < 0.5) continue;
+
+      this.messageEdge.set(flow.id, {
+        processId: process.id, side: 'right', width: LAYOUT.messageCorridorWidth,
+      });
+      this.edgeCorridorProcesses.add(process.id);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /**
+   * D87: режет ли вертикаль `axis` на отрезке `y1..y2` поток, фигуру или
+   * подпись процесса (условие выноса коридора к краю пула).
+   */
+  corridorVerticalBlocked(axis, y1, y2) {
+    const thin = { x: axis - 0.5, y: y1, width: 1, height: y2 - y1 };
+    let hits = 0;
+
+    // Фигуры; рамка развёрнутого подпроцесса — контейнер, не препятствие
+    // (линия выходит из задачи внутри него через рамку).
+    for (const p of this.elemParams.values()) {
+      if (!p.id || p.spec || p.x === undefined || p.y === undefined) continue;
+      if (p.node && isSubProcessTag(p.node.tag) && p.node.isExpanded !== false) continue;
+      const rect = {
+        x: p.x + 1, y: p.y + 1,
+        width: (p.w || 0) - 2, height: (p.realH || p.h || 0) - 2,
+      };
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      if (overlaps(rect, thin)) hits++;
+    }
+
+    // Трассы sequenceFlow.
+    for (const edge of this.edgesParams.values()) {
+      const points = edge && edge.waypoints;
+      if (!points || points.length < 2) continue;
+      for (let i = 0; i + 1 < points.length; i++) {
+        const from = points[i];
+        const to = points[i + 1];
+        const seg = {
+          x: Math.min(from[0], to[0]) - 0.5,
+          y: Math.min(from[1], to[1]) - 0.5,
+          width: Math.abs(to[0] - from[0]) + 1,
+          height: Math.abs(to[1] - from[1]) + 1,
+        };
+        if (overlaps(seg, thin)) hits++;
+      }
+    }
+
+    // Подписи фигур и плашки потоков.
+    const checkLabel = (label) => {
+      if (!label || !label.width) return false;
+      return overlaps({
+        x: label.x, y: label.y, width: label.width, height: label.height,
+      }, thin);
+    };
+    for (const [, elem] of this.repr) {
+      if (elem.node && checkLabel(elem.node.labelPos)) hits++;
+    }
+    for (const sp of this.subprocesses) {
+      for (const [, elem] of sp.repr) {
+        if (elem.node && checkLabel(elem.node.labelPos)) hits++;
+      }
+    }
+    for (const edge of this.edgesParams.values()) {
+      if (edge && checkLabel(edge.labelBox)) hits++;
+    }
+    return hits;
+  }
+
+  /**
+   * D87: оси вынесенных коридоров.
+   *
+   * Полоса — за правым бортом пула (ширина `messageCorridorWidth`); несколько
+   * связей одного пула делят её параллельными осями (`width / (n + 1)` шага).
+   * Ось пишется и узлу-источнику (`messageCorridorX`), и узлу-приёмнику
+   * (`messageTargetCorridorXByFlow`), чтобы `alignMessageFlowTargets` и
+   * `messageFlowRoutes` видели одну и ту же координату.
+   */
+  applyEdgeCorridorAxes(process) {
+    if (!this.messageEdge || !this.messageEdge.size) return;
+    const collab = this.model.collaboration;
+    if (!collab) return;
+    if (!process.bounds) return;
+    const width = LAYOUT.messageCorridorWidth;
+    const poolRight = process.bounds.x + process.bounds.width;
+
+    const own = [];
+    for (const [flowId, edge] of this.messageEdge) {
+      if (edge.processId === process.id) own.push(flowId);
+    }
+    own.sort();
+    const count = own.length;
+    own.forEach((flowId, index) => {
+      const edge = this.messageEdge.get(flowId);
+      edge.axis = poolRight + width * (index + 1) / (count + 1);
+      edge.side = 'right';
+      edge.width = width;
+    });
+
+    for (const [flowId, edge] of this.messageEdge) {
+      if (!Number.isFinite(edge.axis)) continue;
+      const flow = collab.messageFlows.find(item => item.id === flowId);
+      if (!flow) continue;
+      const source = this.elemParams.get(flow.sourceRef);
+      if (source && source.id) {
+        source.messageCorridorX = edge.axis;
+        source.messageCorridorSide = edge.side || 'right';
+        source.messageCorridorWidth = edge.width || width;
+        source.messageCorridorMode = 'edge';
+        this.pushCorridorEntry({
+          nodeId: source.id, role: 'source', side: edge.side || 'right',
+          width: edge.width || width, col: source.c, flowId,
+        });
+      }
+      const target = this.elemParams.get(flow.targetRef);
+      if (target && target.id) {
+        target.messageTargetCorridorX = edge.axis;
+        target.messageTargetCorridorSide = edge.side || 'right';
+        target.messageTargetCorridorWidth = edge.width || width;
+        target.messageTargetCorridorMode = 'edge';
+        if (!target.messageTargetCorridorXByFlow) target.messageTargetCorridorXByFlow = {};
+        target.messageTargetCorridorXByFlow[flowId] = edge.axis;
+        this.pushCorridorEntry({
+          nodeId: target.id, role: 'target', side: edge.side || 'right',
+          width: edge.width || width, col: target.c, flowId,
         });
       }
     }
@@ -2058,6 +2298,15 @@ export class BpmnLayoutGenerator {
     const collab = this.model.collaboration;
     if (!collab || !collab.messageFlows.length) return false;
     if (!this.messageProcessOf) return false;
+
+    // D87: связь по вынесенному коридору подходит к событию-цели сверху (от
+    // правого края пула), поэтому подпись остаётся ПОД кружком.
+    if (this.messageEdge && this.messageEdge.size) {
+      for (const flow of collab.messageFlows) {
+        if (flow.targetRef !== elem.id) continue;
+        if (this.messageEdge.has(flow.id)) return false;
+      }
+    }
 
     for (const flow of collab.messageFlows) {
       if (flow.targetRef !== elem.id) continue;
@@ -7220,10 +7469,12 @@ export class BpmnLayoutGenerator {
     if (p.messageCorridorX !== undefined) {
       node.messageCorridorX = p.messageCorridorX;
       node.messageCorridorSide = p.messageCorridorSide || null;
+      if (p.messageCorridorMode) node.messageCorridorMode = p.messageCorridorMode;
     }
     if (p.messageTargetCorridorX !== undefined) {
       node.messageTargetCorridorX = p.messageTargetCorridorX;
       node.messageTargetCorridorSide = p.messageTargetCorridorSide || null;
+      if (p.messageTargetCorridorMode) node.messageTargetCorridorMode = p.messageTargetCorridorMode;
     }
     if (p.messageTargetCorridorXByFlow) {
       node.messageTargetCorridorXByFlow = { ...p.messageTargetCorridorXByFlow };

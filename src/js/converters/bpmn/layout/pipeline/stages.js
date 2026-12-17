@@ -12,6 +12,7 @@ import {
   findAssocOwner, findAssocOwnerAll,
   assocWaypoints,
   annotationSize, artifactLabelSide, artifactJointSide, eventLabelSize,
+  routeOrthogonal, facePoints, arrivalDirOfSide, polylineHitsRects,
 } from '../layoutUtils.js';
 import { DEFAULT_LAYOUT_ALGORITHM } from '../algorithms.js';
 
@@ -183,10 +184,29 @@ function syncBlackBoxPools(model) {
   const x = processPools.reduce((acc, p) => Math.min(acc, p.bounds.x), Infinity);
   const width = processPools.reduce((acc, p) => Math.max(acc, p.bounds.width), 0);
 
+  // D87: связь по вынесенной полосе входит в чёрный ящик по оси за бортом
+  // пула — ящик расширяется до анкера этой оси, чтобы вертикаль попала в его
+  // верхнюю грань.
+  const nodesById = new Map();
+  for (const process of model.processes) {
+    collectNodesById(process.flowNodes, nodesById);
+  }
+
   for (const participant of collab.participants) {
     if (participant.processRef || !participant.bounds) continue;
     participant.bounds.x = x;
     participant.bounds.width = width;
+    for (const flow of collab.messageFlows) {
+      if (flow.targetRef !== participant.id) continue;
+      const source = nodesById.get(flow.sourceRef);
+      if (!source || source.messageCorridorMode !== 'edge') continue;
+      const axis = source.messageCorridorX;
+      if (!Number.isFinite(axis)) continue;
+      const needRight = axis + LAYOUT.messageAxisInset;
+      if (needRight > participant.bounds.x + participant.bounds.width) {
+        participant.bounds.width = needRight - participant.bounds.x;
+      }
+    }
   }
 }
 
@@ -798,6 +818,124 @@ function applyCollaborationArtifacts(model) {
 
 
 /**
+ * D87: препятствия для связи по вынесенному коридору.
+ *
+ * Фигуры и их подписи, артефакты и текстовые аннотации, а также отрезки ВСЕХ
+ * sequenceFlow (вертикаль и полки не должны пересекать потоки). Пулы и дорожки —
+ * контейнеры, не препятствия; развёрнутый подпроцесс — препятствие, только если
+ * внутри него не стоит один из концов связи (тогда линия выходит из него).
+ * Сами концы входят в список: маршрутизатор не пускает трассу сквозь них.
+ */
+function messageRouteObstacles(model, flow, source, target, nodesById) {
+  const rects = [];
+  const addBox = (box) => {
+    if (!box || !box.width || !box.height) return;
+    rects.push({ x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height });
+  };
+  const endpoints = [source, target].filter(node => node && node.bounds);
+  const contains = (outer, node) => node && node.bounds &&
+    node.bounds.x >= outer.x - 0.5 &&
+    node.bounds.x + node.bounds.width <= outer.x + outer.width + 0.5 &&
+    node.bounds.y >= outer.y - 0.5 &&
+    node.bounds.y + node.bounds.height <= outer.y + outer.height + 0.5;
+
+  for (const node of nodesById.values()) {
+    if (!node || !node.bounds) continue;
+    if (node === source || node === target) continue;
+    if (node.id === source.id || node.id === target.id) continue;
+    if (node.tag === 'participant') continue;
+    if (isSubProcessTag(node.tag) && node.isExpanded !== false) {
+      if (endpoints.some(endpoint => contains(node.bounds, endpoint))) continue;
+    }
+    addBox(node.bounds);
+    if (node.labelPos) addBox(node.labelPos);
+  }
+  addBox(source.bounds);
+  addBox(target.bounds);
+  if (source.labelPos) addBox(source.labelPos);
+  if (target.labelPos) addBox(target.labelPos);
+
+  const addFlow = (sequenceFlow) => {
+    if (!sequenceFlow || !sequenceFlow.waypoints) return;
+    const points = sequenceFlow.waypoints;
+    for (let i = 0; i + 1 < points.length; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      rects.push({
+        x1: Math.min(a[0], b[0]) - 0.5, x2: Math.max(a[0], b[0]) + 0.5,
+        y1: Math.min(a[1], b[1]) - 0.5, y2: Math.max(a[1], b[1]) + 0.5,
+      });
+    }
+    if (sequenceFlow.labelPos) addBox(sequenceFlow.labelPos);
+  };
+  for (const process of model.processes) {
+    for (const sequenceFlow of process.sequenceFlows) addFlow(sequenceFlow);
+    const walk = (nodes) => {
+      for (const node of nodes) {
+        for (const sequenceFlow of node.sequenceFlows || []) addFlow(sequenceFlow);
+        if (node.children && node.children.length) walk(node.children);
+      }
+    };
+    walk(process.flowNodes);
+  }
+  return rects;
+}
+
+/**
+ * D87: маршрут связи по вынесенной полосе у края пула.
+ *
+ * Ось полосы — `source.messageCorridorX`; маршрут обязан пройти по ней
+ * вертикальным отрезком (`viaX`). Полка источника выходит в коридор в
+ * свободной от подписей полосе: подписи — препятствия, их обходит
+ * ортогональный маршрутизатор (как и фигуры, артефакты и sequenceFlow).
+ * Вход в цель — по нормали к грани (D82-fix).
+ */
+function edgeMessageRoute(model, flow, source, target, nodesById) {
+  const axis = source.messageCorridorX;
+  if (!Number.isFinite(axis)) return null;
+  if (!source.bounds || !target.bounds) return null;
+
+  const obstacles = messageRouteObstacles(model, flow, source, target, nodesById);
+  const inset = LAYOUT.messageAxisInset;
+  const starts = [];
+  for (const point of facePoints(source.bounds, inset)) {
+    starts.push({ x: point.x, y: point.y });
+  }
+  const ends = [];
+  const addEnd = (point) => {
+    if (!point) return;
+    const duplicate = ends.some(item =>
+      Math.abs(item.x - point.x) < 0.01 && Math.abs(item.y - point.y) < 0.01 &&
+      item.dir === point.dir);
+    if (!duplicate) ends.push(point);
+  };
+  for (const point of facePoints(target.bounds, inset)) {
+    addEnd({ x: point.x, y: point.y, dir: arrivalDirOfSide(point.side) });
+  }
+  // Точка точно на оси коридора, если ось пересекает верхнюю/нижнюю грань.
+  const addAxisPoints = (box, withDir) => {
+    if (axis <= box.x + 1 || axis >= box.x + box.width - 1) return;
+    if (withDir) {
+      addEnd({ x: axis, y: box.y, dir: 'd' });
+      addEnd({ x: axis, y: box.y + box.height, dir: 'u' });
+    } else {
+      starts.push({ x: axis, y: box.y });
+      starts.push({ x: axis, y: box.y + box.height });
+    }
+  };
+  addAxisPoints(source.bounds, false);
+  addAxisPoints(target.bounds, true);
+
+  for (const clearance of [3, 2, 1.5, 1]) {
+    const route = routeOrthogonal({
+      starts, ends, obstacles, viaX: axis, clearance,
+    });
+    if (route && route.length >= 2) return route;
+  }
+  return null;
+}
+
+/**
  * D82: маршрут связи по выделенному коридору.
  *
  * Ось коридора даёт генератор раскладки (`node.messageCorridorX`): это
@@ -995,6 +1133,15 @@ function messageFlowRoutes(model, nodesById) {
     const source = nodesById.get(flow.sourceRef);
     const target = nodesById.get(flow.targetRef);
     if (!source || !target || !source.bounds || !target.bounds) continue;
+
+    // D87: связь по вынесенной полосе у края пула.
+    if (source.messageCorridorMode === 'edge') {
+      const edgeRoute = edgeMessageRoute(model, flow, source, target, nodesById);
+      if (edgeRoute) {
+        routes.set(flow.id, edgeRoute);
+        continue;
+      }
+    }
 
     // D82: связь по выделенному коридору (ось — свободный канал сетки).
     const corridor = corridorMessageRoute(model, flow, source, target);

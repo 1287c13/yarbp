@@ -537,6 +537,426 @@ export function assocWaypoints(source, target) {
 }
 
 
+// ==== Ортогональный маршрутизатор с обходом препятствий (D87, D90) ====
+//
+// Один общий маршрутизатор для трасс, которым мало «прямой по центрам граней»:
+// connection-ассоциации (D90) и message flow по крайнему коридору (D87).
+// Строит ортогональный путь минимальной «цены» (`число изгибов * BIG + длина`)
+// по сетке Хана: линии-кандидаты — края препятствий ± зазор, якоря концов и
+// (по требованию) ось коридора. Препятствия — прямоугольники; касание грани
+// препятствия разрешено, проход сквозь внутренность — нет.
+
+const ROUTE_EPS = 0.01;
+const ROUTE_BEND_COST = 10000;
+const ROUTE_DIRS = ['r', 'l', 'd', 'u'];
+
+function routeAxisOf(dir) {
+  return dir === 'l' || dir === 'r' ? 'h' : 'v';
+}
+
+function routeDeltaOf(dir) {
+  if (dir === 'r') return [1, 0];
+  if (dir === 'l') return [-1, 0];
+  if (dir === 'd') return [0, 1];
+  return [0, -1];
+}
+
+function roundCoord(value) {
+  return Math.round(value * 1000) / 1000;
+}
+
+/**
+ * Точки-анкеры на гранях прямоугольника: центр и отступы от углов.
+ * `side` — грань, на которой стоит точка ('l','r','t','b').
+ */
+export function facePoints(box, inset = 12) {
+  const points = [];
+  const w = box.width || 0;
+  const h = box.height || 0;
+  const add = (side, x, y) => points.push({ x, y, side });
+  const ix = Math.min(inset, Math.max(1, w / 2 - 1));
+  const iy = Math.min(inset, Math.max(1, h / 2 - 1));
+  const xs = [box.x + ix, box.x + w / 2, box.x + w - ix];
+  const ys = [box.y + iy, box.y + h / 2, box.y + h - iy];
+  for (const x of xs) {
+    add('t', x, box.y);
+    add('b', x, box.y + h);
+  }
+  for (const y of ys) {
+    add('l', box.x, y);
+    add('r', box.x + w, y);
+  }
+  const seen = new Set();
+  return points.filter(point => {
+    const key = point.side + ':' + roundCoord(point.x) + ':' + roundCoord(point.y);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Направление движения, которым трасса входит в грань `side`. */
+export function arrivalDirOfSide(side) {
+  if (side === 't') return 'd';
+  if (side === 'b') return 'u';
+  if (side === 'l') return 'r';
+  return 'l';
+}
+
+/**
+ * Ортогональный маршрут между наборами стартовых и конечных якорей.
+ *
+ * options:
+ *   starts: [{ x, y, dir? }]  — `dir` ограничивает первый шаг; без `dir` —
+ *                               любой свободный (в т.ч. вдоль грани источника);
+ *   ends:   [{ x, y, dir }]   — `dir` — направление последнего отрезка
+ *                               (вход в грань по нормали: 'd' в верхнюю и т.п.);
+ *   obstacles: [{ x1, y1, x2, y2 }] — прямоугольники (в т.ч. сами концы);
+ *   clearance: зазор линий-кандидатов от препятствий (по умолчанию 12);
+ *   viaX: ось вертикали, которую путь обязан пройти вертикальным отрезком.
+ *
+ * Возвращает массив точек [[x,y],…] от старта до конца или null.
+ */
+export function routeOrthogonal(options) {
+  const obstacles = [];
+  for (const rect of options.obstacles || []) {
+    const x1 = Math.min(rect.x1, rect.x2);
+    const x2 = Math.max(rect.x1, rect.x2);
+    const y1 = Math.min(rect.y1, rect.y2);
+    const y2 = Math.max(rect.y1, rect.y2);
+    if (x2 - x1 <= ROUTE_EPS || y2 - y1 <= ROUTE_EPS) continue;
+    obstacles.push({ x1, y1, x2, y2 });
+  }
+  const starts = (options.starts || [])
+    .filter(s => s && Number.isFinite(s.x) && Number.isFinite(s.y));
+  const ends = (options.ends || [])
+    .filter(e => e && Number.isFinite(e.x) && Number.isFinite(e.y));
+  if (!starts.length || !ends.length) return null;
+
+  const clearance = options.clearance !== undefined ? options.clearance : 12;
+  const viaX = Number.isFinite(options.viaX) ? options.viaX : null;
+
+  const xSet = new Set();
+  const ySet = new Set();
+  const addX = value => xSet.add(roundCoord(value));
+  const addY = value => ySet.add(roundCoord(value));
+  for (const start of starts) {
+    addX(start.x); addY(start.y);
+    if (!start.dir) {
+      addX(start.x - clearance); addX(start.x + clearance);
+      addY(start.y - clearance); addY(start.y + clearance);
+    }
+  }
+  for (const end of ends) { addX(end.x); addY(end.y); }
+  for (const o of obstacles) {
+    addX(o.x1 - clearance); addX(o.x2 + clearance);
+    addY(o.y1 - clearance); addY(o.y2 + clearance);
+  }
+  if (viaX !== null) addX(viaX);
+
+  const xs = [...xSet].sort((a, b) => a - b);
+  const ys = [...ySet].sort((a, b) => a - b);
+  const nx = xs.length;
+  const ny = ys.length;
+  if (nx < 2 || ny < 2) return null;
+
+  const xIndex = new Map();
+  xs.forEach((value, index) => xIndex.set(value, index));
+  const yIndex = new Map();
+  ys.forEach((value, index) => yIndex.set(value, index));
+
+  const firstGreater = (arr, value) => {
+    let lo = 0, hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[mid] <= value) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const lastLess = (arr, value) => firstGreater(arr, value) - 1;
+
+  const stride = nx + 1;
+  const height = ny + 1;
+  const diffH = new Int32Array(stride * height);
+  const diffV = new Int32Array(stride * height);
+  const markRect = (diff, i1, i2, j1, j2) => {
+    if (i1 < 0) i1 = 0;
+    if (j1 < 0) j1 = 0;
+    if (i2 > nx - 1) i2 = nx - 1;
+    if (j2 > ny - 1) j2 = ny - 1;
+    if (i1 > i2 || j1 > j2) return;
+    diff[j1 * stride + i1] += 1;
+    if (i2 + 1 < stride) diff[j1 * stride + (i2 + 1)] -= 1;
+    if (j2 + 1 < height) diff[(j2 + 1) * stride + i1] -= 1;
+    if (j2 + 1 < height && i2 + 1 < stride) diff[(j2 + 1) * stride + (i2 + 1)] += 1;
+  };
+
+  for (const o of obstacles) {
+    // Горизонтальные рёбра: ряд iy (y строго внутри), ребро ix задевает (x1,x2).
+    {
+      const j1 = firstGreater(ys, o.y1 + ROUTE_EPS);
+      const j2 = lastLess(ys, o.y2 - ROUTE_EPS);
+      let i1 = firstGreater(xs, o.x1 + ROUTE_EPS) - 1;
+      let i2 = lastLess(xs, o.x2 - ROUTE_EPS);
+      i1 = Math.max(0, i1);
+      i2 = Math.min(nx - 2, i2);
+      markRect(diffH, i1, i2, j1, j2);
+    }
+    // Вертикальные рёбра: колонка ix (x строго внутри), ребро iy.
+    {
+      const i1 = firstGreater(xs, o.x1 + ROUTE_EPS);
+      const i2 = lastLess(xs, o.x2 - ROUTE_EPS);
+      let j1 = firstGreater(ys, o.y1 + ROUTE_EPS) - 1;
+      let j2 = lastLess(ys, o.y2 - ROUTE_EPS);
+      j1 = Math.max(0, j1);
+      j2 = Math.min(ny - 2, j2);
+      markRect(diffV, i1, i2, j1, j2);
+    }
+  }
+
+  const blockedH = new Uint8Array(nx * ny);
+  const blockedV = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      let hVal = diffH[j * stride + i];
+      if (j > 0) hVal += diffH[(j - 1) * stride + i];
+      if (i > 0) hVal += diffH[j * stride + (i - 1)];
+      if (j > 0 && i > 0) hVal -= diffH[(j - 1) * stride + (i - 1)];
+      diffH[j * stride + i] = hVal;
+      if (hVal > 0 && i < nx - 1) blockedH[j * nx + i] = 1;
+
+      let vVal = diffV[j * stride + i];
+      if (j > 0) vVal += diffV[(j - 1) * stride + i];
+      if (i > 0) vVal += diffV[j * stride + (i - 1)];
+      if (j > 0 && i > 0) vVal -= diffV[(j - 1) * stride + (i - 1)];
+      diffV[j * stride + i] = vVal;
+      if (vVal > 0 && j < ny - 1) blockedV[j * nx + i] = 1;
+    }
+  }
+
+  const viaModes = viaX !== null ? 2 : 1;
+  const dirCount = 4;
+  const statesPerNode = dirCount * viaModes;
+  const totalStates = nx * ny * statesPerNode;
+  const dist = new Float64Array(totalStates).fill(Infinity);
+  const parent = new Int32Array(totalStates).fill(-1);
+  const stateIndex = (ix, iy, dirIdx, via) =>
+    (((iy * nx + ix) * dirCount + dirIdx) * viaModes) + via;
+  const decodeState = (state) => {
+    const via = viaModes === 2 ? state & 1 : 0;
+    let rest = viaModes === 2 ? (state - via) / 2 : state;
+    const dirIdx = rest % dirCount;
+    rest = (rest - dirIdx) / dirCount;
+    const iy = Math.floor(rest / nx);
+    const ix = rest - iy * nx;
+    return { ix, iy, dirIdx, via };
+  };
+  const dirIdxOf = dir => ROUTE_DIRS.indexOf(dir);
+
+  const heapCost = [];
+  const heapState = [];
+  const heapPush = (cost, state) => {
+    let index = heapCost.length;
+    heapCost.push(cost);
+    heapState.push(state);
+    while (index > 0) {
+      const parentIndex = (index - 1) >> 1;
+      if (heapCost[parentIndex] <= heapCost[index]) break;
+      const keepCost = heapCost[parentIndex];
+      const keepState = heapState[parentIndex];
+      heapCost[parentIndex] = heapCost[index];
+      heapState[parentIndex] = heapState[index];
+      heapCost[index] = keepCost;
+      heapState[index] = keepState;
+      index = parentIndex;
+    }
+  };
+  const heapPop = () => {
+    const state = heapState[0];
+    const cost = heapCost[0];
+    const lastCost = heapCost.pop();
+    const lastState = heapState.pop();
+    if (heapCost.length) {
+      heapCost[0] = lastCost;
+      heapState[0] = lastState;
+      let index = 0;
+      for (;;) {
+        const left = index * 2 + 1;
+        const right = left + 1;
+        let smallest = index;
+        if (left < heapCost.length && heapCost[left] < heapCost[smallest]) smallest = left;
+        if (right < heapCost.length && heapCost[right] < heapCost[smallest]) smallest = right;
+        if (smallest === index) break;
+        const keepCost = heapCost[smallest];
+        const keepState = heapState[smallest];
+        heapCost[smallest] = heapCost[index];
+        heapState[smallest] = heapState[index];
+        heapCost[index] = keepCost;
+        heapState[index] = keepState;
+        index = smallest;
+      }
+    }
+    return { cost, state };
+  };
+
+  // Стартовые шаги: из якоря в соседнюю линию сетки по направлению (или по
+  // любому свободному, если направление не задано).
+  for (const start of starts) {
+    const sx = roundCoord(start.x);
+    const sy = roundCoord(start.y);
+    const ix = xIndex.get(sx);
+    const iy = yIndex.get(sy);
+    if (ix === undefined || iy === undefined) continue;
+    const dirs = start.dir ? [start.dir] : ROUTE_DIRS;
+    for (const dir of dirs) {
+      let nix = ix, niy = iy;
+      if (dir === 'r') nix += 1;
+      else if (dir === 'l') nix -= 1;
+      else if (dir === 'd') niy += 1;
+      else niy -= 1;
+      if (nix < 0 || nix >= nx || niy < 0 || niy >= ny) continue;
+      let blocked;
+      if (dir === 'r') blocked = blockedH[iy * nx + ix];
+      else if (dir === 'l') blocked = blockedH[iy * nx + (ix - 1)];
+      else if (dir === 'd') blocked = blockedV[iy * nx + ix];
+      else blocked = blockedV[(iy - 1) * nx + ix];
+      if (blocked) continue;
+      const len = Math.abs(xs[nix] - xs[ix]) + Math.abs(ys[niy] - ys[iy]);
+      if (len <= ROUTE_EPS) continue;
+      const via = viaModes === 2 && (dir === 'u' || dir === 'd') &&
+        Math.abs(xs[ix] - viaX) <= 0.01 ? 1 : 0;
+      const state = stateIndex(nix, niy, dirIdxOf(dir), via);
+      if (len < dist[state]) {
+        dist[state] = len;
+        parent[state] = -2;
+        heapPush(len, state);
+      }
+    }
+  }
+
+  const endAt = new Map();
+  for (const end of ends) {
+    const ix = xIndex.get(roundCoord(end.x));
+    const iy = yIndex.get(roundCoord(end.y));
+    if (ix === undefined || iy === undefined) continue;
+    if (!end.dir) continue;
+    const key = ix + '|' + iy + '|' + end.dir;
+    if (!endAt.has(key)) endAt.set(key, end);
+  }
+
+  let goalState = -1;
+  while (heapCost.length) {
+    const popped = heapPop();
+    const cost = popped.cost;
+    const state = popped.state;
+    if (cost > dist[state] + 1e-9) continue;
+    const current = decodeState(state);
+    const dir = ROUTE_DIRS[current.dirIdx];
+    const key = current.ix + '|' + current.iy + '|' + dir;
+    if (endAt.has(key) && (viaX === null || current.via === 1)) {
+      goalState = state;
+      break;
+    }
+    for (const nextDir of ROUTE_DIRS) {
+      let nix = current.ix, niy = current.iy;
+      if (nextDir === 'r') nix += 1;
+      else if (nextDir === 'l') nix -= 1;
+      else if (nextDir === 'd') niy += 1;
+      else niy -= 1;
+      if (nix < 0 || nix >= nx || niy < 0 || niy >= ny) continue;
+      let blocked;
+      if (nextDir === 'r') blocked = blockedH[current.iy * nx + current.ix];
+      else if (nextDir === 'l') blocked = blockedH[current.iy * nx + (current.ix - 1)];
+      else if (nextDir === 'd') blocked = blockedV[current.iy * nx + current.ix];
+      else blocked = blockedV[(current.iy - 1) * nx + current.ix];
+      if (blocked) continue;
+      const len = Math.abs(xs[nix] - xs[current.ix]) +
+        Math.abs(ys[niy] - ys[current.iy]);
+      if (len <= ROUTE_EPS) continue;
+      const bend = routeAxisOf(nextDir) === routeAxisOf(dir) ? 0 : ROUTE_BEND_COST;
+      const nextVia = viaModes === 2 && (nextDir === 'u' || nextDir === 'd') &&
+        Math.abs(xs[current.ix] - viaX) <= 0.01 ? 1 : current.via;
+      const nextState = stateIndex(nix, niy, dirIdxOf(nextDir), nextVia);
+      const nextCost = cost + len + bend;
+      if (nextCost + 1e-9 < dist[nextState]) {
+        dist[nextState] = nextCost;
+        parent[nextState] = state;
+        heapPush(nextCost, nextState);
+      }
+    }
+  }
+
+  if (goalState < 0) return null;
+
+  const points = [];
+  let state = goalState;
+  let guard = 0;
+  while (state >= 0 && guard++ < totalStates + 10) {
+    const cur = decodeState(state);
+    points.push([xs[cur.ix], ys[cur.iy]]);
+    const prev = parent[state];
+    if (prev === -2) {
+      const delta = routeDeltaOf(ROUTE_DIRS[cur.dirIdx]);
+      points.push([xs[cur.ix - delta[0]], ys[cur.iy - delta[1]]]);
+      break;
+    }
+    if (prev < 0) break;
+    state = prev;
+  }
+  points.reverse();
+
+  // Подставляем точные координаты якорей (сетка округляет до 0.001).
+  const exactOf = new Map();
+  for (const start of starts) {
+    exactOf.set(roundCoord(start.x) + '|' + roundCoord(start.y), [start.x, start.y]);
+  }
+  for (const end of ends) {
+    exactOf.set(roundCoord(end.x) + '|' + roundCoord(end.y), [end.x, end.y]);
+  }
+  if (points.length) {
+    const firstKey = roundCoord(points[0][0]) + '|' + roundCoord(points[0][1]);
+    if (exactOf.has(firstKey)) points[0] = exactOf.get(firstKey);
+    const lastPoint = points[points.length - 1];
+    const lastKey = roundCoord(lastPoint[0]) + '|' + roundCoord(lastPoint[1]);
+    if (exactOf.has(lastKey)) points[points.length - 1] = exactOf.get(lastKey);
+  }
+
+  return simplifyWaypoints(points);
+}
+
+/**
+ * Пересекает ли ломаная внутренность какого-либо прямоугольника (касание граней
+ * не считается; для тонких прямоугольников-потоков совпадение линии — считается).
+ */
+export function polylineHitsRects(points, rects, tolerance = 0.01) {
+  if (!points || points.length < 2) return false;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const x1 = points[i][0];
+    const y1 = points[i][1];
+    const x2 = points[i + 1][0];
+    const y2 = points[i + 1][1];
+    if (Math.abs(x1 - x2) < 0.01) {
+      const yLo = Math.min(y1, y2);
+      const yHi = Math.max(y1, y2);
+      for (const r of rects) {
+        if (x1 <= r.x1 + tolerance || x1 >= r.x2 - tolerance) continue;
+        if (yHi <= r.y1 + tolerance || yLo >= r.y2 - tolerance) continue;
+        return true;
+      }
+    } else if (Math.abs(y1 - y2) < 0.01) {
+      const xLo = Math.min(x1, x2);
+      const xHi = Math.max(x1, x2);
+      for (const r of rects) {
+        if (y1 <= r.y1 + tolerance || y1 >= r.y2 - tolerance) continue;
+        if (xHi <= r.x1 + tolerance || xLo >= r.x2 - tolerance) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Габарит фигуры: из DI, иначе — стандартный размер по тегу. */
 export function boundsOf(node) {
   const size = sizeFor(node.tag);
