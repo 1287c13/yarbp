@@ -33,6 +33,41 @@ function overlaps(first, second) {
   return dx > 0.5 && dy > 0.5;
 }
 
+/** Тонкая рамка отрезка трассы: полоса в 1 px вокруг линии. */
+function segmentRect(from, to) {
+  return {
+    x: Math.min(from[0], to[0]) - 0.5,
+    y: Math.min(from[1], to[1]) - 0.5,
+    width: Math.abs(to[0] - from[0]) + 1,
+    height: Math.abs(to[1] - from[1]) + 1,
+  };
+}
+
+/** Рамка фигуры, раздутая на `grow` px (отрицательное — сжатая внутрь). */
+function figureRect(params, grow) {
+  return {
+    x: params.x - grow,
+    y: params.y - grow,
+    width: (params.w || 0) + 2 * grow,
+    height: (params.realH || params.h || 0) + 2 * grow,
+  };
+}
+
+/** Сливает пересекающиеся интервалы `[начало, конец]`, сортируя список на месте. */
+function mergeIntervals(intervals) {
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const interval of intervals) {
+    const last = merged[merged.length - 1];
+    if (last && interval[0] <= last[1] + 1e-6) {
+      last[1] = Math.max(last[1], interval[1]);
+    } else {
+      merged.push([interval[0], interval[1]]);
+    }
+  }
+  return merged;
+}
+
 
 /**
  * Страховка от наклонных стрелок: прямой отрезок между двумя точками, у которых
@@ -1013,10 +1048,7 @@ export class BpmnLayoutGenerator {
     for (const p of this.elemParams.values()) {
       if (!p.id || p.spec || p.x === undefined || p.y === undefined) continue;
       if (p.node && isSubProcessTag(p.node.tag) && p.node.isExpanded !== false) continue;
-      const rect = {
-        x: p.x + 1, y: p.y + 1,
-        width: (p.w || 0) - 2, height: (p.realH || p.h || 0) - 2,
-      };
+      const rect = figureRect(p, -1);
       if (rect.width <= 0 || rect.height <= 0) continue;
       if (overlaps(rect, thin)) hits++;
     }
@@ -1026,14 +1058,7 @@ export class BpmnLayoutGenerator {
       const points = edge && edge.waypoints;
       if (!points || points.length < 2) continue;
       for (let i = 0; i + 1 < points.length; i++) {
-        const from = points[i];
-        const to = points[i + 1];
-        const seg = {
-          x: Math.min(from[0], to[0]) - 0.5,
-          y: Math.min(from[1], to[1]) - 0.5,
-          width: Math.abs(to[0] - from[0]) + 1,
-          height: Math.abs(to[1] - from[1]) + 1,
-        };
+        const seg = segmentRect(points[i], points[i + 1]);
         if (overlaps(seg, thin)) hits++;
       }
     }
@@ -1186,51 +1211,20 @@ export class BpmnLayoutGenerator {
     const victims = new Set();
     this._messageTargetCols = new Map();
 
+    // Рамка подпроцесса — не препятствие: трасса соседей, идущая мимо,
+    // её не пересекает, а содержимое живёт внутри неё.
+    const obstacles = (params) => Boolean(params.id) && params.x !== undefined &&
+      !isSubProcessTag(params.node && params.node.tag);
+
     const scan = (repr) => {
-      for (const [id, elem] of repr) {
-        if (elem.tag !== 'sequenceFlow') continue;
-        const route = this.edgesParams.get(id);
-        if (!route || !route.waypoints) continue;
-        const source = this.elemParams.get(elem.sourceRef);
-        if (!source) continue;
-        const container = source.p || null;
-
-        for (let i = 0; i + 1 < route.waypoints.length; i++) {
-          const from = route.waypoints[i];
-          const to = route.waypoints[i + 1];
-          const thin = {
-            x: Math.min(from[0], to[0]) - 0.5,
-            y: Math.min(from[1], to[1]) - 0.5,
-            width: Math.abs(to[0] - from[0]) + 1,
-            height: Math.abs(to[1] - from[1]) + 1,
-          };
-
-          for (const params of this.elemParams.values()) {
-            if (!params.id || params.x === undefined) continue;
-            if (params.id === elem.sourceRef || params.id === elem.targetRef) continue;
-            if ((params.p || null) !== container) continue;
-            // Рамка подпроцесса — не препятствие: трасса соседей, идущая мимо,
-            // её не пересекает, а содержимое живёт внутри неё.
-            if (isSubProcessTag(params.node && params.node.tag)) continue;
-
-            const rect = {
-              x: params.x + 1,
-              y: params.y + 1,
-              width: (params.w || 0) - 2,
-              height: (params.realH || params.h || 0) - 2,
-            };
-            if (rect.width <= 0 || rect.height <= 0) continue;
-            if (!overlaps(rect, thin)) continue;
-
-            const victim = repr.get(params.id);
-            if (!victim || victim.branch === undefined) continue;
-            // Своя же ветка: перенос полосы ничего не даст (рядом стоит её же
-            // ветка того же номера) — оставляем как есть.
-            if (victim.branch === elem.branch) continue;
-            victims.add((container || '') + ':' + victim.branch);
-          }
-        }
-      }
+      this.eachFlowObstacle(repr, obstacles, -1, (id, elem, params, container) => {
+        const victim = repr.get(params.id);
+        if (!victim || victim.branch === undefined) return;
+        // Своя же ветка: перенос полосы ничего не даст (рядом стоит её же
+        // ветка того же номера) — оставляем как есть.
+        if (victim.branch === elem.branch) return;
+        victims.add((container || '') + ':' + victim.branch);
+      });
     };
 
     scan(this.repr);
@@ -2472,7 +2466,7 @@ export class BpmnLayoutGenerator {
    * и не должен верстать текст подписи.
    *
    * Фаза 1 не меняет геометрию: формулы повторяют прежние `contentTop`,
-   * `contentBottom`, `occupiedRects`, `windowOf` и `nodeLabelBands` один в один.
+   * `contentBottom`, `occupiedRects`, `windowOf` один в один.
    * `labels` — фактически поставленная подпись (`labelPos`); её замена
    * кандидатами solver'а — фаза 3.
    */
@@ -2524,10 +2518,6 @@ export class BpmnLayoutGenerator {
       top,
       bottom,
       occupied,
-      // Плашка подписи по тексту — для резерва соседей (`nodeLabelBands`).
-      get bands() {
-        return layout.labelBandsOf(p);
-      },
       // X-окно фигуры: фигура + артефакты сбоку + текст подписи (`windowOf`).
       get window() {
         let left = figure.x - artifacts.left;
@@ -2899,49 +2889,6 @@ export class BpmnLayoutGenerator {
     }
     return rects;
   }
-
-
-  /**
-   * Возможные посадки подписи фигуры — по ГЕОМЕТРИИ, без `labelPos`.
-   *
-   * `labelPos` соседа на этом шаге бывает от прежней геометрии: пассы перед
-   * `clearBoundaryLabelColumns` двигали фигуры. Решение обязано быть устойчивым,
-   * иначе разводка срабатывает на состоянии, которого в схеме уже нет (`4.txt`:
-   * +18 px к ширине пула из-за подписи шлюза, стоявшей над ромбом до сжатия), —
-   * или, наоборот, молчит там, где подписи действительно наезжают (`7.txt`).
-   *
-   * Позиция подписи считается так же, как её ставит `attachNodeLabels`: по
-   * центру фигуры, ширина — по тексту. У шлюза посадок две (над и под ромбом),
-   * и берутся обе: какую выберет правило трасс — не важно, место нужно резервировать
-   * под любую. У события посадка одна — под кружком.
-   */
-  labelBandsOf(p) {
-    const node = p && p.node;
-    if (!node || !node.name) return [];
-    const bands = [];
-    if (String(node.tag).includes('Gateway')) {
-      const size = gatewayLabelSize(node.name);
-      const x = p.x + (p.w || 0) / 2 - size.width / 2;
-      bands.push({ x, y: p.y - LAYOUT.gatewayLabelAbove - size.height,
-        width: size.width, height: size.height });
-      bands.push({ x, y: p.y + (p.realH || p.h || 0) + LAYOUT.gatewayLabelAbove,
-        width: size.width, height: size.height });
-    } else if (LABELED_EVENT_TAGS.has(node.tag)) {
-      const size = eventLabelSize(node.name);
-      const above = (p.labelsAbove || 0) > 0;
-      bands.push({ x: p.x + (p.w || 0) / 2 - size.width / 2,
-        y: above ? p.y - LAYOUT.eventLabelGapAbove - size.height
-          : p.y + (p.realH || p.h || 0) + LAYOUT.eventLabelGap,
-        width: size.width, height: size.height });
-    }
-    return bands;
-  }
-
-  /** Возможные посадки подписи фигуры — из `contentRect` (D62). */
-  nodeLabelBands(p) {
-    return this.contentRect(p).bands;
-  }
-
 
 
   /**
@@ -4241,20 +4188,6 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * D21: убирает вертикальные полосы, в которых нет ни фигур, ни подписей.
-   *
-   * Работает по фактическим координатам, а не по `grid.cols`: к этому моменту
-   * `realignByLogicalColumns` / `resolveColumnOverlaps` / `spreadFor*` уже
-   * двигали фигуры, и границы сетки могли разойтись с геометрией. Полоса
-   * определяется как промежуток между объединёнными интервалами содержимого;
-   * если он шире `columnGap`, вся часть схемы справа от полосы едет влево
-   * на `ширина - columnGap`. Внутри правой части относительное положение
-   * фигур не меняется — поэтому конец процесса не может «заехать» в задачу.
-   *
-   * Подписи шлюзов и событий входят в интервалы: иначе полоса, занятая только
-   * подписью, считалась бы мёртвой, и сжатие наложило бы текст на фигуру.
-   */
-  /**
    * Штырёк ветки граничного события: последнее звено не короче `columnGap`.
    *
    * Ветка выходит из кружка по нормали к грани, идёт вертикалью по ОСИ КРУЖКА и
@@ -4505,6 +4438,20 @@ export class BpmnLayoutGenerator {
   }
 
 
+  /**
+   * D21: убирает вертикальные полосы, в которых нет ни фигур, ни подписей.
+   *
+   * Работает по фактическим координатам, а не по `grid.cols`: к этому моменту
+   * `realignByLogicalColumns` / `resolveColumnOverlaps` / `spreadFor*` уже
+   * двигали фигуры, и границы сетки могли разойтись с геометрией. Полоса
+   * определяется как промежуток между объединёнными интервалами содержимого;
+   * если он шире `columnGap`, вся часть схемы справа от полосы едет влево
+   * на `ширина - columnGap`. Внутри правой части относительное положение
+   * фигур не меняется — поэтому конец процесса не может «заехать» в задачу.
+   *
+   * Подписи шлюзов и событий входят в интервалы: иначе полоса, занятая только
+   * подписью, считалась бы мёртвой, и сжатие наложило бы текст на фигуру.
+   */
   compactDeadColumns() {
     const threshold = LAYOUT.columnGap;
     const params = [...this.elemParams.values()].filter(
@@ -4564,16 +4511,7 @@ export class BpmnLayoutGenerator {
       intervals.push([left, Math.min(right, left + need)]);
     }
 
-    intervals.sort((a, b) => a[0] - b[0]);
-    const merged = [];
-    for (const interval of intervals) {
-      const last = merged[merged.length - 1];
-      if (last && interval[0] <= last[1] + 1e-6) {
-        last[1] = Math.max(last[1], interval[1]);
-      } else {
-        merged.push([interval[0], interval[1]]);
-      }
-    }
+    const merged = mergeIntervals(intervals);
 
     const gaps = [];
     for (let i = 0; i < merged.length - 1; i++) {
@@ -4832,7 +4770,9 @@ export class BpmnLayoutGenerator {
       const converted = this.getConvertedWaypoints();
       const virtual   = this.getVirtualWaypoints(axis);
       return [
-        // Содержимое подпроцесса живёт в координатах своего контейнера: его двигает не общая сетка процесса, а…
+        // Содержимое подпроцесса живёт в абсолютных координатах: его двигает рамка
+        // (`shiftSubprocessContent`), а не общий сдвиг сетки, поэтому сюда идут
+        // только элементы верхнего уровня (`!p.p`).
         ...[...this.elemParams.values()].filter(p => !p.p).filter(match),
         ...converted.filter(match),
         ...virtual.filter(match),
@@ -5704,15 +5644,14 @@ export class BpmnLayoutGenerator {
 
 
   /**
-   * Пары «трасса × фигура», которые сейчас пересекаются.
+   * Пары «отрезок трассы sequence flow × чужая фигура» в одном `repr`.
    *
-   * Критерий тот же, что в `reserveCrossedBands`: свой контейнер, без источника
-   * и цели, рамка подпроцесса — не препятствие. Нужен, чтобы сжатие не
-   * «сажало» вертикаль возвратного потока на фигуру, не добавляя звеньев.
+   * `accept(params)` — какие фигуры считать препятствием, `grow` — раздутие
+   * рамки фигуры (`-1` — сжатие внутрь: касание не считается пересечением).
+   * На каждое пересечение зовёт `onHit(id, elem, params, container)`.
    */
-  pullCrossings() {
-    const result = new Set();
-    for (const [id, elem] of this.repr) {
+  eachFlowObstacle(repr, accept, grow, onHit) {
+    for (const [id, elem] of repr) {
       if (elem.tag !== 'sequenceFlow') continue;
       const route = this.edgesParams.get(id);
       if (!route || !route.waypoints) continue;
@@ -5721,33 +5660,36 @@ export class BpmnLayoutGenerator {
       const container = source.p || null;
 
       for (let i = 0; i + 1 < route.waypoints.length; i++) {
-        const from = route.waypoints[i];
-        const to = route.waypoints[i + 1];
-        const thin = {
-          x: Math.min(from[0], to[0]) - 0.5,
-          y: Math.min(from[1], to[1]) - 0.5,
-          width: Math.abs(to[0] - from[0]) + 1,
-          height: Math.abs(to[1] - from[1]) + 1,
-        };
-
+        const thin = segmentRect(route.waypoints[i], route.waypoints[i + 1]);
         for (const params of this.elemParams.values()) {
-          if (!params.id || params.x === undefined) continue;
+          if (!accept(params)) continue;
           if (params.id === elem.sourceRef || params.id === elem.targetRef) continue;
           if ((params.p || null) !== container) continue;
-          if (isSubProcessTag(params.node && params.node.tag)) continue;
-
-          const rect = {
-            x: params.x + 1,
-            y: params.y + 1,
-            width: (params.w || 0) - 2,
-            height: (params.realH || params.h || 0) - 2,
-          };
+          const rect = figureRect(params, grow);
           if (rect.width <= 0 || rect.height <= 0) continue;
           if (!overlaps(rect, thin)) continue;
-          result.add(id + '|' + params.id);
+          onHit(id, elem, params, container);
         }
       }
     }
+  }
+
+
+  /**
+   * Пары «трасса × фигура», которые сейчас пересекаются.
+   *
+   * Критерий тот же, что в `reserveCrossedBands`: свой контейнер, без источника
+   * и цели, рамка подпроцесса — не препятствие. Нужен, чтобы сжатие не
+   * «сажало» вертикаль возвратного потока на фигуру, не добавляя звеньев.
+   */
+  pullCrossings() {
+    const result = new Set();
+    this.eachFlowObstacle(
+      this.repr,
+      params => Boolean(params.id) && params.x !== undefined &&
+        !isSubProcessTag(params.node && params.node.tag),
+      -1,
+      (id, elem, params) => result.add(id + '|' + params.id));
     return result;
   }
 
@@ -5773,43 +5715,11 @@ export class BpmnLayoutGenerator {
    */
   pullFlowClearances() {
     const result = new Set();
-    const gap = LAYOUT.visualIndent;
-
-    for (const [id, elem] of this.repr) {
-      if (elem.tag !== 'sequenceFlow') continue;
-      const route = this.edgesParams.get(id);
-      if (!route || !route.waypoints) continue;
-      const source = this.elemParams.get(elem.sourceRef);
-      if (!source) continue;
-      const container = source.p || null;
-
-      for (let i = 0; i + 1 < route.waypoints.length; i++) {
-        const from = route.waypoints[i];
-        const to = route.waypoints[i + 1];
-        const thin = {
-          x: Math.min(from[0], to[0]) - 0.5,
-          y: Math.min(from[1], to[1]) - 0.5,
-          width: Math.abs(to[0] - from[0]) + 1,
-          height: Math.abs(to[1] - from[1]) + 1,
-        };
-
-        for (const params of this.elemParams.values()) {
-          if (!params.id || params.spec || params.x === undefined) continue;
-          if (params.id === elem.sourceRef || params.id === elem.targetRef) continue;
-          if ((params.p || null) !== container) continue;
-
-          const rect = {
-            x: params.x - gap,
-            y: params.y - gap,
-            width: (params.w || 0) + 2 * gap,
-            height: (params.realH || params.h || 0) + 2 * gap,
-          };
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          if (!overlaps(rect, thin)) continue;
-          result.add(id + '|' + params.id);
-        }
-      }
-    }
+    this.eachFlowObstacle(
+      this.repr,
+      params => Boolean(params.id) && !params.spec && params.x !== undefined,
+      LAYOUT.visualIndent,
+      (id, elem, params) => result.add(id + '|' + params.id));
     return result;
   }
 
@@ -5863,14 +5773,7 @@ export class BpmnLayoutGenerator {
       const route = this.edgesParams.get(id);
       if (!route || !route.waypoints) continue;
       for (let i = 0; i + 1 < route.waypoints.length; i++) {
-        const from = route.waypoints[i];
-        const to = route.waypoints[i + 1];
-        const thin = {
-          x: Math.min(from[0], to[0]) - 0.5,
-          y: Math.min(from[1], to[1]) - 0.5,
-          width: Math.abs(to[0] - from[0]) + 1,
-          height: Math.abs(to[1] - from[1]) + 1,
-        };
+        const thin = segmentRect(route.waypoints[i], route.waypoints[i + 1]);
         for (const p of this.elemParams.values()) {
           if (!p.id || p.spec || p.p || !p.node) continue;
           const label = p.node.labelPos;
@@ -6728,17 +6631,7 @@ export class BpmnLayoutGenerator {
       if (bottom > 0) intervals.push([bottom, bottom]);
     }
 
-    intervals.sort((a, b) => a[0] - b[0]);
-
-    const merged = [];
-    for (const interval of intervals) {
-      const last = merged[merged.length - 1];
-      if (last && interval[0] <= last[1] + 1e-6) {
-        last[1] = Math.max(last[1], interval[1]);
-      } else {
-        merged.push([interval[0], interval[1]]);
-      }
-    }
+    const merged = mergeIntervals(intervals);
 
     const found = [];
     for (let i = 0; i < merged.length - 1; i++) {

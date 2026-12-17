@@ -28,6 +28,15 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 снят (дубль, D63): 4.txt +0.8 %, эталоны 3/4 обновлены. `spreadForEventLabels`
 удалён (D63): 1/2/6/7 −1.7/−0.3/−0.6/−1.2 %, 4 +0.9 %, эталоны 1/2/4/6/7
 обновлены. Закрыты H-C4, H-B5, H-D5 и H-B3; остальные — после удаления методов.
+D101 (аудит структуры, раздел I): `bpmn_golden.py` 11/11 до и после каждого шага.
+Сняты H-I1…H-I7 (мёртвый код без потребителей; `lineAt`/`saveFile` — в общие
+модули; alias `escapeHtml` удалён; осиротевший JSDoc D21 возвращён к
+`compactDeadColumns`; 4 оборванных комментария дописаны), H-I8
+(`subtractBlockedRanges`, `segmentClear`, `messagePoolGap`, `messageLaneValues`),
+H-I11 (`snapshotCovers` проверяет снимок до записи). H-I9 и H-I10 — частично:
+`eachFlowObstacle`, `segmentRect`, `figureRect`, `mergeIntervals`,
+`CORRIDOR_FIELDS`/`corridorSnapshot`/`restoreCorridors`, `copyPoint`/`copyWaypoints`;
+`structuralKey` и 4-строчные окна остались. Дифф: 14 файлов, +458/−611.
 
 ## A. Сетка и резервирование
 
@@ -128,6 +137,37 @@ D63 — `buildAxes` (Axis/Band, content/channel, геометрия 1:1). H-B9 �
 | H-H6 | допуски 0.5/1e-6/1.5/2/5/0.51 | 1 | открыт |
 | H-H7 | пары формул, обязанные совпадать вручную | 1–7 | открыт |
 | H-H8 | 33 D-решения как заплатки | — | открыт |
+
+## I. Аудит структуры (чистка кода)
+
+Срез не «что мешает раскладке», а «что мешает читать и менять код»: дубли,
+мёртвый код, длина методов, комментарии. Критерий приёмки — `python
+tests/bpmn_golden.py` = 11/11 (XML символ в символ), раскладка не меняется.
+Замеры аудита (до D101): 16 файлов без `upstream.js` — 14 669 строк,
+комментарии 3 268 (22 %); `BpmnLayoutGenerator.js` — 7 622 строки, 173 метода,
+28 методов > 60 строк (3 218 строк = 42 % файла), 2 122 строки комментариев;
+`layout/layoutConfig.js` — 53 % комментариев. `TODO|FIXME|HACK|console.` в
+коде конвертера — 0 вхождений.
+
+| ID | Кратко | Фаза | Статус |
+|---|---|---|---|
+| H-I1 | мёртвый API статистики кэша: `getLayoutStats`/`resetLayoutStats`/`clearLayoutCache` (`BpmnDiGenerator.js:19–31`) и реэкспорт из `converter.js:4,10` — 0 потребителей | 0 | закрыт (D101) |
+| H-I2 | мёртвые `messageFlowWaypoints` (`layoutUtils.js:448–467`) и `simpleWaypoints` (`layoutUtils.js:971–991`, звался только из первого) | 0 | закрыт (D101) |
+| H-I3 | мёртвые `labelBandsOf` + getter `bands` в `contentRect` + `nodeLabelBands` (`BpmnLayoutGenerator.js:2527–2530, 2904–2943`); вызовы прятались за `const layout = this` | 0 | закрыт (D101) |
+| H-I4 | ключи-сироты: `boundaryBottomOffset` (`layoutConfig.js:32`), `POOL_LABEL_LINE` (`layoutUtils.js:187`), `export` у `POOL_LABEL_PAD` и `LAYOUT_MODULES` (`layout/index.js:43`) | 0 | закрыт (D101) |
+| H-I5 | осиротевший JSDoc D21 (блок висел над чужим JSDoc, описанного метода рядом нет) + 4 комментария, оборванные на «…»: `BpmnLayoutGenerator.js:4835`, `layoutUtils.js:971`, `stages.js:516`, `renderer.js:43` | 0 | закрыт (D101): JSDoc перенесён к `compactDeadColumns`, фразы дописаны |
+| H-I6 | мёртвая ветка `destroy()` BPMN-рендерера: повторный поиск `.bpmn-status` после `statusBox.remove()` и в `#render-pane` вместо хоста статуса (`renderer.js:344–349`) | 0 | закрыт (D101) |
+| H-I7 | дубли между модулями: `lineAt` (`converter.js:13–20` ≡ `shared/bpmnModel/buildModel.js:28`), `saveFile` (`bpmn/renderer.js:299–309` ≡ `flexforms/renderer.js:200`), три имени экранирования + локальный `escapeAttr` (`serializeBpmn.js:9–12`, `utils/escape.js:11`, `utils/utils.js:114`) | 1 | закрыт (D101): `lineAt` → `shared/bpmnModel/utils.js`, `saveFile` → `shared/renderer.js:66`, alias `escapeHtml` удалён, `serializeBpmn.js` на `escAttr`, локальный хелпер — `escAttrMultiline` |
+| H-I8 | дубли в `stages.js` (message flow): вычитание занятых полос (`1448–1459` ≡ `1613–1624`), зеркальные `segmentClearAlong`/`segmentClearAcross` (`1683–1695` ≈ `1699–1711`), скан полос шагом `MESSAGE_LANE_STEP` (`1753–1761` ≡ `1826–1833`), границы зазора пулов (`1722–1750` ≡ `1797–1812`) | 1 | закрыт (D101): `subtractBlockedRanges`, `segmentClear`, `messagePoolGap`, `messageLaneValues` |
+| H-I9 | дубли в генераторе: три сканера «отрезок трассы × чужая фигура» (`reserveCrossedBands`/`pullCrossings`/`pullFlowClearances`), 5 копий тонкой рамки отрезка, 4 копии рамки фигуры +1/−2, слияние интервалов (`compactDeadColumns` ≡ `regionRowGaps`), 4-строчные окна (82 совпадения: `prefixBoxes`, обход дорожки, разбор трассы) | 1 | в работе (D101): `eachFlowObstacle`, `segmentRect`, `figureRect`, `mergeIntervals`; «тройка lookup source/target» и 4-строчные окна остались |
+| H-I10 | кэш геометрии: `structuralKey` (92 строки ручного перечисления входов), снимок и возврат перечисляют одни и те же поля, 9 полей коридора восстанавливались тремя способами (`BpmnDiGenerator.js:50–403`) | 1 | в работе (D101): `CORRIDOR_FIELDS` + `corridorSnapshot`/`restoreCorridors`, копии — `copyPoint`/`copyWaypoints`; `structuralKey` остался ручным (см. H-H1) |
+| H-I11 | `applyGeometry` мутировал модель до полной проверки id: при `return false` узлы/дорожки/коридоры оставались частично переписанными | 1 | закрыт (D101): `snapshotCovers` проверяет снимок до записи |
+| H-I12 | висячие D-ссылки D17/D21/D23 (в `notes`/`SKILL.md`/`backlog.md` нет, в коде 7 мест); кейсы с координатами в комментариях — 69 упоминаний в генераторе, 19 в `stages.js` | 1 | открыт |
+| H-I13 | god-object: `BpmnLayoutGenerator.js` — 7 622 строки, 173 метода, 28 методов > 60 строк (`layoutProcess` 323, `resolveMessageCorridorAxes` 298, `updatePool` 271, `calcEdges` 225); `stages.js` — 69 функций (`placeArtifactGroup` 141, см. H-E3) | 5 | открыт |
+| H-I14 | контракты: `recalculateDi` возвращает `model`, вызов (`converter.js:59`) результат игнорирует, мутация модели в JSDoc не описана; `catch (error)` с неиспользуемой привязкой (`BpmnDiagram.js:139`, `renderer.js:292`) | 0 | открыт |
+| H-I15 | комментарии: 3 268 строк = 22 % кода конвертера; генератор 2 122 строки (28 %), 21 блок ≥ 15 строк = 439 строк; `layoutConfig.js` — 53 % комментариев | 1 | открыт |
+| H-I16 | два движка раскладки в проде: `yarbp` (~11,7 тыс. строк своего кода) и `bpmnio2` (660 + vendored `upstream.js` 8 884) — эталон и границы ответственности не зафиксированы | 1 | открыт |
+| H-I17 | разрез H-H6: `1e-6` в слиянии интервалов и зазоров, инсет +1/−2, шаг 1 px в переборе (`stages.js:1782`) | 1 | открыт |
 
 ## Правило ведения
 

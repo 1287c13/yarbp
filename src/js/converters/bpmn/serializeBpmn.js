@@ -2,12 +2,12 @@ import {
   NAMESPACES, TARGET_NAMESPACE, EXPORTER, EXPORTER_VERSION,
   INDENT, sizeFor, isSubProcessTag,
 } from '../shared/bpmnModel/definitions.js';
-import { escapeHtml } from '../shared/bpmnModel/utils.js';
+import { escAttr } from '../../utils/escape.js';
 
 // Перенос строки в XML-атрибуте нормализуется в пробел, поэтому пишем `&#10;`:
 // иначе имя пула, разбитое на строки под ширину шапки, склеится обратно.
-function escapeAttr(value) {
-  return escapeHtml(String(value === null || value === undefined ? '' : value))
+function escAttrMultiline(value) {
+  return escAttr(String(value === null || value === undefined ? '' : value))
     .replace(/\r\n|\r|\n/g, '&#10;');
 }
 
@@ -42,7 +42,7 @@ export function serializeBpmn(definitions) {
 
   lines.push(
     `<bpmn:definitions ${nsAttrs} ` +
-    `id="${escapeHtml(definitions.id)}" ` +
+    `id="${escAttr(definitions.id)}" ` +
     `targetNamespace="${TARGET_NAMESPACE}" ` +
     `exporter="${EXPORTER}" exporterVersion="${EXPORTER_VERSION}">`
   );
@@ -73,17 +73,17 @@ export function serializeBpmn(definitions) {
 
 function serializeRootElement(element, lines, depth) {
   const ind = INDENT.repeat(depth);
-  const name = element.name ? ` name="${escapeHtml(element.name)}"` : '';
-  lines.push(`${ind}<bpmn:${element.tag} id="${escapeHtml(element.id)}"${name} />`);
+  const name = element.name ? ` name="${escAttr(element.name)}"` : '';
+  lines.push(`${ind}<bpmn:${element.tag} id="${escAttr(element.id)}"${name} />`);
 }
 
 function serializeCategory(category, lines, depth) {
   const ind = INDENT.repeat(depth);
-  lines.push(`${ind}<bpmn:category id="${escapeHtml(category.id)}">`);
+  lines.push(`${ind}<bpmn:category id="${escAttr(category.id)}">`);
   for (const value of category.values) {
     lines.push(
-      `${ind}${INDENT}<bpmn:categoryValue id="${escapeHtml(value.id)}" ` +
-      `value="${escapeHtml(value.value || '')}" />`
+      `${ind}${INDENT}<bpmn:categoryValue id="${escAttr(value.id)}" ` +
+      `value="${escAttr(value.value || '')}" />`
     );
   }
   lines.push(`${ind}</bpmn:category>`);
@@ -92,33 +92,33 @@ function serializeCategory(category, lines, depth) {
 
 function serializeCollaboration(collab, definitions, lines, depth) {
   const ind = INDENT.repeat(depth);
-  lines.push(`${ind}<bpmn:collaboration id="${escapeHtml(collab.id)}">`);
+  lines.push(`${ind}<bpmn:collaboration id="${escAttr(collab.id)}">`);
   for (const p of collab.participants) {
     // Пул-чёрный-ящик не ссылается на процесс: `processRef` не пишем.
     const processRef = p.processRef
-      ? ` processRef="${escapeHtml(p.processRef)}"`
+      ? ` processRef="${escAttr(p.processRef)}"`
       : '';
     lines.push(
-      `${ind}${INDENT}<bpmn:participant id="${escapeHtml(p.id)}" ` +
-      `name="${escapeAttr(p.name || '')}"${processRef} />`
+      `${ind}${INDENT}<bpmn:participant id="${escAttr(p.id)}" ` +
+      `name="${escAttrMultiline(p.name || '')}"${processRef} />`
     );
   }
   for (const ta of collab.textAnnotations) {
-    lines.push(`${ind}${INDENT}<bpmn:textAnnotation id="${escapeHtml(ta.id)}">`);
-    lines.push(`${ind}${INDENT}${INDENT}<bpmn:text>${escapeHtml(ta.text)}</bpmn:text>`);
+    lines.push(`${ind}${INDENT}<bpmn:textAnnotation id="${escAttr(ta.id)}">`);
+    lines.push(`${ind}${INDENT}${INDENT}<bpmn:text>${escAttr(ta.text)}</bpmn:text>`);
     lines.push(`${ind}${INDENT}</bpmn:textAnnotation>`);
   }
   for (const a of collab.associations) {
     lines.push(
-      `${ind}${INDENT}<bpmn:association id="${escapeHtml(a.id)}" ` +
+      `${ind}${INDENT}<bpmn:association id="${escAttr(a.id)}" ` +
       `associationDirection="None" ` +
-      `sourceRef="${escapeHtml(a.sourceRef)}" targetRef="${escapeHtml(a.targetRef)}" />`
+      `sourceRef="${escAttr(a.sourceRef)}" targetRef="${escAttr(a.targetRef)}" />`
     );
   }
   for (const mf of collab.messageFlows) {
     lines.push(
-      `${ind}${INDENT}<bpmn:messageFlow id="${escapeHtml(mf.id)}" ` +
-      `sourceRef="${escapeHtml(mf.sourceRef)}" targetRef="${escapeHtml(mf.targetRef)}" />`
+      `${ind}${INDENT}<bpmn:messageFlow id="${escAttr(mf.id)}" ` +
+      `sourceRef="${escAttr(mf.sourceRef)}" targetRef="${escAttr(mf.targetRef)}" />`
     );
   }
   lines.push(`${ind}</bpmn:collaboration>`);
@@ -127,7 +127,7 @@ function serializeCollaboration(collab, definitions, lines, depth) {
 function serializeProcess(process, definitions, lines, depth) {
   const ind = INDENT.repeat(depth);
   lines.push(
-    `${ind}<bpmn:process id="${escapeHtml(process.id)}" ` +
+    `${ind}<bpmn:process id="${escAttr(process.id)}" ` +
     `isExecutable="${process.isExecutable}">`
   );
 
@@ -158,34 +158,34 @@ function serializeProcess(process, definitions, lines, depth) {
 
   for (const ref of process.dataObjectRefs) {
     lines.push(
-      `${ind}${INDENT}<bpmn:dataObjectReference id="${escapeHtml(ref.id)}" ` +
-      `name="${escapeHtml(ref.name || '')}" dataObjectRef="${escapeHtml(ref.dataObjectRef)}" />`
+      `${ind}${INDENT}<bpmn:dataObjectReference id="${escAttr(ref.id)}" ` +
+      `name="${escAttr(ref.name || '')}" dataObjectRef="${escAttr(ref.dataObjectRef)}" />`
     );
   }
   for (const obj of process.dataObjects) {
-    const name = obj.name ? ` name="${escapeHtml(obj.name)}"` : '';
-    lines.push(`${ind}${INDENT}<bpmn:dataObject id="${escapeHtml(obj.id)}"${name} />`);
+    const name = obj.name ? ` name="${escAttr(obj.name)}"` : '';
+    lines.push(`${ind}${INDENT}<bpmn:dataObject id="${escAttr(obj.id)}"${name} />`);
   }
   for (const ref of process.dataStores) {
     lines.push(
-      `${ind}${INDENT}<bpmn:dataStoreReference id="${escapeHtml(ref.id)}" ` +
-      `name="${escapeHtml(ref.name || '')}" />`
+      `${ind}${INDENT}<bpmn:dataStoreReference id="${escAttr(ref.id)}" ` +
+      `name="${escAttr(ref.name || '')}" />`
     );
   }
 
   for (const group of process.groups || []) {
     lines.push(
-      `${ind}${INDENT}<bpmn:group id="${escapeHtml(group.id)}" ` +
-      `categoryValueRef="${escapeHtml(group.categoryValueId)}" />`
+      `${ind}${INDENT}<bpmn:group id="${escAttr(group.id)}" ` +
+      `categoryValueRef="${escAttr(group.categoryValueId)}" />`
     );
   }
 
   for (const assoc of process.associations || []) {
     lines.push(
-      `${ind}${INDENT}<bpmn:association id="${escapeHtml(assoc.id)}" ` +
-      `associationDirection="${escapeHtml(assoc.direction || 'None')}" ` +
-      `sourceRef="${escapeHtml(assoc.sourceRef)}" ` +
-      `targetRef="${escapeHtml(assoc.targetRef)}" />`
+      `${ind}${INDENT}<bpmn:association id="${escAttr(assoc.id)}" ` +
+      `associationDirection="${escAttr(assoc.direction || 'None')}" ` +
+      `sourceRef="${escAttr(assoc.sourceRef)}" ` +
+      `targetRef="${escAttr(assoc.targetRef)}" />`
     );
   }
 
@@ -198,7 +198,7 @@ function serializeProcess(process, definitions, lines, depth) {
 
 function serializeLaneSet(process, lines, depth) {
   const ind = INDENT.repeat(depth);
-  lines.push(`${ind}<bpmn:laneSet id="${escapeHtml(process.laneSetId)}">`);
+  lines.push(`${ind}<bpmn:laneSet id="${escAttr(process.laneSetId)}">`);
   const roots = process.laneRoots.length ? process.laneRoots : process.lanes;
   for (const lane of roots) {
     serializeLane(lane, lines, depth + 1);
@@ -210,12 +210,12 @@ function serializeLaneSet(process, lines, depth) {
 // у листьев (там, где раскладка ставит полосы), у группы — только дети.
 function serializeLane(lane, lines, depth) {
   const ind = INDENT.repeat(depth);
-  lines.push(`${ind}<bpmn:lane id="${escapeHtml(lane.id)}" name="${escapeHtml(lane.name || '')}">`);
+  lines.push(`${ind}<bpmn:lane id="${escAttr(lane.id)}" name="${escAttr(lane.name || '')}">`);
   for (const ref of lane.flowNodeRefs) {
-    lines.push(`${ind}${INDENT}<bpmn:flowNodeRef>${escapeHtml(ref)}</bpmn:flowNodeRef>`);
+    lines.push(`${ind}${INDENT}<bpmn:flowNodeRef>${escAttr(ref)}</bpmn:flowNodeRef>`);
   }
   if (lane.children && lane.children.length) {
-    lines.push(`${ind}${INDENT}<bpmn:childLaneSet id="${escapeHtml(lane.id)}_childLaneSet">`);
+    lines.push(`${ind}${INDENT}<bpmn:childLaneSet id="${escAttr(lane.id)}_childLaneSet">`);
     for (const child of lane.children) {
       serializeLane(child, lines, depth + 2);
     }
@@ -240,21 +240,21 @@ function serializeFlowNode(node, lines, depth, groupRefs) {
   const ind = INDENT.repeat(depth);
   const tag = `bpmn:${node.tag}`;
 
-  const attrs = [`id="${escapeHtml(node.id)}"`];
-  if (node.name) attrs.push(`name="${escapeHtml(node.name)}"`);
+  const attrs = [`id="${escAttr(node.id)}"`];
+  if (node.name) attrs.push(`name="${escAttr(node.name)}"`);
   if (node.tag === 'boundaryEvent' && node.attachedToRef) {
-    attrs.push(`attachedToRef="${escapeHtml(node.attachedToRef)}"`);
+    attrs.push(`attachedToRef="${escAttr(node.attachedToRef)}"`);
   }
   if (node.cancelActivity === false) attrs.push('cancelActivity="false"');
-  if (node.defaultFlowId) attrs.push(`default="${escapeHtml(node.defaultFlowId)}"`);
-  if (node.calledElement) attrs.push(`calledElement="${escapeHtml(node.calledElement)}"`);
+  if (node.defaultFlowId) attrs.push(`default="${escAttr(node.defaultFlowId)}"`);
+  if (node.calledElement) attrs.push(`calledElement="${escAttr(node.calledElement)}"`);
   if (node.isForCompensation) attrs.push('isForCompensation="true"');
   if (node.isInterrupting === false) attrs.push('isInterrupting="false"');
   if (node.triggeredByEvent) attrs.push('triggeredByEvent="true"');
-  if (node.method) attrs.push(`method="${escapeHtml(node.method)}"`);
-  if (node.ordering) attrs.push(`ordering="${escapeHtml(node.ordering)}"`);
+  if (node.method) attrs.push(`method="${escAttr(node.method)}"`);
+  if (node.ordering) attrs.push(`ordering="${escAttr(node.ordering)}"`);
   if (node.eventGatewayType) {
-    attrs.push(`eventGatewayType="${escapeHtml(node.eventGatewayType)}"`);
+    attrs.push(`eventGatewayType="${escAttr(node.eventGatewayType)}"`);
   }
   // `parallelMultiple` есть только у ловящих событий (CatchEvent).
   if (node.parallelMultiple && isCatchEventTag(node.tag)) {
@@ -286,11 +286,11 @@ function serializeFlowNode(node, lines, depth, groupRefs) {
 
   lines.push(`${ind}<${tag} ${attrs.join(' ')}>`);
 
-  for (const id of node.incoming) lines.push(`${ind}${INDENT}<bpmn:incoming>${escapeHtml(id)}</bpmn:incoming>`);
-  for (const id of node.outgoing) lines.push(`${ind}${INDENT}<bpmn:outgoing>${escapeHtml(id)}</bpmn:outgoing>`);
+  for (const id of node.incoming) lines.push(`${ind}${INDENT}<bpmn:incoming>${escAttr(id)}</bpmn:incoming>`);
+  for (const id of node.outgoing) lines.push(`${ind}${INDENT}<bpmn:outgoing>${escAttr(id)}</bpmn:outgoing>`);
 
   for (const id of groupRefList) {
-    lines.push(`${ind}${INDENT}<bpmn:categoryValueRef>${escapeHtml(id)}</bpmn:categoryValueRef>`);
+    lines.push(`${ind}${INDENT}<bpmn:categoryValueRef>${escAttr(id)}</bpmn:categoryValueRef>`);
   }
 
   if (eventDefs.length) {
@@ -311,13 +311,13 @@ function serializeFlowNode(node, lines, depth, groupRefs) {
 
   if (hasAssocs) {
     for (const a of inputAssocs) {
-      lines.push(`${ind}${INDENT}<bpmn:dataInputAssociation id="${escapeHtml(a.id)}">`);
-      lines.push(`${ind}${INDENT}${INDENT}<bpmn:sourceRef>${escapeHtml(a.sourceRef)}</bpmn:sourceRef>`);
+      lines.push(`${ind}${INDENT}<bpmn:dataInputAssociation id="${escAttr(a.id)}">`);
+      lines.push(`${ind}${INDENT}${INDENT}<bpmn:sourceRef>${escAttr(a.sourceRef)}</bpmn:sourceRef>`);
       lines.push(`${ind}${INDENT}</bpmn:dataInputAssociation>`);
     }
     for (const a of outputAssocs) {
-      lines.push(`${ind}${INDENT}<bpmn:dataOutputAssociation id="${escapeHtml(a.id)}">`);
-      lines.push(`${ind}${INDENT}${INDENT}<bpmn:targetRef>${escapeHtml(a.targetRef)}</bpmn:targetRef>`);
+      lines.push(`${ind}${INDENT}<bpmn:dataOutputAssociation id="${escAttr(a.id)}">`);
+      lines.push(`${ind}${INDENT}${INDENT}<bpmn:targetRef>${escAttr(a.targetRef)}</bpmn:targetRef>`);
       lines.push(`${ind}${INDENT}</bpmn:dataOutputAssociation>`);
     }
   }
@@ -345,7 +345,7 @@ function loopCharacteristicsLines(loop, ind) {
   if (loop.kind === 'standardLoop') {
     const attrs = [];
     if (loop.testBefore === true) attrs.push('testBefore="true"');
-    if (loop.maximum) attrs.push(`loopMaximum="${escapeHtml(loop.maximum)}"`);
+    if (loop.maximum) attrs.push(`loopMaximum="${escAttr(loop.maximum)}"`);
     const attrsText = attrs.length ? ' ' + attrs.join(' ') : '';
     return [`${ind}<bpmn:standardLoopCharacteristics${attrsText} />`];
   }
@@ -372,7 +372,7 @@ function loopCharacteristicsLines(loop, ind) {
   const out = [`${ind}<bpmn:multiInstanceLoopCharacteristics${attrsText}>`];
   for (const [tag, value] of children) {
     out.push(`${ind}${INDENT}<bpmn:${tag} xsi:type="bpmn:tFormalExpression">` +
-      escapeHtml(value) + `</bpmn:${tag}>`);
+      escAttr(value) + `</bpmn:${tag}>`);
   }
   out.push(`${ind}</bpmn:multiInstanceLoopCharacteristics>`);
   return out;
@@ -388,18 +388,18 @@ function eventDefinitionLines(node, definition, ind) {
   const attrs = [];
   const children = [];
 
-  if (body.message)    attrs.push(`messageRef="${escapeHtml(body.message.id)}"`);
-  if (body.error)      attrs.push(`errorRef="${escapeHtml(body.error.id)}"`);
-  if (body.signal)     attrs.push(`signalRef="${escapeHtml(body.signal.id)}"`);
-  if (body.escalation) attrs.push(`escalationRef="${escapeHtml(body.escalation.id)}"`);
-  if (body.activityRef) attrs.push(`activityRef="${escapeHtml(body.activityRef)}"`);
+  if (body.message)    attrs.push(`messageRef="${escAttr(body.message.id)}"`);
+  if (body.error)      attrs.push(`errorRef="${escAttr(body.error.id)}"`);
+  if (body.signal)     attrs.push(`signalRef="${escAttr(body.signal.id)}"`);
+  if (body.escalation) attrs.push(`escalationRef="${escAttr(body.escalation.id)}"`);
+  if (body.activityRef) attrs.push(`activityRef="${escAttr(body.activityRef)}"`);
 
   // Ссылочное событие связывается по имени: пара «источник → цель» — это два
   // `<bpmn:linkEventDefinition name="…"/>` с одинаковым именем. `.связка`
   // главнее подписи; без неё имя берётся из `.имя`, как раньше.
   if (definition.definition === 'linkEventDefinition') {
     const linkName = body.linkName || node.name;
-    if (linkName) attrs.push(`name="${escapeHtml(linkName)}"`);
+    if (linkName) attrs.push(`name="${escAttr(linkName)}"`);
   }
 
   if (body.duration)  children.push(['timeDuration', body.duration]);
@@ -414,7 +414,7 @@ function eventDefinitionLines(node, definition, ind) {
   const out = [`${ind}<${tag}${attrsText}>`];
   for (const [childTag, value] of children) {
     out.push(`${ind}${INDENT}<bpmn:${childTag} xsi:type="bpmn:tFormalExpression">` +
-      escapeHtml(value) + `</bpmn:${childTag}>`);
+      escAttr(value) + `</bpmn:${childTag}>`);
   }
   out.push(`${ind}</${tag}>`);
   return out;
@@ -435,25 +435,25 @@ function ioSpecificationXml(node, inputAssocs, outputAssocs, ind) {
   inputAssocs.forEach((assoc, index) => {
     const id = `${node.id}_dataInput_${index + 1}`;
     inputs.push(id);
-    lines.push(`${level2}<bpmn:dataInput id="${escapeHtml(id)}" name="${escapeHtml(assoc.name || '')}" />`);
+    lines.push(`${level2}<bpmn:dataInput id="${escAttr(id)}" name="${escAttr(assoc.name || '')}" />`);
   });
   outputAssocs.forEach((assoc, index) => {
     const id = `${node.id}_dataOutput_${index + 1}`;
     outputs.push(id);
-    lines.push(`${level2}<bpmn:dataOutput id="${escapeHtml(id)}" name="${escapeHtml(assoc.name || '')}" />`);
+    lines.push(`${level2}<bpmn:dataOutput id="${escAttr(id)}" name="${escAttr(assoc.name || '')}" />`);
   });
 
   if (inputs.length) {
-    lines.push(`${level2}<bpmn:inputSet id="${escapeHtml(node.id)}_inputSet">`);
+    lines.push(`${level2}<bpmn:inputSet id="${escAttr(node.id)}_inputSet">`);
     for (const id of inputs) {
-      lines.push(`${level3}<bpmn:dataInputRefs>${escapeHtml(id)}</bpmn:dataInputRefs>`);
+      lines.push(`${level3}<bpmn:dataInputRefs>${escAttr(id)}</bpmn:dataInputRefs>`);
     }
     lines.push(`${level2}</bpmn:inputSet>`);
   }
   if (outputs.length) {
-    lines.push(`${level2}<bpmn:outputSet id="${escapeHtml(node.id)}_outputSet">`);
+    lines.push(`${level2}<bpmn:outputSet id="${escAttr(node.id)}_outputSet">`);
     for (const id of outputs) {
-      lines.push(`${level3}<bpmn:dataOutputRefs>${escapeHtml(id)}</bpmn:dataOutputRefs>`);
+      lines.push(`${level3}<bpmn:dataOutputRefs>${escAttr(id)}</bpmn:dataOutputRefs>`);
     }
     lines.push(`${level2}</bpmn:outputSet>`);
   }
@@ -465,11 +465,11 @@ function ioSpecificationXml(node, inputAssocs, outputAssocs, ind) {
 function serializeSequenceFlow(flow, lines, depth) {
   const ind = INDENT.repeat(depth);
   const attrs = [
-    `id="${escapeHtml(flow.id)}"`,
-    `sourceRef="${escapeHtml(flow.sourceRef)}"`,
-    `targetRef="${escapeHtml(flow.targetRef)}"`,
+    `id="${escAttr(flow.id)}"`,
+    `sourceRef="${escAttr(flow.sourceRef)}"`,
+    `targetRef="${escAttr(flow.targetRef)}"`,
   ];
-  if (flow.name) attrs.splice(1, 0, `name="${escapeHtml(flow.name)}"`);
+  if (flow.name) attrs.splice(1, 0, `name="${escAttr(flow.name)}"`);
 
   if (!flow.condition) {
     lines.push(`${ind}<bpmn:sequenceFlow ${attrs.join(' ')} />`);
@@ -478,7 +478,7 @@ function serializeSequenceFlow(flow, lines, depth) {
 
   lines.push(`${ind}<bpmn:sequenceFlow ${attrs.join(' ')}>`);
   lines.push(`${ind}${INDENT}<bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">` +
-    escapeHtml(flow.condition) + '</bpmn:conditionExpression>');
+    escAttr(flow.condition) + '</bpmn:conditionExpression>');
   lines.push(`${ind}</bpmn:sequenceFlow>`);
 }
 
@@ -490,7 +490,7 @@ function serializeDiagram(definitions, lines, depth) {
     : (definitions.processes[0] ? definitions.processes[0].id : '');
 
   lines.push(`${ind}<bpmndi:BPMNDiagram id="BPMNDiagram_1">`);
-  lines.push(`${ind}${INDENT}<bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="${escapeHtml(planeRef)}">`);
+  lines.push(`${ind}${INDENT}<bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="${escAttr(planeRef)}">`);
 
   if (definitions.collaboration) {
     for (const p of definitions.collaboration.participants) {
@@ -585,7 +585,7 @@ function serializeParticipantShape(p, lines, depth) {
   const width  = b.width  !== undefined ? b.width  : 600;
   const height = b.height !== undefined ? b.height : 250;
 
-  lines.push(`${ind}<bpmndi:BPMNShape id="${escapeHtml(p.id)}_di" bpmnElement="${escapeHtml(p.id)}" isHorizontal="true">`);
+  lines.push(`${ind}<bpmndi:BPMNShape id="${escAttr(p.id)}_di" bpmnElement="${escAttr(p.id)}" isHorizontal="true">`);
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${width}" height="${height}" />`);
   lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel />`);
   lines.push(`${ind}</bpmndi:BPMNShape>`);
@@ -598,7 +598,7 @@ function serializeLaneShape(lane, lines, depth) {
   const width  = b.width  !== undefined ? b.width  : 600;
   const height = b.height !== undefined ? b.height : 250;
 
-  lines.push(`${ind}<bpmndi:BPMNShape id="${escapeHtml(lane.id)}_di" bpmnElement="${escapeHtml(lane.id)}" isHorizontal="true">`);
+  lines.push(`${ind}<bpmndi:BPMNShape id="${escAttr(lane.id)}_di" bpmnElement="${escAttr(lane.id)}" isHorizontal="true">`);
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${width}" height="${height}" />`);
   lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel />`);
   lines.push(`${ind}</bpmndi:BPMNShape>`);
@@ -613,8 +613,8 @@ function serializeNodeShape(node, lines, depth) {
   const isMarkerVisible = node.tag === 'exclusiveGateway';
 
   const attrs = [
-    `id="${escapeHtml(node.id)}_di"`,
-    `bpmnElement="${escapeHtml(node.id)}"`,
+    `id="${escAttr(node.id)}_di"`,
+    `bpmnElement="${escAttr(node.id)}"`,
   ];
   if (isMarkerVisible) attrs.push(`isMarkerVisible="true"`);
   if (isSubProcessTag(node.tag)) attrs.push(`isExpanded="${node.isExpanded !== false}"`);
@@ -638,7 +638,7 @@ function serializeTextAnnotationShape(ta, lines, depth) {
   const width  = b.width  !== undefined ? b.width  : 100;
   const height = b.height !== undefined ? b.height : 30;
 
-  lines.push(`${ind}<bpmndi:BPMNShape id="${escapeHtml(ta.id)}_di" bpmnElement="${escapeHtml(ta.id)}">`);
+  lines.push(`${ind}<bpmndi:BPMNShape id="${escAttr(ta.id)}_di" bpmnElement="${escAttr(ta.id)}">`);
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${width}" height="${height}" />`);
   lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel />`);
   lines.push(`${ind}</bpmndi:BPMNShape>`);
@@ -649,7 +649,7 @@ function serializeGroupShape(group, lines, depth) {
   const ind = INDENT.repeat(depth);
   const b = group.bounds;
 
-  lines.push(`${ind}<bpmndi:BPMNShape id="${escapeHtml(group.id)}_di" bpmnElement="${escapeHtml(group.id)}">`);
+  lines.push(`${ind}<bpmndi:BPMNShape id="${escAttr(group.id)}_di" bpmnElement="${escAttr(group.id)}">`);
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" />`);
   if (group.labelPos) {
     lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel>`);
@@ -670,7 +670,7 @@ function serializeArtifactShape(ref, lines, depth) {
   const width  = b.width  !== undefined ? b.width  : size.width;
   const height = b.height !== undefined ? b.height : size.height;
 
-  lines.push(`${ind}<bpmndi:BPMNShape id="${escapeHtml(ref.id)}_di" bpmnElement="${escapeHtml(ref.id)}">`);
+  lines.push(`${ind}<bpmndi:BPMNShape id="${escAttr(ref.id)}_di" bpmnElement="${escAttr(ref.id)}">`);
   lines.push(`${ind}${INDENT}<dc:Bounds x="${b.x}" y="${b.y}" width="${width}" height="${height}" />`);
   if (ref.labelPos) {
     lines.push(`${ind}${INDENT}<bpmndi:BPMNLabel>`);
@@ -686,7 +686,7 @@ function serializeEdge(id, waypoints, lines, depth, withLabel, labelPos) {
   const ind = INDENT.repeat(depth);
   const wps = waypoints || [[0, 0], [0, 0]];
 
-  lines.push(`${ind}<bpmndi:BPMNEdge id="${escapeHtml(id)}_di" bpmnElement="${escapeHtml(id)}">`);
+  lines.push(`${ind}<bpmndi:BPMNEdge id="${escAttr(id)}_di" bpmnElement="${escAttr(id)}">`);
   for (const [x, y] of wps) {
     lines.push(`${ind}${INDENT}<di:waypoint x="${x}" y="${y}" />`);
   }

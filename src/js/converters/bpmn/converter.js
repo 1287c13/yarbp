@@ -1,23 +1,12 @@
 import { nodeTypes } from '../../core/YarbpParser.js';
 import { buildModel } from '../shared/bpmnModel/buildModel.js';
+import { lineAt } from '../shared/bpmnModel/utils.js';
 import { serializeBpmn } from './serializeBpmn.js';
-import { recalculateDi, getLayoutStats, resetLayoutStats, clearLayoutCache } from './BpmnDiGenerator.js';
+import { recalculateDi } from './BpmnDiGenerator.js';
 import {
   readLayoutDirective, DEFAULT_LAYOUT_ALGORITHM, LAYOUT_ALGORITHM_VALUES,
   readEndEventsDirective,
 } from './layout/index.js';
-
-export { getLayoutStats, resetLayoutStats, clearLayoutCache };
-
-/** Номер строки (1-based) по смещению в исходнике — как в предупреждениях buildModel. */
-function lineAt(source, offset) {
-  if (!source || !Number.isFinite(offset)) return 0;
-  let line = 1;
-  for (let i = 0; i < offset && i < source.length; i++) {
-    if (source[i] === '\n') line++;
-  }
-  return line;
-}
 
 export class YarbpBPMNConverter {
   constructor(ast, options = {}) {

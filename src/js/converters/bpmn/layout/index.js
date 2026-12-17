@@ -40,7 +40,7 @@ export {
 // достраивает общий конвейер `layout/pipeline/` (раскладка ЯРБП).
 // `pipeline: false` — модуль отдаёт геометрию схемы целиком (порт 2.0:
 // подписи, артефакты, message flow, пулы), конвейер его вывод не трогает.
-export const LAYOUT_MODULES = Object.freeze([
+const LAYOUT_MODULES = Object.freeze([
   {
     id: 'yarbp',
     title: LAYOUT_ALGORITHM_TITLES['yarbp'],

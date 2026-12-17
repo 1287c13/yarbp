@@ -1,4 +1,4 @@
-import { YarbpBasicRenderer, paneButton, DOWNLOAD_ICON } from '../shared/renderer.js';
+import { YarbpBasicRenderer, paneButton, DOWNLOAD_ICON, saveFile } from '../shared/renderer.js';
 import { YarbpBPMNConverter } from './converter.js';
 import { XMLHighlighter } from '../shared/XMLHighlighter.js';
 import { Ticker } from '../../utils/Ticker.js';
@@ -40,7 +40,7 @@ export class BPMNRenderer extends YarbpBasicRenderer {
       return;
     }
 
-    // Тема и раскладка тоже просят перерисовку, но документ при этом не менялся: токены — тот же массив, значит…
+    // Тема и раскладка тоже просят перерисовку, но документ при этом не менялся: токены — тот же массив, значит, и XML прежний — пересобирать схему незачем.
     if (this.lexer && this.lastTokens === this.lexer.tokens) return;
 
     this.markStale(true);
@@ -287,25 +287,13 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     if (this.viewMode && this.diagram) {
       try {
         const svg = await this.diagram.saveSVG();
-        this.saveFile(svg, 'diagram.svg', 'image/svg+xml');
+        saveFile(svg, 'diagram.svg', 'image/svg+xml');
         return;
       } catch (error) {
         // схемы нет — ниже отдадим XML
       }
     }
-    this.saveFile(this.lastXML, 'diagram.bpmn', 'application/xml');
-  }
-
-  saveFile(text, fileName, type) {
-    const blob = new Blob([text], { type });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    saveFile(this.lastXML, 'diagram.bpmn', 'application/xml');
   }
 
   destroy() {
@@ -339,13 +327,6 @@ export class BPMNRenderer extends YarbpBasicRenderer {
     if (this.statusBox) {
       this.statusBox.remove();
       this.statusBox = null;
-    }
-
-    const host = this.renderTextarea ? this.renderTextarea.closest('#render-pane') : null;
-    if (host) {
-      // Пустая полоса сворачивается сама (`:empty` в editor.css), поэтому сам
-      // контейнер не удаляем: он принадлежит разметке панели.
-      host.querySelectorAll('.bpmn-status').forEach(element => element.remove());
     }
 
     if (this.renderTextarea) {

@@ -1,9 +1,18 @@
 import { nodeTypes } from '../../../core/YarbpParser.js';
-import { escapeHtml, findChildrenByKeyValue, IdGenerator } from '../../../utils/utils.js';
+import { findChildrenByKeyValue, IdGenerator } from '../../../utils/utils.js';
 
 
-export { escapeHtml };
-
+// Номер строки (1-based) по смещению в исходнике: общий для сборки модели и
+// предупреждений конвертера.
+export function lineAt(source, offset) {
+  if (!source || !Number.isFinite(offset)) return 0;
+  let line = 1;
+  const limit = Math.min(offset, source.length);
+  for (let index = 0; index < limit; index++) {
+    if (source[index] === '\n') line++;
+  }
+  return line;
+}
 
 export function childValue(node, key) {
   const found = findChildrenByKeyValue(node, 'key', key)

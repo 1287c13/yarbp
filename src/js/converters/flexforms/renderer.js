@@ -1,4 +1,4 @@
-import { YarbpBasicRenderer, paneButton } from '../shared/renderer.js';
+import { YarbpBasicRenderer, paneButton, saveFile } from '../shared/renderer.js';
 import { YarbpFlexFormsConverter } from './converter.js';
 import {
   buildFormConfig,
@@ -173,7 +173,7 @@ export class FlexFormsRenderer extends YarbpBasicRenderer {
       return;
     }
 
-    this.saveFile(buildFormConfig(IR), formFileName(IR, 'json'), 'application/json;charset=utf-8');
+    saveFile(buildFormConfig(IR), formFileName(IR, 'json'), 'application/json;charset=utf-8');
 
     // Файл уже скачан: замечания не блокируют выгрузку, а говорят, что расширение 1С применит конфиг «как есть» (например,…
     const warnings = formConfigWarnings(IR);
@@ -189,24 +189,12 @@ export class FlexFormsRenderer extends YarbpBasicRenderer {
       return;
     }
 
-    this.saveFile(buildFormPage(IR, { standalone: true }), formFileName(IR, 'html'), 'text/html;charset=utf-8');
+    saveFile(buildFormPage(IR, { standalone: true }), formFileName(IR, 'html'), 'text/html;charset=utf-8');
   }
 
   // Python-мок сервера: один stdlib-модуль с хуком, отправкой и health.
   downloadMockServer() {
-    this.saveFile(FLEX_FORMS_MOCK_SERVER, 'flexforms_mock_server.py', 'text/x-python;charset=utf-8');
-  }
-
-  saveFile(text, fileName, mimeType) {
-    const blob = new Blob([text], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    saveFile(FLEX_FORMS_MOCK_SERVER, 'flexforms_mock_server.py', 'text/x-python;charset=utf-8');
   }
 
   // Отказ выгрузки показываем в панели, а не тостом: тост макета занят сообщениями самой формы (хук, отправка), а…

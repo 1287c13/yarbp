@@ -29,7 +29,6 @@ export const LAYOUT = Object.freeze({
   gatewayGap:          25.0,
 
   boundaryRightShift:  12.5,
-  boundaryBottomOffset: 18,
   boundarySize:        36,
 
   poolStackGap:        50.0,

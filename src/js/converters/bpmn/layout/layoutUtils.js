@@ -184,8 +184,7 @@ export function splitPoolName(name, availableHeight) {
  * Две строки — максимум, который читается в полосе 30 px (2 × 19 = 38 px, чуть
  * больше полосы). Поэтому высота = ширина самой длинной строки.
  */
-export const POOL_LABEL_LINE = 19;   // строка имени пула в bpmn-js (замер)
-export const POOL_LABEL_PAD = 6;
+const POOL_LABEL_PAD = 6;
 
 export function poolNameHeight(lines, minHeight) {
   if (!lines.length) return minHeight;
@@ -446,28 +445,6 @@ function routeAssoc(exit, exitSide, anchor, anchorSide) {
 
 
 /**
- * Трасса message flow между пулами.
- *
- * Связь объявлена на задаче, а пул-приёмник выставлен под её колонку
- * (`alignMessageFlowTargets` в `layout/pipeline/stages.js`), поэтому линия идёт **строго
- * вниз** (или вверх) по центру колонки источника. Если концы не совпали по X
- * (несколько связей, ручная геометрия), остаётся прежняя ортогональная трасса.
- */
-export function messageFlowWaypoints(source, target) {
-  const s = boundsOf(source);
-  const t = boundsOf(target);
-  const sx = s.x + s.width / 2;
-  const tx = t.x + t.width / 2;
-
-  if (Math.abs(sx - tx) < 0.5) {
-    if (t.y >= s.y + s.height) return [[sx, s.y + s.height], [sx, t.y]];
-    if (t.y + t.height <= s.y) return [[sx, s.y], [sx, t.y + t.height]];
-  }
-  return simpleWaypoints(source, target);
-}
-
-
-/**
  * Прямая вертикаль «артефакт ↔ фигура», если артефакт стоит над/под её гранью.
  *
  * Артефакт уводят с осевой линии, когда по центру грани идёт поток
@@ -509,8 +486,8 @@ function isArtifact(node) {
  * получал вход справа. Теперь подпись уводится на противоположную сторону
  * (`placeArtifactLabel` в `layout/pipeline/stages.js`), а вход остаётся естественным.
  *
- * `simpleWaypoints` для этой пары не годится: он входит в ближайшую сторону и
- * не знает про подпись, а `routeAssoc` строит ортогональный обход.
+ * Прямая через ближайшую сторону здесь не годится: она не знает про подпись,
+ * а `routeAssoc` строит ортогональный обход.
  */
 export function assocWaypoints(source, target) {
   const s = boundsOf(source);
@@ -966,26 +943,4 @@ export function boundsOf(node) {
     width:  b.width  !== undefined ? b.width  : size.width,
     height: b.height !== undefined ? b.height : size.height,
   };
-}
-
-// Простая ортогональная трасса между двумя прямоугольниками: выходит из ближайшей стороны источника, входит в…
-export function simpleWaypoints(source, target) {
-  const s = boundsOf(source);
-  const t = boundsOf(target);
-
-  const sx = s.x + s.width / 2;
-  const sy = s.y + s.height / 2;
-  const tx = t.x + t.width / 2;
-  const ty = t.y + t.height / 2;
-
-  const dx = tx - sx;
-  const dy = ty - sy;
-
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    if (dx >= 0) return [[s.x + s.width, sy], [t.x, ty]];
-    return [[s.x, sy], [t.x + t.width, ty]];
-  } else {
-    if (dy >= 0) return [[sx, s.y + s.height], [tx, t.y]];
-    return [[sx, s.y], [tx, t.y + t.height]];
-  }
 }

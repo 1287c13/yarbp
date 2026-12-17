@@ -62,6 +62,19 @@ export const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fi
   'stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>';
 
+/** Скачать текст как файл — общая выгрузка всех рендереров. */
+export function saveFile(text, fileName, mimeType) {
+  const blob = new Blob([text], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export class YarbpBasicRenderer {
   constructor(lexer, parser, renderTextarea, renderHighlightDiv, syncRenderScroll) {
     this.lexer = lexer;

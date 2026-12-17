@@ -14,21 +14,6 @@ import { collectAllNodes, LABELED_EVENT_TAGS } from './layout/layoutUtils.js';
 // переезжал на `лево`, оставляя зарезервированную снизу полосу.
 const LAYOUT_CACHE_LIMIT = 8;
 const layoutCache = new Map();
-const layoutStats = { runs: 0, hits: 0 };
-
-export function getLayoutStats() {
-  return { runs: layoutStats.runs, hits: layoutStats.hits };
-}
-
-export function resetLayoutStats() {
-  layoutStats.runs = 0;
-  layoutStats.hits = 0;
-}
-
-/** Сбросить кэш раскладки: тесты сравнивают свежий расчёт с повторным. */
-export function clearLayoutCache() {
-  layoutCache.clear();
-}
 
 /**
  * Ключ артефакта: сторона, `.внутри-дорожки` и подпись — входы геометрии.
@@ -45,6 +30,45 @@ function artifactKey(ref) {
     ref.insideLane === false ? 'out' : 'in',
     ref.name || '',
   ].join('>');
+}
+
+const copyPoint = (point) => (point ? { ...point } : null);
+const copyWaypoints = (points) => (points ? points.map(([x, y]) => [x, y]) : null);
+
+// Поля коридоров message flow: раскладка пишет их в узел, общий конвейер
+// читает, поэтому снимок кэша и возврат перечисляют один и тот же список.
+const CORRIDOR_FIELDS = [
+  'messageCorridorX',
+  'messageCorridorSide',
+  'messageCorridorWidth',
+  'messageCorridorMode',
+  'messageTargetCorridorX',
+  'messageTargetCorridorSide',
+  'messageTargetCorridorWidth',
+  'messageTargetCorridorMode',
+];
+
+/** Снимок полей коридора узла. */
+function corridorSnapshot(node) {
+  const snapshot = {};
+  for (const field of CORRIDOR_FIELDS) snapshot[field] = node[field];
+  snapshot.messageTargetCorridorXByFlow = node.messageTargetCorridorXByFlow
+    ? { ...node.messageTargetCorridorXByFlow }
+    : null;
+  return snapshot;
+}
+
+/** Возврат полей коридора из снимка в узел: конвейер читает их как после раскладки. */
+function restoreCorridors(node, snapshot) {
+  for (const field of CORRIDOR_FIELDS) {
+    if (snapshot[field] !== undefined) node[field] = snapshot[field];
+    else delete node[field];
+  }
+  if (snapshot.messageTargetCorridorXByFlow) {
+    node.messageTargetCorridorXByFlow = { ...snapshot.messageTargetCorridorXByFlow };
+  } else {
+    delete node.messageTargetCorridorXByFlow;
+  }
 }
 
 function structuralKey(model, algorithm, alignEndEvents = true) {
@@ -141,9 +165,6 @@ function structuralKey(model, algorithm, alignEndEvents = true) {
 }
 
 function snapshotGeometry(model) {
-  const copyPoint = (point) => (point ? { ...point } : null);
-  const copyWaypoints = (points) => (points ? points.map(([x, y]) => [x, y]) : null);
-
   const processes = [];
   for (const process of model.processes) {
     const allNodes = collectAllNodes(process.flowNodes);
@@ -161,17 +182,7 @@ function snapshotGeometry(model) {
       // кэш теряет оси связи: пул-приёмник не сдвигается под вертикаль, а
       // маршрут падает в старую форму — геометрия стрелок меняется от кнопки
       // «Обновить» (КАСКО 15/19, кейсы 7/8/9).
-      messageCorridorX: node.messageCorridorX,
-      messageCorridorSide: node.messageCorridorSide || null,
-      messageCorridorWidth: node.messageCorridorWidth,
-      messageCorridorMode: node.messageCorridorMode || null,
-      messageTargetCorridorX: node.messageTargetCorridorX,
-      messageTargetCorridorSide: node.messageTargetCorridorSide || null,
-      messageTargetCorridorWidth: node.messageTargetCorridorWidth,
-      messageTargetCorridorMode: node.messageTargetCorridorMode || null,
-      messageTargetCorridorXByFlow: node.messageTargetCorridorXByFlow
-        ? { ...node.messageTargetCorridorXByFlow }
-        : null,
+      ...corridorSnapshot(node),
       dataAssocs: [
         ...(node.dataInputAssocs || []).map(assoc => ({
           id: assoc.id,
@@ -255,20 +266,102 @@ function snapshotGeometry(model) {
   return { processes, collaboration };
 }
 
+/**
+ * Есть ли в снимке запись под каждый узел, поток, артефакт и связь модели.
+ *
+ * Проверка идёт до записи: при несовпадении `applyGeometry` не трогает модель
+ * вовсе, иначе пришлось бы спасать её следующей полной перекладкой.
+ */
+function snapshotCovers(model, snapshot) {
+  const processById = new Map(snapshot.processes.map(item => [item.id, item]));
+
+  for (const process of model.processes) {
+    const saved = processById.get(process.id);
+    if (!saved) return false;
+
+    const laneIds = new Set(saved.lanes.map(item => item.id));
+    for (const lane of process.lanes) {
+      if (!laneIds.has(lane.id)) return false;
+    }
+
+    const nodeById = new Map(saved.nodes.map(item => [item.id, item]));
+    const allNodes = collectAllNodes(process.flowNodes);
+    for (const node of allNodes) {
+      const nodeSnapshot = nodeById.get(node.id);
+      if (!nodeSnapshot) return false;
+      const assocIds = new Set(nodeSnapshot.dataAssocs.map(item => item.id));
+      for (const assoc of [...node.dataInputAssocs || [], ...node.dataOutputAssocs || []]) {
+        if (!assocIds.has(assoc.id)) return false;
+      }
+    }
+
+    const flowIds = new Set(saved.flows.map(item => item.id));
+    for (const flow of process.sequenceFlows) {
+      if (!flowIds.has(flow.id)) return false;
+    }
+    for (const node of allNodes) {
+      for (const flow of node.sequenceFlows || []) {
+        if (!flowIds.has(flow.id)) return false;
+      }
+    }
+
+    const artifactIds = new Set(saved.artifacts.map(item => item.id));
+    for (const ref of [...process.dataObjectRefs, ...process.dataStores]) {
+      if (!artifactIds.has(ref.id)) return false;
+    }
+
+    const groupIds = new Set(saved.groups.map(item => item.id));
+    for (const group of process.groups || []) {
+      if (!groupIds.has(group.id)) return false;
+    }
+
+    const assocIds = new Set(saved.associations.map(item => item.id));
+    for (const assoc of process.associations || []) {
+      if (!assocIds.has(assoc.id)) return false;
+    }
+  }
+
+  if (model.collaboration) {
+    const saved = snapshot.collaboration;
+    if (!saved) return false;
+    const collab = model.collaboration;
+
+    const participantIds = new Set(saved.participants.map(item => item.id));
+    for (const participant of collab.participants) {
+      if (!participantIds.has(participant.id)) return false;
+    }
+
+    const annotationIds = new Set(saved.textAnnotations.map(item => item.id));
+    for (const annotation of collab.textAnnotations) {
+      if (!annotationIds.has(annotation.id)) return false;
+    }
+
+    const assocIds = new Set(saved.associations.map(item => item.id));
+    for (const assoc of collab.associations || []) {
+      if (!assocIds.has(assoc.id)) return false;
+    }
+
+    const messageIds = new Set(saved.messageFlows.map(item => item.id));
+    for (const flow of collab.messageFlows || []) {
+      if (!messageIds.has(flow.id)) return false;
+    }
+  }
+
+  return true;
+}
+
 function applyGeometry(model, snapshot) {
+  if (!snapshotCovers(model, snapshot)) return false;
+
   const byProcessId = new Map(snapshot.processes.map(item => [item.id, item]));
 
   for (const process of model.processes) {
     const saved = byProcessId.get(process.id);
-    if (!saved) return false;
-
-    process.bounds = saved.bounds ? { ...saved.bounds } : null;
+    process.bounds = copyPoint(saved.bounds);
 
     const laneById = new Map(saved.lanes.map(item => [item.id, item]));
     for (const lane of process.lanes) {
-      const laneSnapshot = laneById.get(lane.id);
-      if (!laneSnapshot) return false;
-      lane.bounds = laneSnapshot.bounds ? { ...laneSnapshot.bounds } : null;
+      lane.bounds = copyPoint(laneById.get(lane.id).bounds);
     }
 
     const nodeById = new Map(saved.nodes.map(item => [item.id, item]));
@@ -276,101 +369,61 @@ function applyGeometry(model, snapshot) {
 
     for (const node of allNodes) {
       const nodeSnapshot = nodeById.get(node.id);
-      if (!nodeSnapshot) return false;
-      node.bounds = nodeSnapshot.bounds ? { ...nodeSnapshot.bounds } : null;
-      node.labelPos = nodeSnapshot.labelPos ? { ...nodeSnapshot.labelPos } : null;
+      node.bounds = copyPoint(nodeSnapshot.bounds);
+      node.labelPos = copyPoint(nodeSnapshot.labelPos);
       node.boundaryUp = nodeSnapshot.boundaryUp === true;
-
-      // Коридоры message flow возвращаются в модель: конвейер после
-      // восстановления из кэша читает их так же, как после раскладки.
-      const restoreCorridorX = (key, value) => {
-        if (value !== undefined) node[key] = value;
-        else delete node[key];
-      };
-      restoreCorridorX('messageCorridorX', nodeSnapshot.messageCorridorX);
-      restoreCorridorX('messageCorridorWidth', nodeSnapshot.messageCorridorWidth);
-      node.messageCorridorSide = nodeSnapshot.messageCorridorSide;
-      if (nodeSnapshot.messageCorridorMode) node.messageCorridorMode = nodeSnapshot.messageCorridorMode;
-      else delete node.messageCorridorMode;
-      restoreCorridorX('messageTargetCorridorX', nodeSnapshot.messageTargetCorridorX);
-      restoreCorridorX('messageTargetCorridorWidth', nodeSnapshot.messageTargetCorridorWidth);
-      node.messageTargetCorridorSide = nodeSnapshot.messageTargetCorridorSide;
-      if (nodeSnapshot.messageTargetCorridorMode) node.messageTargetCorridorMode = nodeSnapshot.messageTargetCorridorMode;
-      else delete node.messageTargetCorridorMode;
-      if (nodeSnapshot.messageTargetCorridorXByFlow) {
-        node.messageTargetCorridorXByFlow = { ...nodeSnapshot.messageTargetCorridorXByFlow };
-      } else {
-        delete node.messageTargetCorridorXByFlow;
-      }
+      restoreCorridors(node, nodeSnapshot);
 
       const assocById = new Map(nodeSnapshot.dataAssocs.map(item => [item.id, item]));
       for (const assoc of [...node.dataInputAssocs || [], ...node.dataOutputAssocs || []]) {
         const item = assocById.get(assoc.id);
-        if (!item) return false;
-        assoc.waypoints = item.waypoints
-          ? item.waypoints.map(([x, y]) => [x, y])
-          : null;
-        assoc.labelPos = item.labelPos ? { ...item.labelPos } : null;
+        assoc.waypoints = copyWaypoints(item.waypoints);
+        assoc.labelPos = copyPoint(item.labelPos);
       }
     }
 
     const flowById = new Map(saved.flows.map(item => [item.id, item]));
     const restoreFlow = (flow) => {
       const flowSnapshot = flowById.get(flow.id);
-      if (!flowSnapshot) return false;
-      flow.waypoints = flowSnapshot.waypoints
-        ? flowSnapshot.waypoints.map(([x, y]) => [x, y])
-        : null;
-      flow.labelPos = flowSnapshot.labelPos ? { ...flowSnapshot.labelPos } : null;
-      return true;
+      flow.waypoints = copyWaypoints(flowSnapshot.waypoints);
+      flow.labelPos = copyPoint(flowSnapshot.labelPos);
     };
 
-    for (const flow of process.sequenceFlows) {
-      if (!restoreFlow(flow)) return false;
-    }
+    for (const flow of process.sequenceFlows) restoreFlow(flow);
     for (const node of allNodes) {
-      for (const flow of node.sequenceFlows || []) {
-        if (!restoreFlow(flow)) return false;
-      }
+      for (const flow of node.sequenceFlows || []) restoreFlow(flow);
     }
 
     const artifactById = new Map(saved.artifacts.map(item => [item.id, item]));
     for (const ref of [...process.dataObjectRefs, ...process.dataStores]) {
       const item = artifactById.get(ref.id);
-      if (!item) return false;
-      ref.bounds = item.bounds ? { ...item.bounds } : null;
-      ref.labelPos = item.labelPos ? { ...item.labelPos } : null;
+      ref.bounds = copyPoint(item.bounds);
+      ref.labelPos = copyPoint(item.labelPos);
     }
 
     const groupById = new Map(saved.groups.map(item => [item.id, item]));
     for (const group of process.groups || []) {
       const item = groupById.get(group.id);
-      if (!item) return false;
-      group.bounds = item.bounds ? { ...item.bounds } : null;
-      group.labelPos = item.labelPos ? { ...item.labelPos } : null;
+      group.bounds = copyPoint(item.bounds);
+      group.labelPos = copyPoint(item.labelPos);
     }
 
     const assocById = new Map(saved.associations.map(item => [item.id, item]));
     for (const assoc of process.associations || []) {
       const item = assocById.get(assoc.id);
-      if (!item) return false;
-      assoc.waypoints = item.waypoints
-        ? item.waypoints.map(([x, y]) => [x, y])
-        : null;
-      assoc.labelPos = item.labelPos ? { ...item.labelPos } : null;
+      assoc.waypoints = copyWaypoints(item.waypoints);
+      assoc.labelPos = copyPoint(item.labelPos);
     }
   }
 
   if (model.collaboration) {
     const collab = model.collaboration;
     const saved = snapshot.collaboration;
-    if (!saved) return false;
 
     const participantById = new Map(saved.participants.map(item => [item.id, item]));
     for (const participant of collab.participants) {
       const item = participantById.get(participant.id);
-      if (!item) return false;
-      participant.bounds = item.bounds ? { ...item.bounds } : null;
+      participant.bounds = copyPoint(item.bounds);
       // Имя участника раскладка переносит по высоте пула
       // (`poolLines.join('\n')`): без возврата имени кэш теряет перенос строки.
       participant.name = item.name;
@@ -378,25 +431,19 @@ function applyGeometry(model, snapshot) {
 
     const annotationById = new Map(saved.textAnnotations.map(item => [item.id, item]));
     for (const annotation of collab.textAnnotations) {
-      const item = annotationById.get(annotation.id);
-      if (!item) return false;
-      annotation.bounds = item.bounds ? { ...item.bounds } : null;
+      annotation.bounds = copyPoint(annotationById.get(annotation.id).bounds);
     }
 
     const restoreCollabEdge = (savedItems, entities) => {
       const byId = new Map(savedItems.map(item => [item.id, item]));
       for (const entity of entities || []) {
         const item = byId.get(entity.id);
-        if (!item) return false;
-        entity.waypoints = item.waypoints
-          ? item.waypoints.map(([x, y]) => [x, y])
-          : null;
-        entity.labelPos = item.labelPos ? { ...item.labelPos } : null;
+        entity.waypoints = copyWaypoints(item.waypoints);
+        entity.labelPos = copyPoint(item.labelPos);
       }
-      return true;
     };
-    if (!restoreCollabEdge(saved.associations, collab.associations)) return false;
-    if (!restoreCollabEdge(saved.messageFlows, collab.messageFlows)) return false;
+    restoreCollabEdge(saved.associations, collab.associations);
+    restoreCollabEdge(saved.messageFlows, collab.messageFlows);
   }
 
   return true;
@@ -416,13 +463,10 @@ export function recalculateDi(model, options = {}) {
   const key = structuralKey(model, algorithm, alignEndEvents);
   const cached = layoutCache.get(key);
 
-  if (cached && applyGeometry(model, cached)) {
-    layoutStats.hits++;
-  } else {
+  if (!cached || !applyGeometry(model, cached)) {
     // Модуль раскладки выбирается директивой `! алгоритм-автораскладки`
     // (см. `layout/index.js`); без директивы — раскладка ЯРБП.
     generateLayout(model, algorithm, { alignEndEvents });
-    layoutStats.runs++;
     rememberLayout(key, model);
   }
 

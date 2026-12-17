@@ -9,7 +9,7 @@ import {
 } from './BpmnModel.js';
 import {
   IdGenerator, extractExplicitId, childValue, readBounds, readJoinBounds,
-  nodeName, nodeText,
+  nodeName, nodeText, lineAt,
 } from './utils.js';
 import {
   TASK_TAG_MAP, DEFAULT_TASK_TAG,
@@ -24,17 +24,6 @@ import {
   KNOWN_NODE_KEYS,
   isFlowNode, isArtifact,
 } from './definitions.js';
-
-function lineAt(source, offset) {
-  if (!source || !Number.isFinite(offset)) return 0;
-
-  let line = 1;
-  const limit = Math.min(offset, source.length);
-  for (let index = 0; index < limit; index++) {
-    if (source[index] === '\n') line++;
-  }
-  return line;
-}
 
 function warn(ctx, node, message) {
   const start = node && node.position ? node.position.start : undefined;
