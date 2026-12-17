@@ -689,7 +689,7 @@
       <bpmndi:BPMNShape id="WaitConclusion_di" bpmnElement="WaitConclusion">
         <dc:Bounds x="851.5" y="335" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="835.5" y="299" width="68" height="30" />
+          <dc:Bounds x="835.5" y="305" width="68" height="30" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Gateway_2_di" bpmnElement="Gateway_2">

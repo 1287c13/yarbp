@@ -456,15 +456,17 @@ check('стенд: поле ввода и меню подсказок созда
   // общим, только когда выбран BPMN. Директива `! алгоритм-автораскладки`
   // должна быть в меню — иначе о переключателе раскладки не узнать.
   const layoutDirectiveLabels = bpmnSuggest('! как бпмн\n! ');
-  check('BPMN: в директивах конвертера — «алгоритм-автораскладки»',
+  check('BPMN: в директивах конвертера — «алгоритм-автораскладки» и «не-сдвигать-события-конца»',
     layoutDirectiveLabels.includes('алгоритм-автораскладки') &&
+    layoutDirectiveLabels.includes('не-сдвигать-события-конца') &&
     layoutDirectiveLabels.includes('как') &&
     layoutDirectiveLabels.includes('импорт'),
     layoutDirectiveLabels.join(' | '));
 
   const layoutDocDirectiveLabels = bpmnSuggest('! как бпмн\n!');
-  check('BPMN: на строке «!» директива конвертера — с «!» в подписи',
-    layoutDocDirectiveLabels.includes('! алгоритм-автораскладки'),
+  check('BPMN: на строке «!» директивы конвертера — с «!» в подписи',
+    layoutDocDirectiveLabels.includes('! алгоритм-автораскладки') &&
+    layoutDocDirectiveLabels.includes('! не-сдвигать-события-конца'),
     layoutDocDirectiveLabels.join(' | '));
 
   const layoutAlgorithmLabels = bpmnSuggest(
@@ -496,7 +498,8 @@ check('стенд: поле ввода и меню подсказок созда
     .map(item => item.label);
   check('директивы конвертера не протекают в чужой конвертер',
     foreignLabels.includes('как') &&
-    !foreignLabels.includes('алгоритм-автораскладки'),
+    !foreignLabels.includes('алгоритм-автораскладки') &&
+    !foreignLabels.includes('не-сдвигать-события-конца'),
     foreignLabels.join(' | '));
 
   const roleLabels = bpmnSuggest([

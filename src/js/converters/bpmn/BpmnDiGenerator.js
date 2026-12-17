@@ -47,13 +47,17 @@ function artifactKey(ref) {
   ].join('>');
 }
 
-function structuralKey(model, algorithm) {
+function structuralKey(model, algorithm, alignEndEvents = true) {
   const parts = [];
 
   // Алгоритм раскладки входит в ключ: две схемы с одинаковой структурой, но
   // разными директивами `! алгоритм-автораскладки` дают разную геометрию, и
   // снимок одного алгоритма не должен применяться к другому.
   parts.push('a:' + (algorithm || DEFAULT_LAYOUT_ALGORITHM));
+  // Директива `! не-сдвигать-события-конца`: флаг меняет геометрию, поэтому
+  // он входит в ключ кэша — иначе снимок с выравниванием вернулся бы в
+  // раскладку без него.
+  parts.push('e:' + (alignEndEvents === false ? 'off' : 'on'));
 
   const collab = model.collaboration;
   parts.push(collab ? [
@@ -408,7 +412,8 @@ function rememberLayout(key, model) {
 
 export function recalculateDi(model, options = {}) {
   const algorithm = (options && options.algorithm) || DEFAULT_LAYOUT_ALGORITHM;
-  const key = structuralKey(model, algorithm);
+  const alignEndEvents = (options && options.alignEndEvents) !== false;
+  const key = structuralKey(model, algorithm, alignEndEvents);
   const cached = layoutCache.get(key);
 
   if (cached && applyGeometry(model, cached)) {
@@ -416,7 +421,7 @@ export function recalculateDi(model, options = {}) {
   } else {
     // Модуль раскладки выбирается директивой `! алгоритм-автораскладки`
     // (см. `layout/index.js`); без директивы — раскладка ЯРБП.
-    generateLayout(model, algorithm);
+    generateLayout(model, algorithm, { alignEndEvents });
     layoutStats.runs++;
     rememberLayout(key, model);
   }

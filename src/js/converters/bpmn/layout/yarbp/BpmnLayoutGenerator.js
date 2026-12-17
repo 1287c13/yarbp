@@ -73,6 +73,8 @@ export class BpmnLayoutGenerator {
     // опции раскладываются все процессы модели — прежнее поведение.
     this.processes = (options && options.processes) || model.processes;
 
+    this.alignEndEvents = (options && options.alignEndEvents) !== false;
+
     this.branchCounter = 1;
     this.numOfBrunches = 0;
 
@@ -396,8 +398,10 @@ export class BpmnLayoutGenerator {
 
     // D26: события конца снова на одной правой границе процесса (подтягивание
     // расставляет их лесенкой — каждый сразу за своей веткой).
-    this.alignEndEventRight(null, this.repr);
-    for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
+    if (this.alignEndEvents) {
+      this.alignEndEventRight(null, this.repr);
+      for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
+    }
 
     // D63: коридор сообщения — часть сетки (`channel`), отдельный пасс не нужен.
 
@@ -477,8 +481,10 @@ export class BpmnLayoutGenerator {
     // Конец процесса — к правому краю контента: `pullColumnsLeft` и прочие
     // пассы сжатия могут сдвинуть правый столбец отдельно от конца, поэтому
     // выравнивание повторяется ПОСЛЕ сжатия (до финальных трасс и подписей).
-    this.alignEndEventRight(null, this.repr);
-    for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
+    if (this.alignEndEvents) {
+      this.alignEndEventRight(null, this.repr);
+      for (const sp of this.subprocesses) this.alignEndEventRight(sp.id, sp.repr);
+    }
 
     // После сжатия подписи и boundary-события снова привязаны к фигурам:
     // compactDeadColumns/compactDeadRows двигают только фигуры, а labelPos —
@@ -2172,7 +2178,8 @@ export class BpmnLayoutGenerator {
     // событие снизу — над кружком (`eventLabelAbove`), и резерв уходит вверх.
     const labelReserve = this.eventLabelReserve(elem);
     const labelAbove = labelReserve > 0 && this.eventLabelAbove(elem);
-    const labelsAbove = labelAbove ? labelReserve : 0;
+    // Над кружком подпись стоит вплотную к нему (`eventLabelGapAbove`).
+    const labelsAbove = labelAbove ? this.eventLabelReserve(elem, true) : 0;
     const labelsBelow = labelAbove ? 0 : labelReserve;
 
     // Ширина задачи фиксированная, высота — по числу строк подписи: длинный
@@ -2267,10 +2274,11 @@ export class BpmnLayoutGenerator {
    * дорожки, а нижняя подпись уезжала за нижнюю границу пула. Резерв входит в
    * высоту клетки ряда, поэтому место под текст появляется по построению.
    */
-  eventLabelReserve(elem) {
+  eventLabelReserve(elem, above = false) {
     if (!elem.name) return 0;
     if (!LABELED_EVENT_TAGS.has(elem.tag)) return 0;
-    return eventLabelSize(elem.name).height + LAYOUT.eventLabelGap;
+    const gap = above ? LAYOUT.eventLabelGapAbove : LAYOUT.eventLabelGap;
+    return eventLabelSize(elem.name).height + gap;
   }
 
 
@@ -2922,7 +2930,7 @@ export class BpmnLayoutGenerator {
       const size = eventLabelSize(node.name);
       const above = (p.labelsAbove || 0) > 0;
       bands.push({ x: p.x + (p.w || 0) / 2 - size.width / 2,
-        y: above ? p.y - LAYOUT.eventLabelGap - size.height
+        y: above ? p.y - LAYOUT.eventLabelGapAbove - size.height
           : p.y + (p.realH || p.h || 0) + LAYOUT.eventLabelGap,
         width: size.width, height: size.height });
     }
@@ -3105,7 +3113,7 @@ export class BpmnLayoutGenerator {
     // Касание рамкой не в счёт (`LABEL_STROKE_TOUCH`): рамка не рисуется, а
     // текст стоит внутри неё.
     const labelY = p.labelsAbove
-      ? p.y - LAYOUT.eventLabelGap - size.height
+      ? p.y - LAYOUT.eventLabelGapAbove - size.height
       : p.y + (p.realH || p.h) + LAYOUT.eventLabelGap;
     const strokes = this.strokeRects(id);
     const clearOfStrokes = (candidate) => {
@@ -4121,7 +4129,7 @@ export class BpmnLayoutGenerator {
       const rect = {
         x: p.x + (p.w || 0) / 2 - size.width / 2,
         y: p.labelsAbove
-          ? p.y - LAYOUT.eventLabelGap - size.height
+          ? p.y - LAYOUT.eventLabelGapAbove - size.height
           : p.y + (p.realH || p.h) + LAYOUT.eventLabelGap,
         width: size.width,
         height: size.height,

@@ -4,6 +4,7 @@ import { serializeBpmn } from './serializeBpmn.js';
 import { recalculateDi, getLayoutStats, resetLayoutStats, clearLayoutCache } from './BpmnDiGenerator.js';
 import {
   readLayoutDirective, DEFAULT_LAYOUT_ALGORITHM, LAYOUT_ALGORITHM_VALUES,
+  readEndEventsDirective,
 } from './layout/index.js';
 
 export { getLayoutStats, resetLayoutStats, clearLayoutCache };
@@ -31,6 +32,7 @@ export class YarbpBPMNConverter {
   convert() {
     const source = this.options.source || '';
     const layoutDirective = readLayoutDirective(this.ast);
+    const endEventsDirective = readEndEventsDirective(this.ast);
 
     const model = buildModel(this.ast, { source });
     this.warnings = [ ...(model.warnings || []) ];
@@ -45,8 +47,18 @@ export class YarbpBPMNConverter {
       });
     }
 
+    if (endEventsDirective.unknown !== null) {
+      const position = endEventsDirective.directive && endEventsDirective.directive.position;
+      this.warnings.push({
+        line: position ? lineAt(source, position.start) : 0,
+        message: 'директива «не-сдвигать-события-конца»: неизвестное значение «' +
+          endEventsDirective.unknown + '» — конечные события не выравниваются по правому краю',
+      });
+    }
+
     recalculateDi(model, {
       algorithm: layoutDirective.algorithm || DEFAULT_LAYOUT_ALGORITHM,
+      alignEndEvents: endEventsDirective.alignEndEvents,
     });
     return serializeBpmn(model);
   }

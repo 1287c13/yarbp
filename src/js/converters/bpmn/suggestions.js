@@ -12,6 +12,7 @@ import {
   LAYOUT_DIRECTIVE_NAME,
   LAYOUT_ALGORITHM_ALIASES,
   LAYOUT_ALGORITHM_TITLES,
+  END_EVENTS_DIRECTIVE_NAME,
 } from './layout/algorithms.js';
 
 // Словарь подсказок BPMN. Списки типов не пишутся руками: они строятся из тех
@@ -203,6 +204,12 @@ export const bpmnSuggestions = {
         insert: LAYOUT_DIRECTIVE_NAME + ' ',
         language: 'both',
         doc: 'Алгоритм автораскладки: yarbp, bpmn-io-2',
+      },
+      {
+        label: END_EVENTS_DIRECTIVE_NAME,
+        insert: END_EVENTS_DIRECTIVE_NAME,
+        language: 'both',
+        doc: 'Не сдвигать конечные события к правому краю процесса',
       },
     ],
     values: {

@@ -31,6 +31,8 @@ export {
   LAYOUT_ALGORITHM_VALUES,
   normalizeLayoutAlgorithm,
   readLayoutDirective,
+  END_EVENTS_DIRECTIVE_NAME,
+  readEndEventsDirective,
 } from './algorithms.js';
 
 // `pipeline: true` — модуль раскладывает только граф процесса (узлы, потоки,
@@ -61,9 +63,13 @@ function moduleFor(algorithm) {
 }
 
 /** Разложить модель выбранным модулем раскладки (по умолчанию — ЯРБП). */
-export function generateLayout(model, algorithm = DEFAULT_LAYOUT_ALGORITHM) {
+export function generateLayout(model, algorithm = DEFAULT_LAYOUT_ALGORITHM, options = {}) {
   const module = moduleFor(algorithm);
-  const generator = module.create(model, { processes: model.processes });
+  // Опции модуля (например `alignEndEvents: false` из директивы
+  // `! не-сдвигать-события-конца`) едут в конструктор генератора как есть.
+  const settings = { ...options };
+  if (!settings.processes) settings.processes = model.processes;
+  const generator = module.create(model, settings);
   generator.generate();
   return module.id;
 }
