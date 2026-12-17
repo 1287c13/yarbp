@@ -989,6 +989,104 @@ function canonicalMessageRoute(model, flow, source, target, nodesById, anchor) {
 
 
 /**
+ * D98: обход, когда линия цели перекрыта фигурой.
+ *
+ * Та же форма, что у канона, но вертикаль уходит в свободный коридор:
+ * штырёк `visualIndent / 2` → полка в коридор источника (`messageCorridorX`,
+ * иначе ближайший свободный бок препятствия) → вертикаль вдоль коридора до
+ * ближайшей полосы над/под препятствием (на тот же штырёк) → полка на линию
+ * цели → вертикаль в её грань. Нужен, когда прямой вертикали по анкеру мешает
+ * сосед в той же колонке: 7.txt `Flow_37` (Activity_17 → WaitConfirm, над
+ * источником стоит Activity_16).
+ */
+function corridorCanonicalRoute(model, flow, source, target, nodesById, anchor) {
+  if (!source.bounds || !target.bounds || !Number.isFinite(anchor)) return null;
+  if (target.tag === 'participant') return null;
+  const direction = messageDirection(source, target);
+  if (direction !== 'down' && direction !== 'up') return null;
+
+  const sb = source.bounds;
+  const tb = target.bounds;
+  const down = direction === 'down';
+  const stub = LAYOUT.visualIndent / 2;
+  const sx = sb.x + sb.width / 2;
+  const sy = down ? sb.y + sb.height : sb.y;
+  const stubY = down ? sy + stub : sy - stub;
+  const ty = down ? tb.y : tb.y + tb.height;
+
+  const nodes = messageObstacles(nodesById)
+    .filter(node => node.bounds && node.id !== flow.sourceRef && node.id !== flow.targetRef);
+  const pad = MESSAGE_EDGE_CLEARANCE;
+  const rects = nodes.map(node => ({
+    x1: node.bounds.x - pad,
+    y1: node.bounds.y - pad,
+    x2: node.bounds.x + node.bounds.width + pad,
+    y2: node.bounds.y + node.bounds.height + pad,
+  }));
+  const clear = (points) => !polylineHitsRects(points, rects, MESSAGE_BLOCK_TOUCH);
+
+  const yLo = Math.min(stubY, ty);
+  const yHi = Math.max(stubY, ty);
+  const blockers = nodes.filter(node => {
+    const b = node.bounds;
+    return anchor > b.x - pad && anchor < b.x + b.width + pad &&
+      b.y < yHi && b.y + b.height > yLo;
+  });
+  if (!blockers.length) return null;
+
+  const lanes = [];
+  const addLane = (x) => {
+    if (!Number.isFinite(x) || lanes.some(value => Math.abs(value - x) < 0.5)) return;
+    lanes.push(x);
+  };
+  addLane(source.messageCorridorX);
+  for (const node of blockers) {
+    addLane(node.bounds.x - pad);
+    addLane(node.bounds.x + node.bounds.width + pad);
+  }
+
+  const corridor = source.messageCorridorX;
+  let best = null;
+  let bestLength = Infinity;
+  let corridorRoute = null;
+  for (const lane of lanes) {
+    if (Math.abs(lane - anchor) < 0.5) continue;
+    for (const node of blockers) {
+      const b = node.bounds;
+      const level = down ? b.y + b.height + stub : b.y - stub;
+      const points = simplifyWaypoints([
+        [sx, sy],
+        [sx, stubY],
+        [lane, stubY],
+        [lane, level],
+        [anchor, level],
+        [anchor, ty],
+      ]);
+      if (points.length < 6) continue;
+      if (!clear(points)) continue;
+      // Коридор, назначенный раскладкой источнику, предпочтительнее полки
+      // вплотную к стенке препятствия — даже если она короче.
+      if (Number.isFinite(corridor) && Math.abs(lane - corridor) < 0.5) {
+        corridorRoute = points;
+        break;
+      }
+      let length = 0;
+      for (let i = 1; i < points.length; i++) {
+        length += Math.abs(points[i][0] - points[i - 1][0]) +
+          Math.abs(points[i][1] - points[i - 1][1]);
+      }
+      if (length < bestLength - 1e-9) {
+        bestLength = length;
+        best = points;
+      }
+    }
+    if (corridorRoute) break;
+  }
+  return corridorRoute || best;
+}
+
+
+/**
  * D82/D87: прежние правила маршрута message flow — коридор сетки, вынесенная
  * полоса у края пула, прямая к пулу-чёрному-ящику, обход по свободной полосе.
  * Остаются запасным вариантом для связей, которым канон (`canonicalMessageRoute`)
@@ -1222,14 +1320,26 @@ function messageFlowRoutes(model, nodesById) {
     const axis = messageAxisOf(direction);
     const key = flow.targetRef + '|' + direction;
     if (!groups.has(key)) groups.set(key, []);
+    const forward = messageForwardOf(direction);
+    // Расстояние от источника до грани цели вдоль трассы: при равном X (два
+    // источника в одной колонке) ближний к цели получает левый анкер, дальний —
+    // правый, и вертикаль дальнего обходит колонку снаружи (8.txt: Flow_10 идёт
+    // справа от Activity_4, а не поверх неё).
+    const sourceNear = forward
+      ? messageAlongStart(source.bounds, axis) + messageAlongSize(source.bounds, axis)
+      : messageAlongStart(source.bounds, axis);
+    const targetFace = forward
+      ? messageAlongStart(target.bounds, axis)
+      : messageAlongStart(target.bounds, axis) + messageAlongSize(target.bounds, axis);
     groups.get(key).push({
       flow,
       source,
       target,
       axis,
-      forward: messageForwardOf(direction),
+      forward,
       scross: messageCrossStart(source.bounds, axis) +
         messageCrossSize(source.bounds, axis) / 2,
+      targetDist: forward ? targetFace - sourceNear : sourceNear - targetFace,
     });
   }
 
@@ -1237,6 +1347,7 @@ function messageFlowRoutes(model, nodesById) {
     // Порядок источников — слева направо (или сверху вниз): левый источник
     // получает левый (верхний) анкер цели.
     items.sort((one, two) => (one.scross - two.scross) ||
+      (one.targetDist - two.targetDist) ||
       String(one.flow.id).localeCompare(String(two.flow.id)));
 
     const sample = items[0];
@@ -1254,7 +1365,9 @@ function messageFlowRoutes(model, nodesById) {
       // (коридор/обход) остаются запасным вариантом, когда линия цели занята
       // фигурой.
       const canonical = canonicalMessageRoute(model, item.flow, item.source, item.target,
-        nodesById, plan.anchor);
+        nodesById, plan.anchor) ||
+        corridorCanonicalRoute(model, item.flow, item.source, item.target,
+          nodesById, plan.anchor);
       const route = canonical || legacyMessageRoute(model, item.flow, item.source,
         item.target, nodesById, plan, obstacles, takenLanes);
       routes.set(item.flow.id, route);
