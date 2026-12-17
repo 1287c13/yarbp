@@ -933,6 +933,83 @@ function choosePoolEntryX(model, source, target, nodesById, sx, stubY, ty) {
 }
 
 /**
+ * D98: единая форма стрелки message flow — эталон КАСКО (19.txt).
+ *
+ * Короткий вертикальный штырёк от грани источника (центр грани) на
+ * `visualIndent / 2` → полка в сторону до выхода на линию цели → вертикаль
+ * вдоль неё в грань цели. «Линия цели» — анкер её грани: у события/задачи это
+ * точка входа (общая для группы связей, `assignMessageAnchors`), у
+ * пула-приёмника — свободная полоса внутри его рамки (`choosePoolEntryX`).
+ * Если полка или вертикаль режут чужие фигуры, возвращается `null`, и связь
+ * остаётся на прежних правилах (коридор/обход, `legacyMessageRoute`).
+ */
+function canonicalMessageRoute(model, flow, source, target, nodesById, anchor) {
+  if (!source.bounds || !target.bounds) return null;
+  const direction = messageDirection(source, target);
+  if (direction !== 'down' && direction !== 'up') return null;
+
+  const sb = source.bounds;
+  const tb = target.bounds;
+  const down = direction === 'down';
+  const stub = LAYOUT.visualIndent / 2;
+  const sx = sb.x + sb.width / 2;
+  const sy = down ? sb.y + sb.height : sb.y;
+  const stubY = down ? sy + stub : sy - stub;
+  const ty = down ? tb.y : tb.y + tb.height;
+
+  let tx;
+  if (target.tag === 'participant') {
+    tx = choosePoolEntryX(model, source, target, nodesById, sx, stubY, ty);
+  } else {
+    tx = anchor;
+  }
+  if (!Number.isFinite(tx)) return null;
+
+  const points = simplifyWaypoints([
+    [sx, sy],
+    [sx, stubY],
+    [tx, stubY],
+    [tx, ty],
+  ]);
+
+  // Препятствия — фигуры с зазором `messageEdgeClearance`: линия не только не
+  // пересекает чужую задачу, но и не идёт вдоль её стенки (иначе вертикаль
+  // касается края фигуры и сливается с контуром).
+  const rects = messageObstacles(nodesById)
+    .filter(node => node.bounds && node.id !== flow.sourceRef && node.id !== flow.targetRef)
+    .map(node => ({
+      x1: node.bounds.x - MESSAGE_EDGE_CLEARANCE,
+      y1: node.bounds.y - MESSAGE_EDGE_CLEARANCE,
+      x2: node.bounds.x + node.bounds.width + MESSAGE_EDGE_CLEARANCE,
+      y2: node.bounds.y + node.bounds.height + MESSAGE_EDGE_CLEARANCE,
+    }));
+  if (polylineHitsRects(points, rects, MESSAGE_BLOCK_TOUCH)) return null;
+  return points;
+}
+
+
+/**
+ * D82/D87: прежние правила маршрута message flow — коридор сетки, вынесенная
+ * полоса у края пула, прямая к пулу-чёрному-ящику, обход по свободной полосе.
+ * Остаются запасным вариантом для связей, которым канон (`canonicalMessageRoute`)
+ * недоступен: вертикаль по линии цели режет фигуру.
+ */
+function legacyMessageRoute(model, flow, source, target, nodesById, plan, obstacles, takenLanes) {
+  if (source.messageCorridorMode === 'edge') {
+    const edgeRoute = edgeMessageRoute(model, flow, source, target, nodesById);
+    if (edgeRoute) return edgeRoute;
+  }
+  const corridor = corridorMessageRoute(model, flow, source, target);
+  if (corridor) return corridor;
+  if (source.tag === 'participant' || target.tag === 'participant') {
+    const poolRoute = participantFlowWaypoints(source, target);
+    if (poolRoute) return poolRoute;
+  }
+  return buildMessageRoute(model, plan, obstacles, takenLanes);
+}
+
+
+/**
  * D82: маршрут связи по выделенному коридору.
  *
  * Ось коридора даёт генератор раскладки (`node.messageCorridorX`): это
@@ -1131,26 +1208,14 @@ function messageFlowRoutes(model, nodesById) {
     const target = nodesById.get(flow.targetRef);
     if (!source || !target || !source.bounds || !target.bounds) continue;
 
-    // D87: связь по вынесенной полосе у края пула.
-    if (source.messageCorridorMode === 'edge') {
-      const edgeRoute = edgeMessageRoute(model, flow, source, target, nodesById);
-      if (edgeRoute) {
-        routes.set(flow.id, edgeRoute);
+    // D98: связь в пул (процесс или чёрный ящик) — сразу канон: штырёк →
+    // полка до свободной полосы пула → вертикаль в его грань.
+    if (target.tag === 'participant') {
+      const canonical = canonicalMessageRoute(model, flow, source, target, nodesById, null);
+      if (canonical) {
+        routes.set(flow.id, canonical);
         continue;
       }
-    }
-
-    // D82: связь по выделенному коридору (ось — свободный канал сетки).
-    const corridor = corridorMessageRoute(model, flow, source, target);
-    if (corridor) {
-      routes.set(flow.id, corridor);
-      continue;
-    }
-
-    // Конец — пул-чёрный-ящик: ось задаёт его рамка, а не узел.
-    if (source.tag === 'participant' || target.tag === 'participant') {
-      routes.set(flow.id, participantFlowWaypoints(source, target));
-      continue;
     }
 
     const direction = messageDirection(source, target);
@@ -1185,9 +1250,15 @@ function messageFlowRoutes(model, nodesById) {
     const takenLanes = [];
     for (const item of items) {
       const plan = { ...item, anchor: anchors.get(item.flow.id) };
-      const route = buildMessageRoute(model, plan, obstacles, takenLanes);
+      // D98: канон формы стрелки — тот же для всех связей; прежние правила
+      // (коридор/обход) остаются запасным вариантом, когда линия цели занята
+      // фигурой.
+      const canonical = canonicalMessageRoute(model, item.flow, item.source, item.target,
+        nodesById, plan.anchor);
+      const route = canonical || legacyMessageRoute(model, item.flow, item.source,
+        item.target, nodesById, plan, obstacles, takenLanes);
       routes.set(item.flow.id, route);
-      if (route.length > 2) takenLanes.push(route[1][axis === 'v' ? 1 : 0]);
+      if (route && route.length > 2) takenLanes.push(route[1][axis === 'v' ? 1 : 0]);
     }
   }
 

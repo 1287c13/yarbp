@@ -57,7 +57,9 @@ function structuralKey(model, algorithm) {
 
   const collab = model.collaboration;
   parts.push(collab ? [
-    collab.participants.map(p => p.id + '>' + p.processRef).join(','),
+    // Имя участника — часть раскладки: `BpmnLayoutGenerator` переносит его по
+    // высоте пула, поэтому переименование пула обязано миновать кэш.
+    collab.participants.map(p => p.id + '>' + p.processRef + '>' + (p.name || '')).join(','),
     collab.associations.map(a => a.id + ':' + a.sourceRef + '>' + a.targetRef).join(','),
     collab.messageFlows.map(m => m.id + ':' + m.sourceRef + '>' + m.targetRef).join(','),
     // Текст комментария — его размер (`annotationSize`) входит в резерв вокруг
@@ -150,6 +152,22 @@ function snapshotGeometry(model) {
       // рамку кружка от рамки задачи, и без флага кэшированная раскладка
       // вернула бы кружок на нижнюю грань, а трассу потока — с верхней.
       boundaryUp: node.boundaryUp === true,
+      // Коридоры message flow — выход раскладки, который читает общий конвейер
+      // (`messageFlowRoutes`, `alignMessageFlowTargets`). Без них попадание в
+      // кэш теряет оси связи: пул-приёмник не сдвигается под вертикаль, а
+      // маршрут падает в старую форму — геометрия стрелок меняется от кнопки
+      // «Обновить» (КАСКО 15/19, кейсы 7/8/9).
+      messageCorridorX: node.messageCorridorX,
+      messageCorridorSide: node.messageCorridorSide || null,
+      messageCorridorWidth: node.messageCorridorWidth,
+      messageCorridorMode: node.messageCorridorMode || null,
+      messageTargetCorridorX: node.messageTargetCorridorX,
+      messageTargetCorridorSide: node.messageTargetCorridorSide || null,
+      messageTargetCorridorWidth: node.messageTargetCorridorWidth,
+      messageTargetCorridorMode: node.messageTargetCorridorMode || null,
+      messageTargetCorridorXByFlow: node.messageTargetCorridorXByFlow
+        ? { ...node.messageTargetCorridorXByFlow }
+        : null,
       dataAssocs: [
         ...(node.dataInputAssocs || []).map(assoc => ({
           id: assoc.id,
@@ -212,7 +230,7 @@ function snapshotGeometry(model) {
     const collab = model.collaboration;
     collaboration = {
       participants: collab.participants.map(item => ({
-        id: item.id, bounds: copyPoint(item.bounds),
+        id: item.id, name: item.name, bounds: copyPoint(item.bounds),
       })),
       textAnnotations: collab.textAnnotations.map(item => ({
         id: item.id, bounds: copyPoint(item.bounds),
@@ -258,6 +276,28 @@ function applyGeometry(model, snapshot) {
       node.bounds = nodeSnapshot.bounds ? { ...nodeSnapshot.bounds } : null;
       node.labelPos = nodeSnapshot.labelPos ? { ...nodeSnapshot.labelPos } : null;
       node.boundaryUp = nodeSnapshot.boundaryUp === true;
+
+      // Коридоры message flow возвращаются в модель: конвейер после
+      // восстановления из кэша читает их так же, как после раскладки.
+      const restoreCorridorX = (key, value) => {
+        if (value !== undefined) node[key] = value;
+        else delete node[key];
+      };
+      restoreCorridorX('messageCorridorX', nodeSnapshot.messageCorridorX);
+      restoreCorridorX('messageCorridorWidth', nodeSnapshot.messageCorridorWidth);
+      node.messageCorridorSide = nodeSnapshot.messageCorridorSide;
+      if (nodeSnapshot.messageCorridorMode) node.messageCorridorMode = nodeSnapshot.messageCorridorMode;
+      else delete node.messageCorridorMode;
+      restoreCorridorX('messageTargetCorridorX', nodeSnapshot.messageTargetCorridorX);
+      restoreCorridorX('messageTargetCorridorWidth', nodeSnapshot.messageTargetCorridorWidth);
+      node.messageTargetCorridorSide = nodeSnapshot.messageTargetCorridorSide;
+      if (nodeSnapshot.messageTargetCorridorMode) node.messageTargetCorridorMode = nodeSnapshot.messageTargetCorridorMode;
+      else delete node.messageTargetCorridorMode;
+      if (nodeSnapshot.messageTargetCorridorXByFlow) {
+        node.messageTargetCorridorXByFlow = { ...nodeSnapshot.messageTargetCorridorXByFlow };
+      } else {
+        delete node.messageTargetCorridorXByFlow;
+      }
 
       const assocById = new Map(nodeSnapshot.dataAssocs.map(item => [item.id, item]));
       for (const assoc of [...node.dataInputAssocs || [], ...node.dataOutputAssocs || []]) {
@@ -327,6 +367,9 @@ function applyGeometry(model, snapshot) {
       const item = participantById.get(participant.id);
       if (!item) return false;
       participant.bounds = item.bounds ? { ...item.bounds } : null;
+      // Имя участника раскладка переносит по высоте пула
+      // (`poolLines.join('\n')`): без возврата имени кэш теряет перенос строки.
+      participant.name = item.name;
     }
 
     const annotationById = new Map(saved.textAnnotations.map(item => [item.id, item]));
