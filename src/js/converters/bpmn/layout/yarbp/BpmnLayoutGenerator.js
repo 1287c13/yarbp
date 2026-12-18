@@ -1262,6 +1262,27 @@ export class BpmnLayoutGenerator {
 
 
   /**
+   * Вертикальный габарит контента контейнера: `{ top, bottom }` или `null`.
+   *
+   * `container` — id подпроцесса или `null` для процесса. Нужен сканерам
+   * коридоров: отрезок вертикали ограничен содержимым СВОЕГО контейнера, выше
+   * и ниже фигур нет — там зазор между пулами.
+   */
+  containerSpan(container) {
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (const params of this.elemParams.values()) {
+      if (params.x === undefined) continue;
+      if ((params.p || null) !== container) continue;
+      top = Math.min(top, params.y);
+      bottom = Math.max(bottom, params.y + (params.realH || params.h || 0));
+    }
+    if (top === Infinity) return null;
+    return { top, bottom };
+  }
+
+
+  /**
    * Полосы глубины под КОРИДОРЫ СВЯЗЕЙ (B-14).
    *
    * Вертикаль message flow стоит на оси источника — на центре его колонки.
@@ -1297,15 +1318,9 @@ export class BpmnLayoutGenerator {
       // Отрезок коридора внутри СВОЕГО контейнера: от грани источника до
       // дальней границы контента. Выше/ниже контейнера фигур нет — там зазор
       // между пулами, его раскладка не двигает.
-      let top = Infinity;
-      let bottom = -Infinity;
-      for (const params of this.elemParams.values()) {
-        if (params.x === undefined) continue;
-        if ((params.p || null) !== container) continue;
-        top = Math.min(top, params.y);
-        bottom = Math.max(bottom, params.y + (params.realH || params.h || 0));
-      }
-      if (top === Infinity) continue;
+      const span = this.containerSpan(container);
+      if (!span) continue;
+      const { top, bottom } = span;
 
       const dir = this.messageCorridors.get(nodeId).dir;
       const y1 = dir === 'up' ? top - 0.5 : sourceBottom;
@@ -1379,15 +1394,9 @@ export class BpmnLayoutGenerator {
       const targetTop = target.y;
       const targetBottom = target.y + (target.realH || target.h || 0);
 
-      let top = Infinity;
-      let bottom = -Infinity;
-      for (const params of this.elemParams.values()) {
-        if (params.x === undefined) continue;
-        if ((params.p || null) !== container) continue;
-        top = Math.min(top, params.y);
-        bottom = Math.max(bottom, params.y + (params.realH || params.h || 0));
-      }
-      if (top === Infinity) continue;
+      const span = this.containerSpan(container);
+      if (!span) continue;
+      const { top, bottom } = span;
 
       for (const corridor of corridors) {
         // dir — направление самой связи: 'up' — источник ниже, вход в НИЖНЮЮ

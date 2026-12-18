@@ -136,7 +136,7 @@ export class BpmnDiagram {
 
     try {
       canvas.zoom('fit-viewport');
-    } catch (error) {
+    } catch {
       // Страховка от нечисловой геометрии во вьюере: пусть схема останется
       // в текущем масштабе, но панель не «залипнет» в ошибке навсегда.
       this.scheduleFitWhenSized();

@@ -2,7 +2,7 @@
 """Инварианты автораскладки BPMN по сохранённым эталонам.
 
 Запуск из корня репозитория:
-    python tests/bpmn_invariants/run_tests.py
+    python tests/bpmn-invariants/run_tests.py
     python tests/run_all.py --suite bpmn-invariants
 
 Проверяется не побайтовая геометрия эталонов (её сверяет `tests/bpmn_golden.py`),

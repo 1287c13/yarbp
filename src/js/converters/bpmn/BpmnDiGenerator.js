@@ -457,6 +457,21 @@ function rememberLayout(key, model) {
   }
 }
 
+/**
+ * Пересчитать DI модели: геометрия пишется в `model` НА МЕСТЕ.
+ *
+ * Кэш хранит снимок последних `LAYOUT_CACHE_LIMIT` раскладок по ключу
+ * `structuralKey` (алгоритм, флаг конца, структура и имена, от которых зависит
+ * геометрия): попадание возвращает снимок через `applyGeometry`, промах зовёт
+ * `generateLayout` и запоминает результат. Затем общий конвейер
+ * (`applyPipeline`) доставляет артефакты, message flow, пулы, группы и
+ * ассоциации; модуль-порт (`pipeline: false`) отдаёт готовую геометрию и
+ * конвейером не трогается.
+ *
+ * @param {Object} model — модель BPMN; меняется на месте (bounds, waypoints,
+ *   labelPos, поля коридоров message flow).
+ * @param {{algorithm?: string, alignEndEvents?: boolean}} [options]
+ */
 export function recalculateDi(model, options = {}) {
   const algorithm = (options && options.algorithm) || DEFAULT_LAYOUT_ALGORITHM;
   const alignEndEvents = (options && options.alignEndEvents) !== false;
@@ -476,6 +491,4 @@ export function recalculateDi(model, options = {}) {
   if (layoutUsesPipeline(algorithm)) {
     applyPipeline(model, algorithm);
   }
-
-  return model;
 }

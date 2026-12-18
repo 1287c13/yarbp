@@ -289,7 +289,7 @@ export class BPMNRenderer extends YarbpBasicRenderer {
         const svg = await this.diagram.saveSVG();
         saveFile(svg, 'diagram.svg', 'image/svg+xml');
         return;
-      } catch (error) {
+      } catch {
         // схемы нет — ниже отдадим XML
       }
     }
