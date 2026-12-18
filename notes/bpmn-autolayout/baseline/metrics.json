@@ -1,0 +1,340 @@
+{
+  "cases": {
+    "1.txt": {
+      "edges": 6,
+      "figures": 6,
+      "height": 256.8,
+      "laneGaps": [],
+      "maxColumnGap": 130.0,
+      "maxLaneGap": null,
+      "maxRowGap": null,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": null,
+      "poolArea": 177705.6,
+      "pools": [
+        {
+          "area": 177705.6,
+          "height": 256.8,
+          "id": "Participant_1",
+          "width": 692.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 14,
+      "waypoints": 14,
+      "width": 692.0
+    },
+    "10.txt": {
+      "edges": 12,
+      "figures": 13,
+      "height": 298.0,
+      "laneGaps": [],
+      "maxColumnGap": 618.0,
+      "maxLaneGap": null,
+      "maxRowGap": 76.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": null,
+      "poolArea": 299341.0,
+      "pools": [
+        {
+          "area": 299341.0,
+          "height": 298.0,
+          "id": "Participant_1",
+          "width": 1004.5
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 24,
+      "waypoints": 26,
+      "width": 1004.5
+    },
+    "11.txt": {
+      "edges": 67,
+      "figures": 60,
+      "height": 1964.01,
+      "laneGaps": [
+        36.0,
+        36.0,
+        70.5
+      ],
+      "maxColumnGap": 1484.5,
+      "maxLaneGap": 70.5,
+      "maxRowGap": 694.01,
+      "messageWaypoints": 8,
+      "minFigureGap": 18.0,
+      "minLaneGap": 36.0,
+      "poolArea": 3797740.66,
+      "pools": [
+        {
+          "area": 3431736.66,
+          "height": 1470.01,
+          "id": "Participant_1",
+          "width": 2334.5
+        },
+        {
+          "area": 179244.0,
+          "height": 234.0,
+          "id": "Participant_2",
+          "width": 766.0
+        },
+        {
+          "area": 186760.0,
+          "height": 80.0,
+          "id": "Participant_Bank",
+          "width": 2334.5
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 129,
+      "waypoints": 159,
+      "width": 2334.5
+    },
+    "2.txt": {
+      "edges": 9,
+      "figures": 7,
+      "height": 572.0,
+      "laneGaps": [
+        36.0,
+        36.0
+      ],
+      "maxColumnGap": 125.0,
+      "maxLaneGap": 36.0,
+      "maxRowGap": 191.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": 36.0,
+      "poolArea": 336908.0,
+      "pools": [
+        {
+          "area": 336908.0,
+          "height": 572.0,
+          "id": "Participant_1",
+          "width": 589.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 14,
+      "waypoints": 20,
+      "width": 589.0
+    },
+    "3.txt": {
+      "edges": 29,
+      "figures": 26,
+      "height": 903.5,
+      "laneGaps": [
+        36.0
+      ],
+      "maxColumnGap": 471.0,
+      "maxLaneGap": 36.0,
+      "maxRowGap": 366.5,
+      "messageWaypoints": 2,
+      "minFigureGap": 18.0,
+      "minLaneGap": 36.0,
+      "poolArea": 639391.0,
+      "pools": [
+        {
+          "area": 606215.0,
+          "height": 657.5,
+          "id": "Participant_1",
+          "width": 922.0
+        },
+        {
+          "area": 33176.0,
+          "height": 116.0,
+          "id": "Participant_2",
+          "width": 286.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 58,
+      "waypoints": 66,
+      "width": 922.0
+    },
+    "4.txt": {
+      "edges": 22,
+      "figures": 20,
+      "height": 625.0,
+      "laneGaps": [
+        36.0,
+        36.0
+      ],
+      "maxColumnGap": 793.0,
+      "maxLaneGap": 36.0,
+      "maxRowGap": 241.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 18.0,
+      "minLaneGap": 36.0,
+      "poolArea": 875000.0,
+      "pools": [
+        {
+          "area": 875000.0,
+          "height": 625.0,
+          "id": "Participant_1",
+          "width": 1400.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 48,
+      "waypoints": 54,
+      "width": 1400.0
+    },
+    "5.txt": {
+      "edges": 38,
+      "figures": 34,
+      "height": 779.59,
+      "laneGaps": [
+        36.0,
+        36.0
+      ],
+      "maxColumnGap": 772.0,
+      "maxLaneGap": 36.0,
+      "maxRowGap": 501.59,
+      "messageWaypoints": 0,
+      "minFigureGap": 24.0,
+      "minLaneGap": 36.0,
+      "poolArea": 1194724.43,
+      "pools": [
+        {
+          "area": 1194724.43,
+          "height": 779.59,
+          "id": "Participant_1",
+          "width": 1532.5
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 93,
+      "waypoints": 93,
+      "width": 1532.5
+    },
+    "6.txt": {
+      "edges": 16,
+      "figures": 14,
+      "height": 627.0,
+      "laneGaps": [
+        36.0,
+        36.0
+      ],
+      "maxColumnGap": 350.5,
+      "maxLaneGap": 36.0,
+      "maxRowGap": 267.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 11.5,
+      "minLaneGap": 36.0,
+      "poolArea": 567121.5,
+      "pools": [
+        {
+          "area": 567121.5,
+          "height": 627.0,
+          "id": "Participant_1",
+          "width": 904.5
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 27,
+      "waypoints": 35,
+      "width": 904.5
+    },
+    "7.txt": {
+      "edges": 48,
+      "figures": 45,
+      "height": 2114.49,
+      "laneGaps": [
+        36.0,
+        36.0,
+        36.0,
+        36.0
+      ],
+      "maxColumnGap": 1566.25,
+      "maxLaneGap": 36.0,
+      "maxRowGap": 606.99,
+      "messageWaypoints": 16,
+      "minFigureGap": 18.0,
+      "minLaneGap": 36.0,
+      "poolArea": 3938452.69,
+      "pools": [
+        {
+          "area": 3617939.19,
+          "height": 1621.49,
+          "id": "Participant_1",
+          "width": 2231.25
+        },
+        {
+          "area": 142013.5,
+          "height": 233.0,
+          "id": "Participant_2",
+          "width": 609.5
+        },
+        {
+          "area": 178500.0,
+          "height": 80.0,
+          "id": "Participant_Bank",
+          "width": 2231.25
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 85,
+      "waypoints": 117,
+      "width": 2231.25
+    },
+    "8.txt": {
+      "edges": 13,
+      "figures": 12,
+      "height": 421.0,
+      "laneGaps": [],
+      "maxColumnGap": 42.0,
+      "maxLaneGap": null,
+      "maxRowGap": 62.0,
+      "messageWaypoints": 12,
+      "minFigureGap": 18.0,
+      "minLaneGap": null,
+      "poolArea": 194075.0,
+      "pools": [
+        {
+          "area": 90390.0,
+          "height": 138.0,
+          "id": "Participant_1",
+          "width": 655.0
+        },
+        {
+          "area": 103685.0,
+          "height": 233.0,
+          "id": "Participant_2",
+          "width": 445.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 21,
+      "waypoints": 33,
+      "width": 655.0
+    },
+    "9.txt": {
+      "edges": 13,
+      "figures": 14,
+      "height": 367.0,
+      "laneGaps": [],
+      "maxColumnGap": 991.0,
+      "maxLaneGap": null,
+      "maxRowGap": 159.0,
+      "messageWaypoints": 0,
+      "minFigureGap": 33.5,
+      "minLaneGap": null,
+      "poolArea": 425353.0,
+      "pools": [
+        {
+          "area": 425353.0,
+          "height": 367.0,
+          "id": "Participant_1",
+          "width": 1159.0
+        }
+      ],
+      "segmentFigurePairs": 0,
+      "sequenceWaypoints": 23,
+      "waypoints": 27,
+      "width": 1159.0
+    }
+  },
+  "source": "stored",
+  "version": 1
+}

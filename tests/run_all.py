@@ -37,6 +37,7 @@ SUITES = [
     ('structure', 'structure'),
     ('ui-parity', 'ui-parity'),
     ('perf', 'perf'),
+    ('bpmn-invariants', 'bpmn_invariants'),
 ]
 
 
