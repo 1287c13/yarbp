@@ -48,35 +48,6 @@ D98, INV-19 — поля 10/20, INV-18 — D93). Проба мутаций: ме
 4254, 4260, 4542, 6087, 6570, 6580; `layoutConfig.js:107`), поправлен битый
 JSDoc `pullRowsUp`; SKILL §4.5 п.4 и п.19 приведены к коду. Дифф: 2 файла
 кода, +34/−53; golden 11/11.
-D103 (гейт инвариантов возвращён): из `5b7eb6f^` восстановлены
-`tools/bpmn_invariants.py` и `tools/bpmn_metrics.py`, возвращены разделы
-`tools/README.md`. Чекер приведён к текущим конвенциям: INV-4 — до двух
-горизонталей у message flow (канон D98 `corridorCanonicalRoute`) и симметричные
-анкеры при источниках в одной колонке, INV-9 — одна запись на пару «трасса ×
-подпись» (излом резал подпись двумя звеньями), INV-18 — артефакт вне пула не
-считается боковым (D93), INV-19 — сверху 28, снизу поле `subProcessBottomPad`
-(10/20) от низа контента с подписями (D63/D91). Реестр
-`notes/bpmn-autolayout/baseline/known_violations.json`: снята устаревшая запись
-6.txt INV-8 (исправлено), добавлены 2 настоящих дефекта 11.txt — INV-8 полоса
-70.5 и INV-9 `Flow_27` × `BoundaryEvent_2` (дата 2026-12-18). Прогон по
-эталонам: было 15 (3 known / 12 новых) → стало 5 (все известны), 0 новых; код
-возврата 0. В `tests/run_all.py` добавлен набор `bpmn-invariants`
-(`tests/bpmn-invariants/run_tests.py`, 8 проверок, 0.5 c): новые нарушения и
-«мёртвые» записи реестра — провал. Снимки `baseline/invariants.json` и
-`baseline/metrics.json` пересняты. SKILL: репозиторная копия синхронизирована с
-`.cline` (правки D102 были только в `.cline`), §4.5 и §7.4 ссылаются на
-инструмент. Golden 11/11.
-D104 (хвосты D101): H-I14 закрыт — `recalculateDi` больше не возвращает
-`model` (вызов результат игнорировал), у функции JSDoc с мутацией модели на
-месте; `catch (error)` с неиспользуемой привязкой заменён на `catch {`
-(`BpmnDiagram.js:139`, `renderer.js:292`) — прочих `catch (error)` в конвертере
-нет. H-I9: вертикальный габарит контейнера вынесен в `containerSpan`
-(две копии цикла в `scanMessageCorridors`/`scanMessageTargetCorridors`);
-«тройка lookup source/target» оставлена осознанно — двухстрочный идиом,
-обёртка не короче. Правка к D103: папка набора переименована в
-`tests/bpmn-invariants/` (правило `structure`: имя набора = имя папки; с
-`bpmn_invariants` набор `structure` падал). Golden 11/11, `structure` и
-`bpmn-invariants` зелёные.
 
 ## A. Сетка и резервирование
 
@@ -199,12 +170,12 @@ tests/bpmn_golden.py` = 11/11 (XML символ в символ), расклад
 | H-I6 | мёртвая ветка `destroy()` BPMN-рендерера: повторный поиск `.bpmn-status` после `statusBox.remove()` и в `#render-pane` вместо хоста статуса (`renderer.js:344–349`) | 0 | закрыт (D101) |
 | H-I7 | дубли между модулями: `lineAt` (`converter.js:13–20` ≡ `shared/bpmnModel/buildModel.js:28`), `saveFile` (`bpmn/renderer.js:299–309` ≡ `flexforms/renderer.js:200`), три имени экранирования + локальный `escapeAttr` (`serializeBpmn.js:9–12`, `utils/escape.js:11`, `utils/utils.js:114`) | 1 | закрыт (D101): `lineAt` → `shared/bpmnModel/utils.js`, `saveFile` → `shared/renderer.js:66`, alias `escapeHtml` удалён, `serializeBpmn.js` на `escAttr`, локальный хелпер — `escAttrMultiline` |
 | H-I8 | дубли в `stages.js` (message flow): вычитание занятых полос (`1448–1459` ≡ `1613–1624`), зеркальные `segmentClearAlong`/`segmentClearAcross` (`1683–1695` ≈ `1699–1711`), скан полос шагом `MESSAGE_LANE_STEP` (`1753–1761` ≡ `1826–1833`), границы зазора пулов (`1722–1750` ≡ `1797–1812`) | 1 | закрыт (D101): `subtractBlockedRanges`, `segmentClear`, `messagePoolGap`, `messageLaneValues` |
-| H-I9 | дубли в генераторе: три сканера «отрезок трассы × чужая фигура» (`reserveCrossedBands`/`pullCrossings`/`pullFlowClearances`), 5 копий тонкой рамки отрезка, 4 копии рамки фигуры +1/−2, слияние интервалов (`compactDeadColumns` ≡ `regionRowGaps`), 4-строчные окна (82 совпадения: `prefixBoxes`, обход дорожки, разбор трассы) | 1 | в работе (D101): `eachFlowObstacle`, `segmentRect`, `figureRect`, `mergeIntervals`; «тройка lookup source/target» и 4-строчные окна остались; D104 — `containerSpan` |
+| H-I9 | дубли в генераторе: три сканера «отрезок трассы × чужая фигура» (`reserveCrossedBands`/`pullCrossings`/`pullFlowClearances`), 5 копий тонкой рамки отрезка, 4 копии рамки фигуры +1/−2, слияние интервалов (`compactDeadColumns` ≡ `regionRowGaps`), 4-строчные окна (82 совпадения: `prefixBoxes`, обход дорожки, разбор трассы) | 1 | в работе (D101): `eachFlowObstacle`, `segmentRect`, `figureRect`, `mergeIntervals`; «тройка lookup source/target» и 4-строчные окна остались |
 | H-I10 | кэш геометрии: `structuralKey` (92 строки ручного перечисления входов), снимок и возврат перечисляют одни и те же поля, 9 полей коридора восстанавливались тремя способами (`BpmnDiGenerator.js:50–403`) | 1 | в работе (D101): `CORRIDOR_FIELDS` + `corridorSnapshot`/`restoreCorridors`, копии — `copyPoint`/`copyWaypoints`; `structuralKey` остался ручным (см. H-H1) |
 | H-I11 | `applyGeometry` мутировал модель до полной проверки id: при `return false` узлы/дорожки/коридоры оставались частично переписанными | 1 | закрыт (D101): `snapshotCovers` проверяет снимок до записи |
 | H-I12 | висячие D-ссылки D17/D21/D23 (в `notes`/`SKILL.md`/`backlog.md` нет, в коде 7 мест); кейсы с координатами в комментариях — 69 упоминаний в генераторе, 19 в `stages.js` | 1 | в работе (D102): ссылки на удалённые пассы в комментариях сняты; висячие D17/D21/D23 и координаты в комментариях остались |
 | H-I13 | god-object: `BpmnLayoutGenerator.js` — 7 622 строки, 173 метода, 28 методов > 60 строк (`layoutProcess` 323, `resolveMessageCorridorAxes` 298, `updatePool` 271, `calcEdges` 225); `stages.js` — 69 функций (`placeArtifactGroup` 141, см. H-E3) | 5 | открыт |
-| H-I14 | контракты: `recalculateDi` возвращает `model`, вызов (`converter.js:59`) результат игнорирует, мутация модели в JSDoc не описана; `catch (error)` с неиспользуемой привязкой (`BpmnDiagram.js:139`, `renderer.js:292`) | 0 | закрыт (D104): JSDoc с мутацией модели, без возврата `model`; `catch {` |
+| H-I14 | контракты: `recalculateDi` возвращает `model`, вызов (`converter.js:59`) результат игнорирует, мутация модели в JSDoc не описана; `catch (error)` с неиспользуемой привязкой (`BpmnDiagram.js:139`, `renderer.js:292`) | 0 | открыт |
 | H-I15 | комментарии: 3 268 строк = 22 % кода конвертера; генератор 2 122 строки (28 %), 21 блок ≥ 15 строк = 439 строк; `layoutConfig.js` — 53 % комментариев | 1 | в работе (D102): комментарии-призраки сняты; общий срез ещё не делался |
 | H-I16 | два движка раскладки в проде: `yarbp` (~11,7 тыс. строк своего кода) и `bpmnio2` (660 + vendored `upstream.js` 8 884) — эталон и границы ответственности не зафиксированы | 1 | открыт |
 | H-I17 | разрез H-H6: `1e-6` в слиянии интервалов и зазоров, инсет +1/−2, шаг 1 px в переборе (`stages.js:1782`) | 1 | открыт |
@@ -217,10 +188,10 @@ tests/bpmn_golden.py` = 11/11 (XML символ в символ), расклад
 
 | ID | Кратко | Фаза | Статус |
 |---|---|---|---|
-| H-J1 | инварианты удалены (`5b7eb6f`), приёмка — только побайтовый эталон; `tests/bpmn_golden.py` нет в `tests/run_all.py` | 1 | закрыт (D103): `tools/bpmn_invariants.py` + `tools/bpmn_metrics.py` возвращены, реестр известных, набор `bpmn-invariants` в `run_all.py` |
-| H-J2 | 11.txt: мёртвая полоса между контентом Lane_3 и Lane_4 — 70.5 при норме 36 (INV-8) | 2 | открыт, в known (2026-12-18) |
-| H-J3 | 11.txt: `Flow_27` перечёркивает подпись `BoundaryEvent_2` — угол 5 px (INV-9) | 3 | открыт, в known (2026-12-18) |
-| H-J4 | дрейф чекера/SKILL от кода: INV-4 ×5 (канон D91/D98), INV-19 ×3 (поля 10/20 против 28/38), INV-18 ×1 (D93); SKILL §4.5 п.4 и п.19 поправлены | 1 | закрыт (D102/D103): чекер приведён к коду, 0 новых |
+| H-J1 | инварианты удалены (`5b7eb6f`), приёмка — только побайтовый эталон; `tests/bpmn_golden.py` нет в `tests/run_all.py` | 1 | открыт |
+| H-J2 | 11.txt: мёртвая полоса между контентом Lane_3 и Lane_4 — 70.5 при норме 36 (INV-8) | 2 | открыт |
+| H-J3 | 11.txt: `Flow_27` перечёркивает подпись `BoundaryEvent_2` — угол 5 px (INV-9) | 3 | открыт |
+| H-J4 | дрейф чекера/SKILL от кода: INV-4 ×5 (канон D91/D98), INV-19 ×3 (поля 10/20 против 28/38), INV-18 ×1 (D93); SKILL §4.5 п.4 и п.19 поправлены | 1 | в работе (D102) |
 | H-J5 | комментарии-призраки: блоки 394–407/469/598 и ~10 ссылок на удалённые `spreadForEventLabels`/`compactDeadRows`/`alignVisualColumns` как на живые, ложное «resolveColumnOverlaps снят» при вызове на 379 | 1 | закрыт (D102) |
 | H-J6 | битый JSDoc `pullRowsUp` (пустые строки внутри блока, 6077–6086) | 0 | закрыт (D102) |
 

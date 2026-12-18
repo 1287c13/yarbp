@@ -12,12 +12,10 @@ python tests/run_all.py --list
 python tests/run_all.py --json report.json --junit report.xml
 ```
 
-`run_all.py` — 14 наборов. Раннеры самостоятельные; `--` передаёт аргументы
+`run_all.py` — 13 наборов. Раннеры самостоятельные; `--` передаёт аргументы
 выбранному набору. Общая обвязка браузерных проверок — `tests/_harness.py`.
-BPMN проверяется двумя путями: `tests/bpmn_golden.py` — побуквенная сверка XML
-на одиннадцати кейсах из `notes/cases/bpmn-golden` (браузер, в `run_all.py` не
-входит); `tests/bpmn-invariants/` — инварианты INV-1…22 по тем же сохранённым
-эталонам (`tools/bpmn_invariants.py`, без браузера, входит в `run_all.py`).
+BPMN проверяется отдельно: `tests/bpmn_golden.py` — побуквенная сверка XML
+на двенадцати кейсах из `notes/cases/bpmn-golden` (в `run_all.py` не входит).
 
 | Папка | Что проверяет |
 | --- | --- |
@@ -34,7 +32,6 @@ BPMN проверяется двумя путями: `tests/bpmn_golden.py` — 
 | `structure/` | контракт каталогов конвертеров, запрет старых путей |
 | `ui-parity/` | UI-форма (фикстура `example.yarbp`) против эталона `notes/design/target.html` |
 | `perf/` | startup и пайплайн `updateViews`, baseline и порог регрессии |
-| `bpmn-invariants/` | инварианты автораскладки BPMN по сохранённым эталонам: новых нарушений нет, реестр известных актуален |
 
 Побуквенная сверка BPMN — `bpmn_golden.py`: рендер XML и сравнение с эталоном
 из `notes/cases/bpmn-golden` символ в символ.
