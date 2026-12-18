@@ -6,7 +6,7 @@
 сработало, а что сорвалось, и с учётом того, что `main` ушёл дальше (D71–D105).
 
 **Ход (ветка `feature/bpmn-layout-v2`, 2026-12-18):** Ф0 — D106 (baseline и
-замеры); Ф1–Ф9 не начаты.
+замеры); Ф1 — D107 (`footprint`); Ф2–Ф9 не начаты.
 
 ## 1. Оценка попытки D65–D70 (`feature/bpmn-layout-core`)
 
@@ -163,6 +163,20 @@ src/js/converters/bpmn/layout/
 
 **Приёмка:** golden 11/11 **побайтово** (доказательство, что модель — та же
 геометрия), замеры `_probe/` совпадают с baseline.
+
+**Итог Ф1 (D107).** `contentRect` переименован в `footprint` и расширен:
+`figure`, `labels`, `artifacts` (`above`/`aboveTop`/`below`/`left`/`right`),
+`pin` (пока `null` — кружок входит в footprint владельца в Ф6, D112),
+`labelsAbove`/`labelsBelow`, `top`/`bottom`, `occupied`, `window`, `extent`
+(габарит узла для пула/дорожки — прежняя формула `updatePool`). На `footprint`
+переведены: `contentTop`/`contentBottom`, `occupiedRects`, `compactDeadColumns`
+(окно узла вместо ручных интервалов), `verticalBlocked`,
+`freeCorridorsByGeometry`, `labelBlocked` (подписи), `packLaneRows` (`windowOf`),
+`pullRowsUp`/`padLaneRows`/`compactLaneGaps` (через `contentTop`/`contentBottom`),
+`updatePool` (`extent` + `labels`), `nodeLabelRects`, а также ручные боксы
+`resolveMessageCorridorAxes`. Ручных копий измерения в этих местах не осталось.
+Геометрия 1:1: `python tests/bpmn_golden.py` — 11 из 11 побайтово,
+`_probe/bpmn_metrics.py --diff _probe/metrics_before.json` — метрики совпадают.
 
 ### Ф2. Клетка `(col, branch)` и X-компрессор (D108)
 

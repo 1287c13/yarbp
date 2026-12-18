@@ -48,6 +48,15 @@ D98, INV-19 — поля 10/20, INV-18 — D93). Проба мутаций: ме
 4254, 4260, 4542, 6087, 6570, 6580; `layoutConfig.js:107`), поправлен битый
 JSDoc `pullRowsUp`; SKILL §4.5 п.4 и п.19 приведены к коду. Дифф: 2 файла
 кода, +34/−53; golden 11/11.
+Ветка `feature/bpmn-layout-v2` (рефактор v2, план `14-refactor-plan-v2.md`):
+D106 — Ф0 (baseline: golden 11/11 побайтово, `run_all.py` 13/13; замеры —
+`_probe/bpmn_metrics.py` вне git, снимок `metrics_before.json`); D107 — Ф1
+(`contentRect` → `footprint`: `figure`/`labels`/`artifacts`/`pin` (null до
+Ф6)/`top`/`bottom`/`occupied`/`window`/`extent`; на него переведены
+`compactDeadColumns`, `verticalBlocked`, `freeCorridorsByGeometry`,
+`labelBlocked`, `occupiedRects`, `packLaneRows`, `pullRowsUp`, `updatePool`,
+`padLaneRows`, `compactLaneGaps`, `nodeLabelRects`, `resolveMessageCorridorAxes`;
+геометрия 1:1, golden 11/11 побайтово, метрики совпали с baseline).
 
 ## A. Сетка и резервирование
 
@@ -78,7 +87,7 @@ JSDoc `pullRowsUp`; SKILL §4.5 п.4 и п.19 приведены к коду. Д
 | H-B6 | `attachNodeLabels`-ветки + `nodeLabel*` + `gatewaySideLabel` | 3 | открыт |
 | H-B7 | `placeFlowLabel` — ordered candidates, fallback = первый | 3 | открыт |
 | H-B8 | 5 мест для подписи граничного события | 3/4 | открыт |
-| H-B9 | три конвенции измерения | 1 | в работе (D62) |
+| H-B9 | три конвенции измерения | 1 | в работе (D62, D107) |
 | H-B10 | `updatePool` включает подписи и трассы в габарит | 6 | открыт |
 | H-B11 | `eventLabelMaxWidth = 90` — факт о bpmn.io | 1 | принят |
 
