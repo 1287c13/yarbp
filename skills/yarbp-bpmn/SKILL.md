@@ -5,6 +5,13 @@ description: Единый контекст BPMN-конвертера ЯРБП и
 
 # BPMN в ЯРБП: полный контекст для правок
 
+> **D108 (ветка `feature/bpmn-layout-v2`): конвертер заменён.** Старый конвертер
+> `bpmn` (раскладка ЯРБП `layout/yarbp/` + порт `layout/bpmnio2/` + `pipeline/`)
+> удалён целиком. В проекте конвертер `bpmn-di` — порт `bpmn-di-generator`
+> (`src/js/converters/bpmn-di/`, раскладка `layout/dibpmn/`); старое имя
+> директивы `! как БПМН` ведёт на него (`LEGACY_FLAVOR_ALIASES` в `registry.js`).
+> Разделы §3–§4 и §8 ниже описывают прежнюю раскладку и оставлены как история.
+
 Этот файл — **самодостаточная передача контекста**. Сессия, начавшая с него,
 не нуждается ни в прошлой переписке, ни в других «передачах»: здесь язык,
 устройство конвертера, автораскладка, тесты, правила проекта и текущее
@@ -68,8 +75,8 @@ src/
     core/YarbpLexer.js       текст → токены
     core/YarbpParser.js      токены → AST (директивы, макросы, сахар)
     converters/
-      bpmn/                  конвертер BPMN (см. §3.2)
-        layout/              раскладка: index.js (реестр), yarbp/, bpmnio2/, pipeline/
+      bpmn-di/               конвертер BPMN — порт bpmn-di-generator (см. §3.2)
+        layout/dibpmn/       раскладка-порт (шаги 1–9), index.js, algorithms.js
       shared/bpmnModel/      модель BPMN, общая для конвертера и подсказок
       contract.js, registry.js  паспорт конвертера и карта директив
     lint/                    линтер, форматтер, CLI

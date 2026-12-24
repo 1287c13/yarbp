@@ -149,7 +149,7 @@ converters.md           подробные примеры конвертеров
 | [`src/js/README.md`](src/js/README.md) | карта модулей и направление зависимостей |
 | [`src/js/lint/README.md`](src/js/lint/README.md) | линтер, форматтер и CLI |
 | [`src/js/converters/README.md`](src/js/converters/README.md) | контракт конвертера и чек-лист |
-| [`bpmn/README.md`](src/js/converters/bpmn/README.md) | BPMN-модель и автораскладка |
+| [`bpmn-di/README.md`](src/js/converters/bpmn-di/README.md) | BPMN-модель и автораскладка (порт `bpmn-di-generator`) |
 | [`flexforms/README.md`](src/js/converters/flexforms/README.md) | форма ТСД и кэш-сервис |
 | [`CONTRACT-1C.md`](src/js/converters/flexforms/CONTRACT-1C.md) | контракт конфига для расширения 1С |
 | [`ui/README.md`](src/js/converters/ui/README.md) | UI-конвертер и runtime |
@@ -729,7 +729,7 @@ a = "это
 | `! as ast` / `! как аст` | AST для отладки | `src/js/converters/ast/` |
 | `! as lexer` / `! как лексер` | токены лексера | `src/js/converters/lexer/` |
 | `! as proto` / `! как прото` | Protobuf | `src/js/converters/protobuf/` |
-| `! as bpmn` / `! как бпмн` | BPMN 2.0 | `converters.md#bpmn` |
+| `! as bpmn-di` / `! как бпмн-ди` (и старые `! as bpmn` / `! как бпмн`) | BPMN 2.0 | `converters.md#bpmn` |
 | `! as xpm` / `! как кпо` | карта процесса-опыта | `converters.md#xpm` |
 | `! as ui` / `! как форма` | UI-макет | `converters.md#ui-generator-guide` |
 | `! as flexforms` / `! как форма-тсд` | форма ТСД | `converters.md#tsd` |
@@ -949,7 +949,7 @@ runtime-зависимостей.
 Нетривиальные алгоритмы вынесены в отдельные документы:
 
 - автораскладка BPMN —
-  [`src/js/converters/bpmn/README.md`](src/js/converters/bpmn/README.md);
+  [`src/js/converters/bpmn-di/README.md`](src/js/converters/bpmn-di/README.md);
 - контракт формы ТСД и кэш-сервис —
   [`src/js/converters/flexforms/README.md`](src/js/converters/flexforms/README.md)
   и [`CONTRACT-1C.md`](src/js/converters/flexforms/CONTRACT-1C.md);

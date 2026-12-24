@@ -203,7 +203,7 @@ export const bpmnSuggestions = {
         label: LAYOUT_DIRECTIVE_NAME,
         insert: LAYOUT_DIRECTIVE_NAME + ' ',
         language: 'both',
-        doc: 'Алгоритм автораскладки: yarbp, bpmn-io-2',
+        doc: 'Алгоритм автораскладки: ' + Object.keys(LAYOUT_ALGORITHM_TITLES).join(', '),
       },
       {
         label: END_EVENTS_DIRECTIVE_NAME,

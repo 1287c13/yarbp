@@ -8,7 +8,7 @@ import { htmlConverter } from './html/index.js';
 import { protobufConverter } from './protobuf/index.js';
 import { uiConverter } from './ui/index.js';
 import { xpmConverter } from './xpm/index.js';
-import { bpmnConverter } from './bpmn/index.js';
+import { bpmnDiConverter } from './bpmn-di/index.js';
 import { openapiConverter } from './openapi/index.js';
 import { jsonSchemaConverter } from './json-schema/index.js';
 import { mermaidConverter } from './mermaid/index.js';
@@ -23,7 +23,7 @@ export const CONVERTER_DEFINITIONS = Object.freeze([
   protobufConverter,
   uiConverter,
   xpmConverter,
-  bpmnConverter,
+  bpmnDiConverter,
   openapiConverter,
   jsonSchemaConverter,
   mermaidConverter,
@@ -39,6 +39,21 @@ const FlavorMap = new Map(
     converter.names.map(name => [converterKey(name), converter])
   )
 );
+
+// Старые имена BPMN-конвертера: разметка и примеры писали `! как БПМН` /
+// `! as bpmn`. После замены конвертера `bpmn` на `bpmn-di` (порт
+// bpmn-di-generator) имена остаются рабочими и ведут к новому конвертеру.
+const LEGACY_FLAVOR_ALIASES = Object.freeze({
+  'бпмн': 'bpmn-di',
+  'bpmn': 'bpmn-di',
+});
+
+for (const [ alias, id ] of Object.entries(LEGACY_FLAVOR_ALIASES)) {
+  const converter = CONVERTER_DEFINITIONS.find(item => item.id === id);
+  if (converter && !FlavorMap.has(converterKey(alias))) {
+    FlavorMap.set(converterKey(alias), converter);
+  }
+}
 
 export function getConverterById(id) {
   return CONVERTER_DEFINITIONS.find(converter => converter.id === id) || null;

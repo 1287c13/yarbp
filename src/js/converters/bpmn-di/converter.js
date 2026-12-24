@@ -32,7 +32,7 @@ export class YarbpBPMNConverter {
         line: position ? lineAt(source, position.start) : 0,
         message: 'неизвестный алгоритм автораскладки «' + layoutDirective.unknown +
           '»: допустимо ' + LAYOUT_ALGORITHM_VALUES.join(', ') +
-          ' — раскладка ЯРБП по умолчанию',
+          ' — раскладка bpmn-di по умолчанию',
       });
     }
 
@@ -41,10 +41,13 @@ export class YarbpBPMNConverter {
       this.warnings.push({
         line: position ? lineAt(source, position.start) : 0,
         message: 'директива «не-сдвигать-события-конца»: неизвестное значение «' +
-          endEventsDirective.unknown + '» — конечные события не выравниваются по правому краю',
+          endEventsDirective.unknown + '» — раскладка bpmn-di директиву не читает',
       });
     }
 
+    // Порт `bpmn-di-generator` — единственный алгоритм конвертера: флаг
+    // `alignEndEvents` едет в генератор по контракту, но порт его не читает
+    // (у него своя раскладка конечных событий).
     recalculateDi(model, {
       algorithm: layoutDirective.algorithm || DEFAULT_LAYOUT_ALGORITHM,
       alignEndEvents: endEventsDirective.alignEndEvents,
@@ -52,3 +55,7 @@ export class YarbpBPMNConverter {
     return serializeBpmn(model);
   }
 }
+
+// Имя для копии `renderer.js` (импортирует `YarbpBPMNConverter`): конвертер
+// `bpmn-di` — замена конвертера `bpmn`, публичный API тот же.
+export { YarbpBPMNConverter as YarbpBpmnDiConverter };

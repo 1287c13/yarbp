@@ -49,8 +49,8 @@ import { YarbpLexer, TokenTypes } from '../../src/js/core/YarbpLexer.js';
 import { YarbpParser } from '../../src/js/core/YarbpParser.js';
 import { YarbpFlexFormsConverter } from '../../src/js/converters/flexforms/converter.js';
 import { flexFormsSuggestions } from '../../src/js/converters/flexforms/suggestions.js';
-import { bpmnSuggestions } from '../../src/js/converters/bpmn/suggestions.js';
-import { BPMNRenderer } from '../../src/js/converters/bpmn/renderer.js';
+import { bpmnSuggestions } from '../../src/js/converters/bpmn-di/suggestions.js';
+import { BPMNRenderer } from '../../src/js/converters/bpmn-di/renderer.js';
 import { YarbpFlavor } from '../../src/js/converters/registry.js';
 import { SuggestionProvider } from '../../src/js/suggestions/SuggestionProvider.js';
 import { resolveContext } from '../../src/js/suggestions/contextResolver.js';
@@ -471,16 +471,14 @@ check('стенд: поле ввода и меню подсказок созда
 
   const layoutAlgorithmLabels = bpmnSuggest(
     '! как бпмн\n! алгоритм-автораскладки ');
-  check('BPMN: у директивы автораскладки — значения алгоритмов',
-    layoutAlgorithmLabels.includes('yarbp') &&
-    layoutAlgorithmLabels.includes('bpmn-io-2') &&
-    !layoutAlgorithmLabels.includes('bpmn-io'),
+  check('BPMN: у директивы автораскладки — значение алгоритма порта',
+    layoutAlgorithmLabels.includes('bpmn-di'),
     layoutAlgorithmLabels.join(' | '));
 
   const layoutAliasLabels = bpmnSuggest(
-    '! как бпмн\n! алгоритм-автораскладки бпмн-ио-2');
-  check('BPMN: алиас «бпмн-ио-2» поднимает «bpmn-io-2»',
-    layoutAliasLabels[0] === 'bpmn-io-2', layoutAliasLabels.join(' | '));
+    '! как бпмн\n! алгоритм-автораскладки бпмн-ди');
+  check('BPMN: алиас «бпмн-ди» поднимает «bpmn-di»',
+    layoutAliasLabels[0] === 'bpmn-di', layoutAliasLabels.join(' | '));
 
   const foreignText = '! как форма-тсд\nформа\n! ';
   const foreignLexer = new YarbpLexer();
@@ -1319,19 +1317,18 @@ expectText('директива автораскладки вставлена ц�
 
 opened = await waitState('list');
 items = labels();
-check('BPMN: после директивы предложены алгоритмы раскладки',
-  opened && items.includes('yarbp') && items.includes('bpmn-io-2') &&
-  !items.includes('bpmn-io'), items.join(' | '));
+check('BPMN: после директивы предложен алгоритм раскладки порта',
+  opened && items.includes('bpmn-di'), items.join(' | '));
 
-await type('bpmn-io-2');
+await type('bpmn-di');
 await wait(300);
 items = labels();
-check('BPMN: ввод «bpmn-io-2» поднимает свой алгоритм',
-  items[0] === 'bpmn-io-2', items.join(' | '));
+check('BPMN: ввод «bpmn-di» поднимает алгоритм порта',
+  items[0] === 'bpmn-di', items.join(' | '));
 
 await press('Tab', {}, 250);
 expectText('алгоритм вставлен с переводом строки',
-  '! как бпмн\n! алгоритм-автораскладки bpmn-io-2\n');
+  '! как бпмн\n! алгоритм-автораскладки bpmn-di\n');
 
 /* Латиница в начале документа оставляет только латинские директивы. */
 editor.value = '';

@@ -113,7 +113,7 @@ export class BpmnGroup {
       : (ownerId ? [ownerId] : []);
     this.ownerId         = ownerId || this.owners[0] || null;
     this.bounds          = null;
-    this.labelPos        = null;   // внешняя подпись (порт bpmn-io-2)
+    this.labelPos        = null;   // внешняя подпись (DI)
   }
 }
 

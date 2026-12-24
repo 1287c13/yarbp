@@ -60,16 +60,18 @@ src/js/converters/
   openapi/
   json-schema/
   mermaid/
-  bpmn/
+  bpmn-di/
     index.js
     converter.js
     renderer.js
     suggestions.js
     serializeBpmn.js
     BpmnDiGenerator.js
-    BpmnLayoutGenerator.js
-    layoutConfig.js
-    layoutUtils.js
+    BpmnDiagram.js
+    layout/
+      index.js
+      algorithms.js
+      dibpmn/              порт bpmn-di-generator.py
     README.md
   flexforms/                форма ТСД
     index.js
@@ -292,5 +294,5 @@ export const mySuggestions = {
 
 Документация форматов — [`converters.md`](../../../converters.md); устройство
 конкретных конвертеров —
-[`bpmn/README.md`](bpmn/README.md), [`flexforms/README.md`](flexforms/README.md),
+[`bpmn-di/README.md`](bpmn-di/README.md), [`flexforms/README.md`](flexforms/README.md),
 [`ui/README.md`](ui/README.md).

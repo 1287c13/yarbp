@@ -67,7 +67,7 @@ __PRES__
 <script type="module">
   import { YarbpLexer } from '__ROOT__/src/js/core/YarbpLexer.js';
   import { YarbpParser } from '__ROOT__/src/js/core/YarbpParser.js';
-  import { YarbpBPMNConverter } from '__ROOT__/src/js/converters/bpmn/converter.js';
+  import { YarbpBPMNConverter } from '__ROOT__/src/js/converters/bpmn-di/converter.js';
 
   const sources = JSON.parse(document.getElementById('sources').textContent);
   const put = (id, text) => { document.getElementById(id).textContent = text; };
